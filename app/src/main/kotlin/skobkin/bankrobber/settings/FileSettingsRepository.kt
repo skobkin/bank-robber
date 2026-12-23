@@ -1,9 +1,11 @@
 package skobkin.bankrobber.settings
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +18,7 @@ import skobkin.bankrobber.diagnostics.IssueLog
 import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.storage.writeAtomically
 import java.io.File
+import java.io.IOException
 
 class FileSettingsRepository(
     private val file: File,
@@ -48,14 +51,12 @@ class FileSettingsRepository(
             }
         }
 
-    private fun loaded(): AppSettings = mutableSettings.value ?: read().also { mutableSettings.value = it }
+    private suspend fun loaded(): AppSettings = mutableSettings.value ?: read().also { mutableSettings.value = it }
 
-    private fun read(): AppSettings = try {
-        if (file.exists()) {
-            LosslessJson.decode(AppSettings.serializer(), file.readText())
-        } else {
-            AppSettings()
-        }
+    private suspend fun read(): AppSettings = try {
+        readWithRetries()
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         issues.report(IssueKind.SETTINGS_UNREADABLE, e)
         // The next update overwrites the file, so keep what was there.
@@ -65,5 +66,24 @@ class FileSettingsRepository(
             // Already reported; there is nothing more to do.
         }
         AppSettings()
+    }
+
+    /** What is read here applies until the process ends, so a passing error must not decide it. */
+    private suspend fun readWithRetries(): AppSettings {
+        var attempt = 1
+        while (true) {
+            try {
+                if (!file.exists()) return AppSettings()
+                return LosslessJson.decode(AppSettings.serializer(), file.readText())
+            } catch (e: IOException) {
+                if (attempt == ATTEMPTS) throw e
+                delay(RETRY_BACKOFF_MILLIS * attempt++)
+            }
+        }
+    }
+
+    private companion object {
+        const val ATTEMPTS = 3
+        const val RETRY_BACKOFF_MILLIS = 100L
     }
 }

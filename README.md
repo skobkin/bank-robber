@@ -3,7 +3,7 @@
 A small Android app (Android 8.0 / API 26 and newer) that records the notifications of apps you
 choose, encrypted on the phone, and exports them as JSON Lines (JSONL). It is meant for collecting
 real banking notification samples. It does not parse, classify, deduplicate or upload anything, and
-it requests no permissions (no `INTERNET`).
+it requests no system permissions (no `INTERNET`).
 
 ## Build
 
@@ -87,7 +87,8 @@ Android exposed it.
 
 `U+0085`, `U+2028` and `U+2029` are written as `\uXXXX` escapes so that line splitters such as
 Python's `str.splitlines()` keep each record on one line. An unpaired surrogate (for example half of
-a truncated emoji) is escaped the same way; some strict JSON parsers reject it.
+a truncated emoji) is escaped the same way; some strict JSON parsers reject it, and `jq` stops at
+that line.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -111,7 +112,7 @@ a truncated emoji) is escaped the same way; some strict JSON parsers reject it.
 | `category` | string? | Notification category |
 | `postTime` | int | `StatusBarNotification.getPostTime()`, epoch ms |
 | `postTimeIso` | string? | ISO 8601 form of `postTime`, with the capture-time offset |
-| `notificationWhen` | int | `Notification.when`, set by the source app; `0` if unset |
+| `notificationWhen` | int | `Notification.when`, epoch ms. If the source app sets no time, Android uses the moment the notification was created, so a value close to `postTime` may not come from the app. `0` only if the app set that |
 | `notificationWhenIso` | string? | ISO 8601 form with the capture-time offset, `null` when `notificationWhen` is `0` |
 | `removalReason` | object? | `{code, name}`; `name` is the `REASON_*` constant without the prefix, or `UNKNOWN`. `null` for posted events |
 | `template` | string? | Notification style class (`android.template`) |
@@ -157,6 +158,8 @@ Example line (invented data):
   app does not read the notifications already on screen when it reconnects.
 - **Killed while writing.** An event is saved within moments of its callback. If the process is killed
   in between (also by `adb install -r`), that event is lost without a trace.
+- **Full storage.** Events that arrive while there is no free space are lost. The dashboard counts
+  them, but if the app or the phone restarts before there is space again, that count is lost too.
 - **Force stop** puts the app in the stopped state; open it again and check the dashboard. If the
   listener stays not connected, toggle notification access or reboot (see Set up collection).
 - **Battery management** on some vendors' phones can stop background apps. If events go missing,

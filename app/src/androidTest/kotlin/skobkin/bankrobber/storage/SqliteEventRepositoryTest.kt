@@ -299,6 +299,98 @@ class SqliteEventRepositoryTest {
     }
 
     @Test
+    fun historyHiddenByAKeystoreFailureReturnsWithTheNextEvent() = test {
+        historyReturnsWithTheNextEvent({ failing = Int.MAX_VALUE }, { failing = 0 })
+    }
+
+    @Test
+    fun historyHiddenByAMissingKeyReturnsWithTheNextEvent() = test {
+        historyReturnsWithTheNextEvent({ missing = Int.MAX_VALUE }, { missing = 0 })
+    }
+
+    private suspend fun historyReturnsWithTheNextEvent(
+        breakKey: FlakyKeySource.() -> Unit,
+        repairKey: FlakyKeySource.() -> Unit,
+    ) = coroutineScope {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        flaky.breakKey()
+        // Stays subscribed, as an open screen does.
+        val collector = launch { repository.history.collect {} }
+        assertEquals(
+            HistorySnapshot(unreadableCount = 1, loading = false, stopped = true),
+            repository.loaded(),
+        )
+
+        flaky.repairKey()
+        repository.append(event(2))
+        assertEquals(2, repository.loaded { it.unreadableCount == 0 }.events.size)
+        assertEquals(StorageStatus(true, 2, 2, null), repository.status.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun problemThatIsOverIsNotReportedAboveTheHistory() = test {
+        val repository = openWithoutCipher(FlakyKeySource(keys))
+        assertEquals(1, repository.loaded().events.size)
+        assertNull(repository.status.value.problem)
+    }
+
+    @Test
+    fun problemThatEndsDuringTheLoadIsNotReportedAboveTheHistory() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        // Enough to fail the check before the load, but not the load itself.
+        flaky.failing = 3
+        assertEquals(1, repository.loaded().events.size)
+        repository.status.first { it.problem == null }
+    }
+
+    @Test
+    fun retryDuringAnOutageKeepsTheLoadedHistory() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        coroutineScope {
+            val collector = launch { repository.history.collect {} }
+            assertEquals(1, repository.loaded().events.size)
+            flaky.missing = Int.MAX_VALUE
+            repository.retry()
+            assertEquals(StorageProblem.KEY_LOST, repository.status.value.problem)
+            assertNull(withTimeoutOrNull(1_000) { repository.history.first { it.events.isEmpty() } })
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun retryReportsThatWritingStillFails() = test {
+        val repository = openWithoutCipher(FlakyKeySource(keys))
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { other ->
+            // Leaves the database readable for everybody else, but not writable.
+            other.beginTransactionNonExclusive()
+            repository.retry()
+            assertEquals(StorageStatus(true, 1, 1, StorageProblem.NOT_WRITABLE), repository.status.value)
+            other.endTransaction()
+        }
+        repository.retry()
+        assertEquals(StorageStatus(true, 1, 1, null), repository.status.value)
+    }
+
+    @Test
+    fun retryReportsThatTheKeystoreStillFailsBeforeTheFirstRecord() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = open(flaky)
+        flaky.failing = Int.MAX_VALUE
+        assertTrue(runCatching { repository.append(event()) }.isFailure)
+        // There is no record yet that would need the key for reading.
+        repository.retry()
+        assertEquals(StorageStatus(true, 0, null, StorageProblem.KEYSTORE_UNAVAILABLE), repository.status.value)
+
+        flaky.failing = 0
+        repository.retry()
+        assertEquals(StorageStatus(true, 0, null, null), repository.status.value)
+    }
+
+    @Test
     fun appendingAStoredEventAgainChangesNothing() = test {
         val repository = open()
         val one = event()
@@ -320,6 +412,27 @@ class SqliteEventRepositoryTest {
         assertEquals(StorageStatus(true, 2, 3, null), repository.status.value)
         repository.delete(events[2].id)
         assertEquals(StorageStatus(true, 1, 2, null), repository.status.value)
+    }
+
+    @Test
+    fun lastEventIsTheOneSavedLastAlsoAfterTheClockWasSetBack() = test {
+        val repository = open()
+        repository.append(event(2_000))
+        repository.append(event(1_000))
+        assertEquals(StorageStatus(true, 2, 1_000, null), repository.status.value)
+        repository.close()
+        assertEquals(StorageStatus(true, 2, 1_000, null), open().opened())
+    }
+
+    @Test
+    fun numbersAreNotReusedAfterClearing() = test {
+        val repository = open()
+        repository.append(event(1))
+        val before = repository.loaded().events.single().seq
+        repository.deleteAll()
+        repository.append(event(2))
+        val after = repository.loaded { it.events.singleOrNull()?.event?.capturedAt == 2L }.events.single().seq
+        assertTrue("$after after $before", after > before)
     }
 
     @Test

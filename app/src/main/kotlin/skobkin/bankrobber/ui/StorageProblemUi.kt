@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui
 
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,10 +77,13 @@ fun StorageProblemCard(
             R.string.problem_keystore_title to R.string.problem_keystore_body
         StorageProblem.DATABASE_UNAVAILABLE ->
             R.string.problem_database_title to R.string.problem_database_body
+        StorageProblem.NOT_WRITABLE ->
+            R.string.problem_not_writable_title to R.string.problem_not_writable_body
     }
     AttentionCard(title, body, modifier) {
         TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-        if (onClearAll != null && problem != StorageProblem.KEYSTORE_UNAVAILABLE) {
+        val clearable = problem == StorageProblem.KEY_LOST || problem == StorageProblem.DATABASE_UNAVAILABLE
+        if (onClearAll != null && clearable) {
             TextButton(onClick = onClearAll) { Text(stringResource(R.string.history_clear)) }
         }
     }
@@ -88,7 +92,12 @@ fun StorageProblemCard(
 /** Unless the key is known to be gone, unreadable records may be intact, so clearing needs an extra step. */
 @Composable
 fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val risky = problem != null && problem != StorageProblem.KEY_LOST
+    val risky = when (problem) {
+        null, StorageProblem.NOT_WRITABLE -> false
+        // Android 11 and older also report a failing key store as a missing key.
+        StorageProblem.KEY_LOST -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
+    }
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

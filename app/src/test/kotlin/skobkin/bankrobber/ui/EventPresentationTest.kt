@@ -40,4 +40,11 @@ class EventPresentationTest {
         assertEquals(DetailValue.Null, fields["messages"])
         assertEquals(DetailValue.Text("1000 (1970-01-01T00:00:01.000+00:00)"), fields["capturedAt"])
     }
+
+    @Test
+    fun detailDoesNotShowAYearBeforeOneAsAnOrdinaryOne() {
+        val event = stored(1).event.copy(notificationWhen = -62_198_755_200_000)
+        val shown = detailFields(event).single { it.name == "notificationWhen" }.value
+        assertEquals(DetailValue.Text("-62198755200000 (-0001-01-01T00:00:00.000+00:00)"), shown)
+    }
 }

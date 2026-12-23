@@ -76,19 +76,15 @@ fun ExportScreen(model: ExportViewModel, history: HistoryViewModel, onBack: () -
     }
 
     val problem = storage.problem
-    // A database error stopped the load for good. What was read may still be rescued by exporting it.
+    // An outage stopped the load. What was read may still be rescued by exporting it.
     val stopped = snapshot.stopped
-    // A load stopped before its first record would set a cutoff that hides everything read later.
-    val reviewable = !snapshot.loading || (stopped && snapshot.events.isNotEmpty())
-    LaunchedEffect(reviewable) {
-        if (reviewable && model.cutoffSeq == null) model.reviewUpTo(maxSeq(snapshot.events))
-    }
+    LaunchedEffect(snapshot) { model.beginReview(snapshot) }
 
     val review = model.review(historyFilter)
     val ready = (!snapshot.loading || stopped) && review != null
     val candidates = remember(snapshot.events, review) { review?.candidates(snapshot.events).orEmpty() }
     val included = remember(snapshot, review) { model.exportable(snapshot, historyFilter) }
-    val arrived = remember(snapshot.events, review) { review?.arrivedAfter(snapshot.events) ?: 0 }
+    val notListed = remember(snapshot.events, review) { review?.notListed(snapshot.events) ?: 0 }
     val apps = remember(snapshot.events) { sourceApps(snapshot.events) }
     val writing = model.result == ExportResult.Writing
 
@@ -152,9 +148,9 @@ fun ExportScreen(model: ExportViewModel, history: HistoryViewModel, onBack: () -
                     if (!ready && !stopped) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(stringResource(R.string.history_loading))
-                    } else if (ready && arrived > 0) {
-                        Text(pluralStringResource(R.plurals.export_new, arrived, arrived))
-                        TextButton(onClick = { model.reviewUpTo(maxSeq(snapshot.events)) }) {
+                    } else if (ready && notListed > 0) {
+                        Text(pluralStringResource(R.plurals.export_new, notListed, notListed))
+                        TextButton(onClick = { model.reviewAll(snapshot) }) {
                             Text(stringResource(R.string.export_new_review))
                         }
                     }
@@ -186,17 +182,22 @@ fun ExportScreen(model: ExportViewModel, history: HistoryViewModel, onBack: () -
                 pending.unreadableCount,
             )
         }
+        // Said again here, because the start of the list may have been out of sight.
+        if (pending.notListed > 0) {
+            text += "\n\n" + pluralStringResource(R.plurals.export_new, pending.notListed, pending.notListed)
+        }
         if (pending.incomplete) text += "\n\n" + stringResource(R.string.export_incomplete)
         ConfirmDialog(
             title = stringResource(R.string.export_warning_title),
             text = text,
             confirm = stringResource(R.string.export_warning_confirm),
             onConfirm = {
-                model.confirm()
-                try {
-                    createDocument.launch("bank-robber-${fileStamp.format(LocalDateTime.now())}.jsonl")
-                } catch (_: ActivityNotFoundException) {
-                    model.pickerUnavailable()
+                if (model.confirm()) {
+                    try {
+                        createDocument.launch("bank-robber-${fileStamp.format(LocalDateTime.now())}.jsonl")
+                    } catch (_: ActivityNotFoundException) {
+                        model.pickerUnavailable()
+                    }
                 }
             },
             onDismiss = model::discard,

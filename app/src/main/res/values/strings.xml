@@ -8,7 +8,7 @@
     <string name="retry">Retry</string>
     <string name="dismiss">Dismiss</string>
     <string name="loading">Loading…</string>
-    <string name="failed_retry">The storage could not be reopened.</string>
+    <string name="failed_retry">The storage problem is still there.</string>
     <string name="failed_clear">Deleting all records failed. Records may still be stored.</string>
     <string name="failed_collection">The collection switch could not be changed.</string>
     <string name="failed_selection">The app selection could not be saved. The previous selection is still in effect.</string>
@@ -43,12 +43,14 @@
     <string name="nav_history">History</string>
     <string name="nav_export">Export</string>
 
-    <string name="problem_key_lost_title">Encryption key lost</string>
-    <string name="problem_key_lost_body">Saved records can no longer be decrypted and nothing new is recorded. The only way to start over is to delete all records.</string>
+    <string name="problem_key_lost_title">Encryption key not found</string>
+    <string name="problem_key_lost_body">Saved records cannot be decrypted without their key and nothing new is recorded. Restart the phone and retry first. If the key stays missing, the only way to start over is to delete all records.</string>
     <string name="problem_keystore_title">Android Keystore unavailable</string>
-    <string name="problem_keystore_body">The system key store could not be used. Saved records are intact. Unlock the phone or restart it, then retry.</string>
+    <string name="problem_keystore_body">The system key store could not be used, so records cannot be read and nothing new is recorded. Nothing was deleted. Unlock the phone or restart it, then retry. If that never helps, “Clear all” in the history starts over, but destroys the existing records.</string>
     <string name="problem_database_title">Storage cannot be read</string>
     <string name="problem_database_body">The database file could not be opened or read, so history may be incomplete. It has been left untouched. Free some storage space or restart the phone, then retry. Records that can still be read can be exported. Clearing all data destroys the existing records and is only a last resort.</string>
+    <string name="problem_not_writable_title">New events cannot be saved</string>
+    <string name="problem_not_writable_body">Nothing new is recorded. Records saved earlier are kept and can still be read and exported. Free some storage space or restart the phone, then retry.</string>
     <string name="issue_event_not_saved_title">Events could not be saved</string>
     <string name="issue_event_not_saved_body">Some notifications were captured but not stored, so they are missing from history. Check free storage and any storage warning.</string>
     <string name="issue_capture_failed_title">Notifications could not be read</string>
@@ -98,8 +100,10 @@
 
     <string name="detail_title">Event</string>
     <string name="detail_missing">This record no longer exists.</string>
+    <string name="detail_unavailable">This record was deleted or cannot be read.</string>
     <string name="detail_comment">Comment</string>
     <string name="detail_comment_save">Save comment</string>
+    <string name="detail_comment_saving">Saving…</string>
     <string name="detail_comment_saved">Saved</string>
     <string name="detail_comment_unsaved">Unsaved changes</string>
     <string name="detail_delete">Delete record</string>
@@ -123,8 +127,8 @@
     <string name="export_filter_all">all</string>
     <string name="export_count">To be exported: %1$d of %2$d</string>
     <plurals name="export_new">
-        <item quantity="one">%1$d newer record arrived and is not included.</item>
-        <item quantity="other">%1$d newer records arrived and are not included.</item>
+        <item quantity="one">%1$d more record is available and not included.</item>
+        <item quantity="other">%1$d more records are available and not included.</item>
     </plurals>
     <string name="export_new_review">Add to review</string>
     <string name="export_include">Include record from %1$s at %2$s</string>

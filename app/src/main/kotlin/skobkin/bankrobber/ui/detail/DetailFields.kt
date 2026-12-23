@@ -17,7 +17,8 @@ sealed interface DetailValue {
 /** Names follow the captured model, so they are identifiers and not translated. */
 data class DetailField(val name: String, val value: DetailValue)
 
-private val iso = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx")
+// "uuuu" as in the export: "yyyy" would show a year before 1 as an ordinary one.
+private val iso = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSxxx")
 
 private fun timestamp(millis: Long, offsetSeconds: Int): String = try {
     val offset = ZoneOffset.ofTotalSeconds(offsetSeconds)

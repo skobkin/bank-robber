@@ -23,7 +23,7 @@ import skobkin.bankrobber.storage.HistorySnapshot
 
 private const val SCOPE = "scope"
 private const val APPS = "apps"
-private const val CUTOFF = "cutoff"
+private const val LISTED = "listed"
 private const val EXCLUDED = "excluded"
 private const val CONFIRMED_DIGEST = "confirmedDigest"
 
@@ -40,9 +40,11 @@ sealed interface ExportResult {
 /** The list as the user reviewed it, fixed when they asked to export it. */
 class PendingExport(
     val records: List<StoredEvent>,
-    /** Taken from a load that a database error had stopped, so records are missing. */
+    /** Taken from a load that an outage had stopped, so records are missing. */
     val incomplete: Boolean,
     val unreadableCount: Int,
+    /** Records in the chosen scope that were not on the list. */
+    val notListed: Int,
 )
 
 /** Review choices are saved state (ids only) so that exclusions survive process recreation. */
@@ -58,8 +60,7 @@ class ExportViewModel(
         private set
     var apps by mutableStateOf(saved.get<Array<String>>(APPS).orEmpty().toSet())
         private set
-    var cutoffSeq by mutableStateOf(saved.get<Long>(CUTOFF))
-        private set
+    private var listed by mutableStateOf(saved.get<LongArray>(LISTED)?.let(ListedRecords::of))
     var excludedIds by mutableStateOf(saved.get<Array<String>>(EXCLUDED).orEmpty().toSet())
         private set
     var result by mutableStateOf<ExportResult?>(null)
@@ -90,14 +91,23 @@ class ExportViewModel(
         clearResult()
     }
 
-    fun reviewUpTo(seq: Long) {
-        cutoffSeq = seq
-        saved[CUTOFF] = seq
+    /** Fixes the review to what [snapshot] lists, unless it already began or nothing is listed yet. */
+    fun beginReview(snapshot: HistorySnapshot) {
+        // After an outage, a review of nothing would shut out all records that can be read later.
+        val reviewable = if (snapshot.stopped) snapshot.events.isNotEmpty() else !snapshot.loading
+        if (listed == null && reviewable) reviewAll(snapshot)
+    }
+
+    /** Takes in the records that were not listed when the review began. */
+    fun reviewAll(snapshot: HistorySnapshot) {
+        val records = ListedRecords.of(snapshot.events)
+        listed = records
+        saved[LISTED] = records.toLongArray()
         clearResult()
     }
 
     fun review(historyFilter: EventFilter): ExportReview? =
-        cutoffSeq?.let { ExportReview(scope, apps, historyFilter, it, excludedIds) }
+        listed?.let { ExportReview(scope, apps, historyFilter, it, excludedIds) }
 
     /** What an export taken from [snapshot] now would write; empty while none may be taken. */
     fun exportable(snapshot: HistorySnapshot, historyFilter: EventFilter): List<StoredEvent> {
@@ -110,7 +120,8 @@ class ExportViewModel(
         pending = if (records.isEmpty()) {
             null
         } else {
-            PendingExport(records, snapshot.stopped, snapshot.unreadableCount)
+            val notListed = review(historyFilter)?.notListed(snapshot.events) ?: 0
+            PendingExport(records, snapshot.stopped, snapshot.unreadableCount, notListed)
         }
         result = null
     }
@@ -119,11 +130,15 @@ class ExportViewModel(
         pending = null
     }
 
-    fun confirm() {
-        confirmed = pending
+    /** False if there is nothing to confirm, as on the second tap of a double tap. */
+    fun confirm(): Boolean {
+        val reviewed = pending ?: return false
+        confirmed = reviewed
         pending = null
-        // Recognises the reviewed set should it have to be rebuilt in a new process.
-        saved[CONFIRMED_DIGEST] = confirmed?.let { digest(it.records) }
+        // Recognises the reviewed set should it have to be rebuilt in a new process. An incomplete one
+        // is not rebuilt, because the result could not say so any more.
+        saved[CONFIRMED_DIGEST] = if (reviewed.incomplete) null else digest(reviewed.records)
+        return true
     }
 
     /** No destination could be asked for. */

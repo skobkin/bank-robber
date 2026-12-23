@@ -16,11 +16,15 @@ class EventDetailViewModel(
     private val saved: SavedStateHandle,
 ) : ActionViewModel() {
     /**
-     * Comment text being typed, null while untouched. It is the only free text put into saved
-     * state: losing typing on process recreation is worse than the system holding it in memory,
-     * and the stored comment and captured content never go there.
+     * Comment text being typed, null while untouched. It is put into saved state, because losing
+     * typing on process recreation is worse than the system holding it in memory. That includes the
+     * text of a stored comment while it is being edited. Captured content never goes there.
      */
     var draft: String? by mutableStateOf(saved.get<String>(DRAFT))
+        private set
+
+    /** True while a comment is on its way to storage, where it can no longer be held back. */
+    var saving by mutableStateOf(false)
         private set
 
     var deleted by mutableStateOf(false)
@@ -33,7 +37,14 @@ class EventDetailViewModel(
 
     fun save() {
         val text = draft ?: return
-        action(R.string.failed_comment) { events.setComment(eventId, text.ifEmpty { null }) }
+        saving = true
+        action(R.string.failed_comment) {
+            try {
+                events.setComment(eventId, text.ifEmpty { null })
+            } finally {
+                saving = false
+            }
+        }
     }
 
     fun delete() = action(R.string.failed_delete) {

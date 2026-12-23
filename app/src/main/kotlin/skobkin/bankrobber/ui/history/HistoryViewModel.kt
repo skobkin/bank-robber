@@ -53,7 +53,7 @@ class HistoryViewModel(
 
     val status = container.events.status
 
-    fun retry() = action(R.string.failed_retry) { container.events.retry() }
+    fun retry() = retryStorage(container.events)
 
     fun deleteAll() = action(R.string.failed_clear) { container.events.deleteAll() }
 }

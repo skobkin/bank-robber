@@ -6,9 +6,12 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-/** Where the record key lives. All functions throw when the key store cannot be asked. */
+/** Where the record key lives. Functions throw when the key store fails, [find] not reliably so. */
 interface KeySource {
-    /** Null when there is no such key. Never creates one. */
+    /**
+     * Null when there is no such key, on Android 11 and older possibly also when the key store could
+     * not be asked. Never creates one.
+     */
     fun find(): SecretKey?
 
     /** Replaces any existing key, so only call it when nothing encrypted with that key is left. */

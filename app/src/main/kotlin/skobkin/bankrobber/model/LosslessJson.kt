@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 /**
  * JSON that survives being written as UTF-8. Android text may hold unpaired surrogates (for example
  * an emoji cut in half by truncation), which UTF-8 cannot represent and would turn into `?`. They
- * are written as `\uXXXX` escapes instead, which every JSON parser reads back.
+ * are written as `\uXXXX` escapes instead, which [decode] reads back. Some other parsers do not.
  */
 object LosslessJson {
     private val json = Json {

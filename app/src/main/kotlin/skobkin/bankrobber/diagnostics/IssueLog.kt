@@ -24,8 +24,9 @@ data class Issue(
 )
 
 /**
- * Past problems the user should know about, kept until dismissed. Persisted so that a failure which
- * happened with the UI closed is still visible after the process was restarted.
+ * Past problems the user should know about, kept until dismissed. Persisted as soon as the file can be
+ * written, so that a failure which happened with the UI closed is still visible after the process was
+ * restarted.
  */
 interface IssueLog {
     val issues: StateFlow<List<Issue>>

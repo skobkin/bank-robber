@@ -6,15 +6,36 @@ import skobkin.bankrobber.model.StoredEvent
 enum class ExportScope { ALL, APPS, FILTER }
 
 /**
- * What the user is reviewing. Only records up to [cutoffSeq] take part, so events that arrive during
- * the review cannot get into the file unseen. This relies on sequence numbers not being reused, and
- * storage restarts them after "clear all": that action must stay unreachable from an open review.
+ * The records that were listed when a review began, by sequence number: all from [first] to [last]
+ * except [missing]. Storage reads the newest records first, so what an interrupted load did not reach
+ * lies below [first], and this stays small enough for saved state.
+ */
+data class ListedRecords(val first: Long, val last: Long, val missing: Set<Long>) {
+    operator fun contains(stored: StoredEvent): Boolean = stored.seq in first..last && stored.seq !in missing
+
+    fun toLongArray(): LongArray = longArrayOf(first, last) + missing
+
+    companion object {
+        fun of(events: List<StoredEvent>): ListedRecords {
+            val seqs = events.map { it.seq }.toSet()
+            val range = if (seqs.isEmpty()) LongRange.EMPTY else seqs.min()..seqs.max()
+            return ListedRecords(range.first, range.last, range.filterNot { it in seqs }.toSet())
+        }
+
+        fun of(saved: LongArray) = ListedRecords(saved[0], saved[1], saved.drop(2).toSet())
+    }
+}
+
+/**
+ * What the user is reviewing. Only records in [listed] take part, so events that arrive or become
+ * readable during the review cannot get into the file unseen. This relies on storage not reusing
+ * sequence numbers, not even after "clear all".
  */
 data class ExportReview(
     val scope: ExportScope,
     val apps: Set<String>,
     val historyFilter: EventFilter,
-    val cutoffSeq: Long,
+    val listed: ListedRecords,
     val excludedIds: Set<String>,
 ) {
     private fun inScope(stored: StoredEvent): Boolean = when (scope) {
@@ -26,12 +47,10 @@ data class ExportReview(
 
     /** The review list, in the order of [events]. */
     fun candidates(events: List<StoredEvent>): List<StoredEvent> =
-        events.filter { it.seq <= cutoffSeq && inScope(it) }
+        events.filter { it in listed && inScope(it) }
 
     fun included(events: List<StoredEvent>): List<StoredEvent> =
         candidates(events).filter { it.event.id !in excludedIds }
 
-    fun arrivedAfter(events: List<StoredEvent>): Int = events.count { it.seq > cutoffSeq && inScope(it) }
+    fun notListed(events: List<StoredEvent>): Int = events.count { it !in listed && inScope(it) }
 }
-
-fun maxSeq(events: List<StoredEvent>): Long = events.maxOfOrNull { it.seq } ?: 0L

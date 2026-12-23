@@ -17,8 +17,9 @@ interface SettingsRepository {
     val settings: StateFlow<AppSettings?>
 
     /**
-     * Applies and durably saves a change. If saving fails, the previous settings stay in effect, the
-     * problem is reported to the issue log and false is returned.
+     * Applies a change and saves it to disk. If saving fails, the previous settings stay in effect,
+     * the problem is reported to the issue log and false is returned. A power cut shortly after a
+     * successful save may still bring the previous settings back.
      */
     suspend fun update(transform: (AppSettings) -> AppSettings): Boolean
 }

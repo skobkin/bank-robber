@@ -51,7 +51,7 @@ class ExportViewModelTest {
     fun confirmedRecordsAreWrittenWithoutLaterArrivals() {
         val model = model()
         onMain {
-            model.reviewUpTo(3)
+            model.beginReview(complete)
             model.include("id2", false)
         }
         confirm(model, HistorySnapshot(later, loading = false))
@@ -66,7 +66,7 @@ class ExportViewModelTest {
         val saved = SavedStateHandle()
         val first = model(saved)
         onMain {
-            first.reviewUpTo(3)
+            first.beginReview(complete)
             first.include("id1", false)
         }
         confirm(first, complete)
@@ -84,7 +84,7 @@ class ExportViewModelTest {
         onMain {
             model.chooseScope(ExportScope.APPS)
             model.chooseApp("com.example.b", true)
-            model.reviewUpTo(3)
+            model.beginReview(complete)
         }
         confirm(model, complete)
         export(model, complete)
@@ -99,7 +99,7 @@ class ExportViewModelTest {
         val model = model()
         onMain {
             model.chooseScope(ExportScope.FILTER)
-            model.reviewUpTo(3)
+            model.beginReview(complete)
             model.freeze(complete, filter)
             model.confirm()
         }
@@ -114,10 +114,10 @@ class ExportViewModelTest {
         val model = model()
         onMain {
             model.chooseScope(ExportScope.APPS)
-            model.reviewUpTo(3)
+            model.beginReview(complete)
             model.freeze(complete, EventFilter())
             assertNull(model.pending)
-            model.confirm()
+            assertFalse(model.confirm())
         }
         export(model, complete)
 
@@ -131,7 +131,7 @@ class ExportViewModelTest {
         onMain {
             model.freeze(complete, EventFilter())
             assertNull(model.pending)
-            model.reviewUpTo(3)
+            model.beginReview(complete)
             model.freeze(HistorySnapshot(reviewed.take(1), loading = true), EventFilter())
             assertNull(model.pending)
             // The load finishes: now the whole list can be taken.
@@ -145,7 +145,7 @@ class ExportViewModelTest {
         val history = MutableStateFlow(stopped)
         val model = model()
         onMain {
-            model.reviewUpTo(3)
+            model.beginReview(history.value)
             model.freeze(history.value, EventFilter())
         }
         history.value = HistorySnapshot()
@@ -161,10 +161,10 @@ class ExportViewModelTest {
     fun dismissedListIsDropped() {
         val model = model()
         onMain {
-            model.reviewUpTo(3)
+            model.beginReview(complete)
             model.freeze(complete, EventFilter())
             model.discard()
-            model.confirm()
+            assertFalse(model.confirm())
         }
         export(model, complete)
 
@@ -173,10 +173,67 @@ class ExportViewModelTest {
     }
 
     @Test
+    fun recordsReadableAgainStayOutUntilAdded() {
+        val model = model()
+        onMain {
+            model.beginReview(stopped)
+            // The storage works again, and the screen offers the whole history to the open review.
+            model.beginReview(complete)
+            assertEquals(2, model.review(EventFilter())?.notListed(complete.events))
+            model.freeze(complete, EventFilter())
+            assertEquals(listOf(stored(3)), model.pending?.records)
+            assertEquals(2, model.pending?.notListed)
+
+            model.reviewAll(complete)
+            model.freeze(complete, EventFilter())
+            assertEquals(reviewed, model.pending?.records)
+            assertEquals(0, model.pending?.notListed)
+        }
+    }
+
+    @Test
+    fun restoredReviewStillLeavesOutWhatWasNotListed() {
+        val saved = SavedStateHandle()
+        val first = model(saved)
+        onMain { first.beginReview(HistorySnapshot(listOf(stored(3), stored(1)), unreadableCount = 1, loading = false)) }
+
+        val restored = model(copy(saved))
+        onMain {
+            restored.beginReview(HistorySnapshot(later, loading = false))
+            assertEquals(listOf(stored(3), stored(1)), restored.review(EventFilter())?.candidates(later))
+            assertEquals(2, restored.review(EventFilter())?.notListed(later))
+        }
+    }
+
+    @Test
+    fun outageThatListedNothingDoesNotBeginAReview() {
+        val model = model()
+        onMain {
+            model.beginReview(HistorySnapshot(unreadableCount = 3, loading = false, stopped = true))
+            assertNull(model.review(EventFilter()))
+            model.beginReview(HistorySnapshot())
+            assertNull(model.review(EventFilter()))
+            model.beginReview(complete)
+            assertEquals(0, model.review(EventFilter())?.notListed(complete.events))
+        }
+    }
+
+    @Test
+    fun secondTapOnConfirmKeepsTheList() {
+        val model = model()
+        onMain { model.beginReview(complete) }
+        confirm(model, complete)
+        onMain { assertFalse(model.confirm()) }
+        export(model, complete)
+
+        assertEquals(ExportResult.Done(3), await(model))
+    }
+
+    @Test
     fun rebuildAfterRecreationNeverAddsUnreviewedRecords() {
         val saved = SavedStateHandle()
         val first = model(saved)
-        onMain { first.reviewUpTo(3) }
+        onMain { first.beginReview(stopped) }
         confirm(first, stopped)
 
         val restored = model(copy(saved))
@@ -190,7 +247,7 @@ class ExportViewModelTest {
     fun rebuildAfterRecreationNeedsTheWholeHistory() {
         val saved = SavedStateHandle()
         val first = model(saved)
-        onMain { first.reviewUpTo(3) }
+        onMain { first.beginReview(stopped) }
         confirm(first, stopped)
 
         val restored = model(copy(saved))
@@ -204,7 +261,7 @@ class ExportViewModelTest {
     fun writeFailureIsReported() {
         val model = model()
         onMain {
-            model.reviewUpTo(3)
+            model.beginReview(complete)
         }
         confirm(model, complete)
         export(model, complete, target = File(context.cacheDir, "missing-${UUID.randomUUID()}/out.jsonl"))

@@ -27,13 +27,18 @@ class ListenerEndToEndTest {
     private val app = instrumentation.targetContext.applicationContext as BankRobberApp
     private val container get() = app.container
     private val listener = "${app.packageName}/skobkin.bankrobber.capture.NotificationCollectorService"
+    private val tags = mutableSetOf<String>()
+
+    init {
+        // Never clear a collecting install. A check in setUp() would not prevent that: tearDown()
+        // clears the storage too, and it also runs after a failed setUp().
+        check(app.packageName.endsWith(".devicetest")) { "Not the device test build" }
+    }
 
     @Before
     fun setUp() = runBlocking {
         // `cmd notification` can post only since Android 10.
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        // Never clear a collecting install.
-        assertTrue(app.packageName.endsWith(".devicetest"))
         container.events.deleteAll()
         shell("cmd notification allow_listener $listener")
         withTimeout(TIMEOUT) { container.listener.connected.first { it } }
@@ -65,15 +70,17 @@ class ListenerEndToEndTest {
 
     @Test
     fun recordsRemovalWithReason() = runBlocking {
+        // `cmd notification` can snooze only since Android 11.
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         // A snoozed key stays suppressed after the test, so every run needs a new one.
         post("snoozed-${System.nanoTime()}", "text")
         val key = awaitPosted(1).single().event.key
 
         shell("cmd notification snooze --for 60000 $key")
 
-        val removed = await { events -> events.filter { it.event.type == EventType.REMOVED }.takeIf { it.isNotEmpty() } }
-        assertEquals(key, removed.single().event.key)
-        assertEquals("SNOOZED", removed.single().event.removalReason?.name)
+        val removed = awaitRecorded(EventType.REMOVED, 1).single().event
+        assertEquals(key, removed.key)
+        assertEquals("SNOOZED", removed.removalReason?.name)
     }
 
     @Test
@@ -94,9 +101,16 @@ class ListenerEndToEndTest {
         assertTrue(container.settings.update { AppSettings(true, setOf(packageName)) })
     }
 
-    private suspend fun awaitPosted(count: Int) =
-        await { events -> events.filter { it.event.type == EventType.POSTED }.takeIf { it.size >= count } }
-            .also { assertEquals(count, it.size) }
+    private suspend fun awaitPosted(count: Int) = awaitRecorded(EventType.POSTED, count)
+
+    /** Only counts what this test posted: earlier tests leave notifications, and Android groups them. */
+    private suspend fun awaitRecorded(type: EventType, count: Int): List<StoredEvent> {
+        val own = { events: List<StoredEvent> -> events.filter { it.event.type == type && it.event.tag in tags } }
+        await { events -> own(events).takeIf { it.size >= count } }
+        // If a callback were recorded twice, the second copy would follow the first.
+        delay(1_000)
+        return await(own).also { assertEquals(count, it.size) }
+    }
 
     private suspend fun <T : Any> await(pick: (List<StoredEvent>) -> T?): T {
         val snapshot = withTimeout(TIMEOUT) {
@@ -106,7 +120,10 @@ class ListenerEndToEndTest {
     }
 
     // Arguments are split on spaces without any quoting, so [text] must not contain plain spaces.
-    private fun post(tag: String, text: String) = shell("cmd notification post -t Title $tag $text")
+    private fun post(tag: String, text: String) {
+        tags += tag
+        shell("cmd notification post -t Title $tag $text")
+    }
 
     private fun shell(command: String) {
         val output = instrumentation.uiAutomation.executeShellCommand(command)

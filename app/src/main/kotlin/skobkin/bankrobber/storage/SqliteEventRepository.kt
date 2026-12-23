@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
+import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,9 @@ class KeyLostException : IllegalStateException("The encryption key is missing")
 /** The Android Keystore failed; the records themselves are not known to be bad. */
 class KeystoreUnavailableException(cause: Throwable) : IllegalStateException("The Keystore failed", cause)
 
+/** The database could be opened and read, but not changed. */
+class NotWritableException(cause: Throwable) : IllegalStateException("The database cannot be written", cause)
+
 /**
  * One row per event. Only the insertion number and the random event ID are stored in the clear.
  * [mutex] guards the database, the cipher and the history cache, which is what keeps the progressive
@@ -67,7 +71,9 @@ class SqliteEventRepository(
             val own = HistoryCache(view)
             try {
                 mutex.withLock {
-                    ensureOpened()
+                    // A problem found earlier may be over, and its warning would advise the user to
+                    // delete records that are about to be listed.
+                    if (status.value.problem == null) ensureOpened() else refresh()
                     cache = own
                 }
                 coroutineScope {
@@ -93,20 +99,16 @@ class SqliteEventRepository(
     override suspend fun append(event: CapturedEvent) = write {
         ensureOpened()
         val seq = insertWithRetries(event)
+        if (status.value.problem != null) {
+            refresh()
+        } else if (seq != null) {
+            mutableStatus.update { it.copy(eventCount = it.eventCount + 1, lastEventAt = event.capturedAt) }
+        }
+        // Comes last: a load that was just started over lists the event itself.
         if (seq != null) {
             cache?.run {
                 events[seq] = StoredEvent(seq, event, null)
                 publish()
-            }
-        }
-        if (status.value.problem != null) {
-            refresh()
-        } else if (seq != null) {
-            mutableStatus.update {
-                it.copy(
-                    eventCount = it.eventCount + 1,
-                    lastEventAt = maxOf(it.lastEventAt ?: event.capturedAt, event.capturedAt),
-                )
             }
         }
     }
@@ -175,6 +177,7 @@ class SqliteEventRepository(
             unreadable.clear()
             done = true
             stalled = false
+            keyFailed = false
             publish()
         }
         // No record is left, so a fresh key is safe and also gets rid of a broken one. Best effort.
@@ -188,9 +191,9 @@ class SqliteEventRepository(
     override suspend fun retry() = write {
         helper.close()
         cipher = null
+        // Restarts an interrupted history load, but only if the storage works again: until then the
+        // records read so far can still be exported, and a new load would lose them.
         refresh()
-        reloads.value++
-        Unit
     }
 
     /** Releases the database file. */
@@ -213,12 +216,13 @@ class SqliteEventRepository(
             val db = helper.writableDatabase
             count = DatabaseUtils.queryNumEntries(db, TABLE)
             if (count > 0) {
-                val cipher = existingCipher()
-                // Capture time is encrypted; the newest one is among the last inserted rows.
+                // Capture time is encrypted, and the last row itself may be unreadable.
                 last = seqsBefore(db, Long.MAX_VALUE, NEWEST_PROBE)
-                    .mapNotNull { read(db, it, cipher)?.event?.capturedAt }
-                    .maxOrNull()
+                    .mapNotNull { readWithRetry(db, it)?.event?.capturedAt }
+                    .firstOrNull()
             }
+            // Reading can work while recording still fails. A problem is over only when both work.
+            if (status.value.problem != null) tryRecording(db)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -226,13 +230,17 @@ class SqliteEventRepository(
             if (problem == StorageProblem.KEYSTORE_UNAVAILABLE) cipher = null
         }
         mutableStatus.value = StorageStatus(true, count, last, problem)
-        // A history load that a database error cut short can be started over now.
-        if (problem == null && cache?.stalled == true) reloads.value++
+        // A history load that an outage cut short can be started over now.
+        if (problem == null && cache?.interrupted == true) {
+            cache = null
+            reloads.value++
+        }
     }
 
     private fun problemOf(error: Exception): StorageProblem = when (error) {
         is KeyLostException -> StorageProblem.KEY_LOST
         is KeystoreUnavailableException -> StorageProblem.KEYSTORE_UNAVAILABLE
+        is NotWritableException -> StorageProblem.NOT_WRITABLE
         else -> StorageProblem.DATABASE_UNAVAILABLE
     }
 
@@ -264,6 +272,14 @@ class SqliteEventRepository(
         return RecordCipher(keystore { keys.create() }).also { cipher = it }
     }
 
+    /** Throws if the next event could not be recorded because of the key or for lack of space. */
+    private fun tryRecording(db: SQLiteDatabase) {
+        val cipher = writingCipher(db)
+        keystore { cipher.encrypt(ByteArray(0), RecordPurpose.PAYLOAD, "") }
+        // Storing the same version number again commits a page.
+        writing { db.version = db.version }
+    }
+
     private inline fun <T> keystore(block: () -> T): T = try {
         block()
     } catch (e: AEADBadTagException) {
@@ -272,6 +288,12 @@ class SqliteEventRepository(
         throw e
     } catch (e: Exception) {
         throw KeystoreUnavailableException(e)
+    }
+
+    private inline fun <T> writing(block: () -> T): T = try {
+        block()
+    } catch (e: SQLException) {
+        throw NotWritableException(e)
     }
 
     /** The new row's number, or null when this event was already stored before this call. */
@@ -285,7 +307,7 @@ class SqliteEventRepository(
                 findSeq(db, event.id)?.let { return if (inserting) it else null }
                 val values = encryptedRow(writingCipher(db), event)
                 inserting = true
-                return db.insertOrThrow(TABLE, null, values)
+                return writing { db.insertOrThrow(TABLE, null, values) }
             } catch (e: Exception) {
                 cipher = null
                 if (attempt == ATTEMPTS) {
@@ -315,26 +337,30 @@ class SqliteEventRepository(
             buildList { while (it.moveToNext()) add(it.getLong(0)) }
         }
 
+    private class Row(val id: String, val payload: ByteArray, val comment: ByteArray?)
+
+    /** Null when the row is gone or cannot be read, not even at the second attempt. */
+    private fun fetch(db: SQLiteDatabase, seq: Long): Row? {
+        repeat(2) {
+            try {
+                db.query(TABLE, arrayOf(UUID, PAYLOAD, COMMENT), "$SEQ = $seq", null, null, null, null).use {
+                    if (!it.moveToFirst()) return null
+                    return Row(it.getString(0), it.getBlob(1), if (it.isNull(2)) null else it.getBlob(2))
+                }
+            } catch (_: RuntimeException) {
+            }
+        }
+        return null
+    }
+
     /**
      * Null when this row cannot be read or decrypted; it stays in the database. Rows are fetched one
      * by one so that a single bad or oversized one does not hide the others.
      */
     private fun read(db: SQLiteDatabase, seq: Long, cipher: RecordCipher): StoredEvent? {
-        val id: String
-        val payload: ByteArray
-        val comment: ByteArray?
-        try {
-            db.query(TABLE, arrayOf(UUID, PAYLOAD, COMMENT), "$SEQ = $seq", null, null, null, null).use {
-                if (!it.moveToFirst()) return null
-                id = it.getString(0)
-                payload = it.getBlob(1)
-                comment = if (it.isNull(2)) null else it.getBlob(2)
-            }
-        } catch (e: RuntimeException) {
-            return null
-        }
+        val row = fetch(db, seq) ?: return null
         val event = try {
-            val json = keystore { cipher.decrypt(payload, RecordPurpose.PAYLOAD, id) }
+            val json = keystore { cipher.decrypt(row.payload, RecordPurpose.PAYLOAD, row.id) }
             LosslessJson.decode(CapturedEvent.serializer(), json.toString(Charsets.UTF_8))
         } catch (e: AEADBadTagException) {
             return null
@@ -342,9 +368,9 @@ class SqliteEventRepository(
             return null
         }
         // A damaged comment must not hide the captured event.
-        val text = comment?.let {
+        val text = row.comment?.let {
             try {
-                val json = keystore { cipher.decrypt(it, RecordPurpose.COMMENT, id) }
+                val json = keystore { cipher.decrypt(it, RecordPurpose.COMMENT, row.id) }
                 LosslessJson.decode(String.serializer(), json.toString(Charsets.UTF_8))
             } catch (e: AEADBadTagException) {
                 null
@@ -373,6 +399,7 @@ class SqliteEventRepository(
                         } catch (e: KeystoreUnavailableException) {
                             cipher = null
                             target.unreadable.add(seq)
+                            target.keyFailed = true
                             mutableStatus.update { it.copy(problem = StorageProblem.KEYSTORE_UNAVAILABLE) }
                             failuresInRow++
                         }
@@ -392,6 +419,9 @@ class SqliteEventRepository(
                     if (e is KeyLostException) countRestAsUnreadable(target, before) else target.stalled = true
                 }
                 target.publish()
+                // The storage may have recovered while this load was running. Then the warning is out
+                // of date, or the records that were given up can be read after all.
+                if (target.done && target.keyFailed == (status.value.problem == null)) refresh()
             }
         }
     }
@@ -399,6 +429,7 @@ class SqliteEventRepository(
     private fun countRestAsUnreadable(target: HistoryCache, before: Long) {
         try {
             target.unreadable.addAll(seqsBefore(helper.writableDatabase, before))
+            target.keyFailed = true
             target.done = true
         } catch (e: Exception) {
             mutableStatus.update { it.copy(problem = StorageProblem.DATABASE_UNAVAILABLE) }
@@ -428,12 +459,18 @@ class SqliteEventRepository(
          */
         var stalled = false
 
+        /** Records in [unreadable] may be fine: the key could not be used when it was their turn. */
+        var keyFailed = false
+
+        /** Only true once the load has ended: starting over a running one could go on forever. */
+        val interrupted get() = stalled || (done && keyFailed)
+
         fun publish() {
             view.value = HistorySnapshot(
                 events = events.values.sortedWith(NEWEST_FIRST),
                 unreadableCount = unreadable.size,
                 loading = !done,
-                stopped = stalled && !done,
+                stopped = interrupted,
             )
         }
     }
@@ -452,6 +489,9 @@ class SqliteEventRepository(
                 "CREATE TABLE IF NOT EXISTS $TABLE ($SEQ INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     "$UUID TEXT NOT NULL UNIQUE, $PAYLOAD BLOB NOT NULL, $COMMENT BLOB)",
             )
+            // Numbers go on above those of a deleted database, by which an open export review may
+            // still tell records apart.
+            db.execSQL("INSERT INTO sqlite_sequence (name, seq) VALUES ('$TABLE', ${System.currentTimeMillis()})")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit

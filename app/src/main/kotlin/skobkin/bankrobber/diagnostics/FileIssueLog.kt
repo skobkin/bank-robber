@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.storage.writeAtomically
@@ -31,13 +32,18 @@ class FileIssueLog(
         scope.launch(io) {
             merge(read())
             for (change in changes) {
-                try {
-                    writeAtomically(file, LosslessJson.encode(serializer, mutableIssues.value))
-                } catch (e: Exception) {
-                    // Best effort: the issue stays visible in memory and the next change writes again.
-                }
+                // A full disk fails this write along with the event it reports. The issue is the
+                // only trace of that event, and nothing may be reported again once there is space.
+                while (!save()) withTimeoutOrNull(SAVE_RETRY_MILLIS) { changes.receive() }
             }
         }
+    }
+
+    private fun save(): Boolean = try {
+        writeAtomically(file, LosslessJson.encode(serializer, mutableIssues.value))
+        true
+    } catch (e: Exception) {
+        false
     }
 
     override fun report(kind: IssueKind, error: Throwable?) {
@@ -78,6 +84,7 @@ class FileIssueLog(
 
     private companion object {
         const val MAX_CAUSES = 8
+        const val SAVE_RETRY_MILLIS = 60_000L
         val serializer = ListSerializer(Issue.serializer())
     }
 }

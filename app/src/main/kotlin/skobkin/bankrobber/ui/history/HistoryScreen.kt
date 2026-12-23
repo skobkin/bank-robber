@@ -96,9 +96,14 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
             }
             val problem = storage.problem
             if (problem != null) {
-                StorageProblemCard(problem, onRetry = model::retry, modifier = Modifier.padding(16.dp))
+                StorageProblemCard(
+                    problem,
+                    onRetry = model::retry,
+                    // In landscape or with a large font the card can be taller than the screen.
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                )
             }
-            // A stopped load stays "loading"; the problem card explains it.
+            // A load stopped by a database error stays "loading"; the problem card explains it.
             if (history.loading && !history.stopped) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stringResource(R.string.history_loading), Modifier.padding(horizontal = 16.dp))
@@ -110,8 +115,13 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
                 )
             }
             if (!history.loading && problem == null && visible.isEmpty()) {
-                val message = if (history.events.isEmpty()) R.string.history_empty else R.string.history_empty_filtered
-                Text(stringResource(message), Modifier.padding(16.dp))
+                val message = when {
+                    history.events.isNotEmpty() -> R.string.history_empty_filtered
+                    history.unreadableCount == 0 -> R.string.history_empty
+                    // The count of unreadable records above says it all.
+                    else -> null
+                }
+                if (message != null) Text(stringResource(message), Modifier.padding(16.dp))
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.event.id }) { stored ->

@@ -9,6 +9,9 @@ import skobkin.bankrobber.ui.BankRobberTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Any app can start this activity, and extras would become the initial state of view models.
+        // The cast selects the overload that takes a bundle.
+        intent.replaceExtras(null as Bundle?)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as BankRobberApp).container

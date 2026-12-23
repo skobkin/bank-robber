@@ -6,7 +6,7 @@ import skobkin.bankrobber.model.EventFilter
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.ui.export.ExportReview
 import skobkin.bankrobber.ui.export.ExportScope
-import skobkin.bankrobber.ui.export.maxSeq
+import skobkin.bankrobber.ui.export.ListedRecords
 
 class ExportReviewTest {
     private val events = listOf(
@@ -14,7 +14,8 @@ class ExportReviewTest {
         stored(2, "com.example.b"),
         stored(1, "com.example.a"),
     )
-    private val all = ExportReview(ExportScope.ALL, emptySet(), EventFilter(), cutoffSeq = 3, excludedIds = emptySet())
+    private val all =
+        ExportReview(ExportScope.ALL, emptySet(), EventFilter(), ListedRecords.of(events), excludedIds = emptySet())
 
     private fun ids(review: ExportReview) = review.included(events).map { it.seq }
 
@@ -35,11 +36,20 @@ class ExportReviewTest {
     }
 
     @Test
-    fun laterEventsAreNotIncluded() {
-        val review = all.copy(cutoffSeq = 2)
-        assertEquals(listOf(2L, 1L), ids(review))
-        assertEquals(1, review.arrivedAfter(events))
-        assertEquals(3L, maxSeq(events))
-        assertEquals(0L, maxSeq(emptyList()))
+    fun eventsNotListedAreAnnouncedButNotIncluded() {
+        val review = all.copy(listed = ListedRecords.of(events.filter { it.seq == 2L }))
+        assertEquals(listOf(2L), ids(review))
+        assertEquals(2, review.notListed(events))
+        assertEquals(1, review.copy(scope = ExportScope.APPS, apps = setOf("com.example.b")).notListed(events))
+    }
+
+    @Test
+    fun listedRecordsSurviveSavingWithTheirGaps() {
+        val listed = ListedRecords.of(listOf(stored(7), stored(5), stored(4)))
+        val restored = ListedRecords.of(listed.toLongArray())
+        assertEquals(listed, restored)
+        assertEquals(listOf(4L, 5L, 7L), (1L..9L).filter { stored(it) in restored })
+        val none = ListedRecords.of(ListedRecords.of(emptyList()).toLongArray())
+        assertEquals(emptyList<Long>(), (0L..9L).filter { stored(it) in none })
     }
 }

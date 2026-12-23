@@ -58,16 +58,22 @@ fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, on
     val draft = model.draft
     // While the record is not available (still loading, or gone) any typed text counts as unsaved.
     val dirty = draft != null && (stored == null || draft != stored.comment.orEmpty())
-    // Once storage shows the typed text there is nothing left to keep.
+    // Once storage shows the typed text there is nothing left to keep or to ask about. Compares the
+    // current draft: typing may have gone on since this composition.
     LaunchedEffect(stored?.comment, draft) {
-        if (stored != null && draft != null && draft == stored.comment.orEmpty()) model.edit(null)
+        if (stored != null && model.draft == stored.comment.orEmpty()) {
+            model.edit(null)
+            confirmDiscard = false
+        }
     }
     LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
-    BackHandler(enabled = dirty) { confirmDiscard = true }
+    // During a save it is too late to discard the text and too early to know that it is safe.
+    val askToDiscard = { confirmDiscard = !model.saving }
+    BackHandler(enabled = dirty, onBack = askToDiscard)
 
     Screen(
         title = stored?.event?.appName() ?: stringResource(R.string.detail_title),
-        onBack = { if (dirty) confirmDiscard = true else onBack() },
+        onBack = if (dirty) askToDiscard else onBack,
         actions = {
             if (stored != null) {
                 IconButton(onClick = { confirmDelete = true }) {
@@ -85,8 +91,10 @@ fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, on
                 if (problem != null) StorageProblemCard(problem, onRetry = history::retry)
                 if (snapshot.loading && !snapshot.stopped) {
                     CircularProgressIndicator()
-                } else if (!snapshot.loading && problem == null) {
-                    Text(stringResource(R.string.detail_missing))
+                } else if (!snapshot.loading && !snapshot.stopped && problem == null) {
+                    // Which records are unreadable is not known, only how many.
+                    val gone = snapshot.unreadableCount == 0
+                    Text(stringResource(if (gone) R.string.detail_missing else R.string.detail_unavailable))
                 }
                 // Typed text stays visible and copyable even without its record.
                 if (draft != null) SelectionContainer { Text(draft, Modifier.padding(top = 16.dp)) }
@@ -138,10 +146,12 @@ private fun EventContent(model: EventDetailViewModel, stored: StoredEvent, dirty
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = model::save, enabled = dirty) {
+                    Button(onClick = model::save, enabled = dirty && !model.saving) {
                         Text(stringResource(R.string.detail_comment_save))
                     }
-                    if (dirty) {
+                    if (model.saving) {
+                        Text(stringResource(R.string.detail_comment_saving))
+                    } else if (dirty) {
                         Text(stringResource(R.string.detail_comment_unsaved))
                     } else if (stored.comment != null) {
                         Text(stringResource(R.string.detail_comment_saved))

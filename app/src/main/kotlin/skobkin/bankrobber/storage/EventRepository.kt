@@ -6,7 +6,10 @@ import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.StoredEvent
 
 enum class StorageProblem {
-    /** Encrypted records exist but their key is gone. Only an explicit "clear all" starts over. */
+    /**
+     * Encrypted records exist but their key is gone. Only an explicit "clear all" starts over.
+     * Android 11 and older report a failing Keystore the same way, so there it may pass.
+     */
     KEY_LOST,
 
     /** The Android Keystore could not be used right now; records are intact and may work later. */
@@ -14,13 +17,16 @@ enum class StorageProblem {
 
     /** The database file cannot be opened or read. It is left untouched. */
     DATABASE_UNAVAILABLE,
+
+    /** Records can be read, but nothing can be saved, for example because no space is left. */
+    NOT_WRITABLE,
 }
 
 data class StorageStatus(
     /** False until the storage was opened, successfully or not, for the first time. */
     val initialized: Boolean = false,
     val eventCount: Long = 0,
-    /** Capture time of the newest saved event. */
+    /** Capture time of the event saved last. Null if there is none or it cannot be read. */
     val lastEventAt: Long? = null,
     /** A condition that currently prevents recording or reading, null when healthy. */
     val problem: StorageProblem? = null,
@@ -34,8 +40,9 @@ data class HistorySnapshot(
     /** True until every record was visited; [events] may be partial. */
     val loading: Boolean = true,
     /**
-     * A database error ended the load early. [loading] stays true, because the records not reached
-     * are neither listed nor counted. The load starts over once the storage works again.
+     * An outage kept the load from reading every record; it starts over once the storage works
+     * again. After a database error [loading] stays true, because the records not reached are
+     * neither listed nor counted. After a failure of the key they are counted as unreadable.
      */
     val stopped: Boolean = false,
 )

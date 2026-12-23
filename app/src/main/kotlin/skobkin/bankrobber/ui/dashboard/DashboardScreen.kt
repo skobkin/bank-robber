@@ -69,6 +69,7 @@ fun DashboardScreen(model: DashboardViewModel, onApps: () -> Unit, onHistory: ()
 
     LifecycleResumeEffect(Unit) {
         container.listener.refreshAccess()
+        model.recheckStorage()
         onPauseOrDispose {}
     }
 
@@ -179,7 +180,9 @@ fun DashboardScreen(model: DashboardViewModel, onApps: () -> Unit, onHistory: ()
                 when {
                     !storage.initialized -> loading
                     storage.problem == StorageProblem.DATABASE_UNAVAILABLE -> "—"
-                    else -> storage.lastEventAt?.let(::formatTime) ?: stringResource(R.string.stat_none_yet)
+                    // The time is encrypted, so it can be unknown although there are records.
+                    else -> storage.lastEventAt?.let(::formatTime)
+                        ?: if (storage.eventCount > 0) "—" else stringResource(R.string.stat_none_yet)
                 },
             )
 

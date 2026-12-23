@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import skobkin.bankrobber.R
+import skobkin.bankrobber.storage.EventRepository
 
 /** Base for view models whose actions may fail; failures surface as [error]. */
 abstract class ActionViewModel : ViewModel() {
@@ -30,5 +32,11 @@ abstract class ActionViewModel : ViewModel() {
                 error = failure
             }
         }
+    }
+
+    /** Reports a problem that is still there as a failure, so that the tap has a visible outcome. */
+    protected fun retryStorage(events: EventRepository) = action(R.string.failed_retry) {
+        events.retry()
+        check(events.status.value.problem == null)
     }
 }

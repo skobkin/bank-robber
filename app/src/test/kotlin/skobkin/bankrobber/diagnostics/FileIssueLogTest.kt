@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -64,6 +65,19 @@ class FileIssueLogTest {
         assertEquals(listOf(Issue(IssueKind.EVENT_NOT_SAVED, 2, 5000, null)), log.issues.value)
         assertEquals(log.issues.value, open().issues.value)
         assertNull(log.issues.value.single().detail)
+    }
+
+    @Test
+    fun failedSaveIsRepeated() = runTest {
+        // A directory in the place of the temporary file makes writing fail, like a full disk.
+        val obstacle = File(file.path + ".tmp").apply { mkdir() }
+        val log = open()
+        log.report(IssueKind.EVENT_NOT_SAVED)
+        assertTrue(open().issues.value.isEmpty())
+
+        obstacle.delete()
+        advanceTimeBy(61_000)
+        assertEquals(log.issues.value, open().issues.value)
     }
 
     @Test

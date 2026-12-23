@@ -1,11 +1,15 @@
 package skobkin.bankrobber.settings
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,6 +80,19 @@ class FileSettingsRepositoryTest {
         assertEquals(listOf(IssueKind.SETTINGS_UNREADABLE), issues.reported)
         repository.update { it.copy(collectionEnabled = true) }
         assertEquals("{\"collectionEnabled\":tr", File(file.path + ".corrupt").readText())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun passingReadErrorDoesNotResetTheSettings() = runTest {
+        // A directory in the place of the file makes reading fail.
+        file.mkdir()
+        val repository = FileSettingsRepository(file, issues, backgroundScope, StandardTestDispatcher(testScheduler))
+        runCurrent()
+        file.delete()
+        file.writeText("{\"collectionEnabled\":true,\"selectedPackages\":[\"a.b\"]}")
+        assertEquals(AppSettings(true, setOf("a.b")), repository.loaded())
+        assertTrue(issues.reported.isEmpty())
     }
 
     @Test

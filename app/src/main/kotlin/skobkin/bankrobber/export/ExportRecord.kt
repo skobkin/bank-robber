@@ -108,7 +108,7 @@ internal fun StoredEvent.toExportRecord(): ExportRecord {
         postTime = event.postTime,
         postTimeIso = iso(event.postTime),
         notificationWhen = event.notificationWhen,
-        // 0 means the app set no time.
+        // 0 was set by the app to mean "no time". An app that sets nothing gets the current time.
         notificationWhenIso = event.notificationWhen.takeIf { it != 0L }?.let(::iso),
         removalReason = event.removalReason?.let { ExportRemovalReason(it.code, it.name) },
         template = event.template,
