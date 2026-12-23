@@ -1,0 +1,47 @@
+package skobkin.bankrobber.storage
+
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
+import android.database.sqlite.SQLiteReadOnlyDatabaseException
+import javax.crypto.AEADBadTagException
+
+/** Records exist but their key is gone. */
+class KeyLostException : IllegalStateException("The encryption key is missing")
+
+/** The Android Keystore failed; the records themselves are not known to be bad. */
+class KeystoreUnavailableException(cause: Throwable) : IllegalStateException("The Keystore failed", cause)
+
+/** The database could be opened and read, but not changed. */
+class NotWritableException(cause: Throwable) : IllegalStateException("The database cannot be written", cause)
+
+internal fun problemOf(error: Exception): StorageProblem = when (error) {
+    is KeyLostException -> StorageProblem.KEY_LOST
+    is KeystoreUnavailableException -> StorageProblem.KEYSTORE_UNAVAILABLE
+    is NotWritableException -> StorageProblem.NOT_WRITABLE
+    else -> StorageProblem.DATABASE_UNAVAILABLE
+}
+
+/** Tells a failure of the key apart from a bad record, which is left to the caller. */
+internal inline fun <T> keystore(block: () -> T): T = try {
+    block()
+} catch (e: AEADBadTagException) {
+    throw e
+} catch (e: IllegalArgumentException) {
+    throw e
+} catch (e: Exception) {
+    throw KeystoreUnavailableException(e)
+}
+
+/** Other errors, such as corruption, leave the database unavailable rather than read-only. */
+internal inline fun <T> writing(block: () -> T): T = try {
+    block()
+} catch (e: SQLiteFullException) {
+    throw NotWritableException(e)
+} catch (e: SQLiteDiskIOException) {
+    throw NotWritableException(e)
+} catch (e: SQLiteReadOnlyDatabaseException) {
+    throw NotWritableException(e)
+} catch (e: SQLiteDatabaseLockedException) {
+    throw NotWritableException(e)
+}

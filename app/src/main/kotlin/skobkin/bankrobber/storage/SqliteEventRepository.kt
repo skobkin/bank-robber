@@ -5,11 +5,7 @@ import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteDatabaseLockedException
-import android.database.sqlite.SQLiteDiskIOException
-import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
-import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -37,15 +33,6 @@ import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.model.StoredEvent
 import java.io.File
 import javax.crypto.AEADBadTagException
-
-/** Records exist but their key is gone. */
-class KeyLostException : IllegalStateException("The encryption key is missing")
-
-/** The Android Keystore failed; the records themselves are not known to be bad. */
-class KeystoreUnavailableException(cause: Throwable) : IllegalStateException("The Keystore failed", cause)
-
-/** The database could be opened and read, but not changed. */
-class NotWritableException(cause: Throwable) : IllegalStateException("The database cannot be written", cause)
 
 /**
  * One row per event. Only the insertion number and the random event ID are stored in the clear.
@@ -240,13 +227,6 @@ class SqliteEventRepository(
         }
     }
 
-    private fun problemOf(error: Exception): StorageProblem = when (error) {
-        is KeyLostException -> StorageProblem.KEY_LOST
-        is KeystoreUnavailableException -> StorageProblem.KEYSTORE_UNAVAILABLE
-        is NotWritableException -> StorageProblem.NOT_WRITABLE
-        else -> StorageProblem.DATABASE_UNAVAILABLE
-    }
-
     /** The cached cipher or one lookup of the key. Never creates a key. */
     private fun lookUpCipher(): RecordCipher? =
         cipher ?: keystore { keys.find() }?.let { key -> RecordCipher(key).also { cipher = it } }
@@ -281,29 +261,6 @@ class SqliteEventRepository(
         keystore { cipher.encrypt(ByteArray(0), RecordPurpose.PAYLOAD, "") }
         // Storing the same version number again commits a page.
         writing { db.version = db.version }
-    }
-
-    private inline fun <T> keystore(block: () -> T): T = try {
-        block()
-    } catch (e: AEADBadTagException) {
-        throw e
-    } catch (e: IllegalArgumentException) {
-        throw e
-    } catch (e: Exception) {
-        throw KeystoreUnavailableException(e)
-    }
-
-    /** Other errors, such as corruption, leave the database unavailable rather than read-only. */
-    private inline fun <T> writing(block: () -> T): T = try {
-        block()
-    } catch (e: SQLiteFullException) {
-        throw NotWritableException(e)
-    } catch (e: SQLiteDiskIOException) {
-        throw NotWritableException(e)
-    } catch (e: SQLiteReadOnlyDatabaseException) {
-        throw NotWritableException(e)
-    } catch (e: SQLiteDatabaseLockedException) {
-        throw NotWritableException(e)
     }
 
     /** The new row's number, or null when this event was already stored before this call. */
