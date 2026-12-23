@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="institutions_title">Institutions</string>
+    <string name="institutions_currencies">Currencies</string>
+    <string name="institutions_add">Add institution</string>
+    <string name="institutions_search">Search names and notes</string>
+    <string name="institutions_active">Active</string>
+    <string name="institutions_archived">Archived</string>
+    <string name="institutions_empty">No institutions yet. An institution is a bank, wallet, exchange or anything else that holds your money.</string>
+    <string name="institutions_no_match">No institution matches the search.</string>
+    <string name="institutions_none_archived">No institutions are archived.</string>
+    <string name="institutions_all_archived">All institutions are archived.</string>
+    <plurals name="institutions_accounts">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+    <plurals name="institutions_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
+    <string name="institutions_counts">%1$s, %2$s</string>
+
+    <string name="institutions_new">New institution</string>
+    <string name="institutions_edit_title">Edit institution</string>
+    <string name="institutions_detail_title">Institution</string>
+    <string name="institutions_edit">Edit</string>
+    <string name="institutions_is_archived">This institution is archived. Its accounts and cards are hidden with it.</string>
+    <string name="institutions_show_archived">Show archived</string>
+    <string name="institutions_accounts_title">Accounts</string>
+    <string name="institutions_accounts_empty">No accounts. An account is money in one currency.</string>
+    <string name="institutions_add_account">Add account</string>
+    <string name="institutions_cards_title">Cards</string>
+    <string name="institutions_cards_empty">No cards. Add one only if you want to record which accounts it can use.</string>
+    <string name="institutions_add_card">Add card</string>
+    <string name="institutions_apps_title">Notification apps</string>
+    <string name="institutions_apps_empty">No apps. Choose the apps that notify you about this institution.</string>
+    <string name="institutions_choose_apps">Choose apps</string>
+
+    <string name="institutions_archive">Archive</string>
+    <string name="institutions_restore">Restore</string>
+    <string name="institutions_delete">Delete</string>
+    <string name="institutions_archive_title">Archive this institution?</string>
+    <string name="institutions_archive_body">Its accounts and cards are hidden too. Nothing is deleted, and you can restore it later.</string>
+    <string name="institutions_delete_institution_title">Delete this institution?</string>
+    <string name="institutions_delete_institution_body">It is deleted permanently, and so are its links to apps. Recorded notifications are not affected.</string>
+    <string name="institutions_delete_account_title">Delete this account?</string>
+    <string name="institutions_delete_account_body">The account is deleted permanently.</string>
+    <string name="institutions_delete_card_title">Delete this card?</string>
+    <string name="institutions_delete_card_body">The card and its links to accounts are deleted permanently. The accounts stay.</string>
+    <string name="institutions_blocked_title">Cannot delete yet</string>
+    <string name="institutions_failed_save">The change was not saved. Try again.</string>
+    <string name="institutions_failed_archive">Archiving or restoring failed.</string>
+    <string name="institutions_failed_delete">Deleting failed.</string>
+
+    <string name="institutions_new_account">New account</string>
+    <string name="institutions_account">Account</string>
+    <string name="institutions_choose_currency">Choose currency</string>
+    <string name="institutions_currency">Currency: %1$s</string>
+    <string name="institutions_currency_missing">Choose a currency</string>
+    <string name="institutions_details_show">Optional details</string>
+    <string name="institutions_details_hide">Hide optional details</string>
+    <string name="institutions_expanded">Expanded</string>
+    <string name="institutions_collapsed">Collapsed</string>
+    <string name="institutions_institution_is_archived">The institution is archived. Restore it to archive or restore what is in it.</string>
+    <string name="institutions_account_is_archived">This account is archived.</string>
+
+    <string name="institutions_new_card">New card</string>
+    <string name="institutions_card">Card</string>
+    <string name="institutions_last_four">Last four digits (optional)</string>
+    <string name="institutions_last_four_hint">Never enter the full card number.</string>
+    <string name="institutions_last_four_refused">Not taken over. Enter only the last four digits, never the full card number.</string>
+    <string name="institutions_linked_accounts">Linked accounts</string>
+    <string name="institutions_no_accounts_to_link">No account to link yet. A card can be saved without one.</string>
+    <string name="institutions_card_is_archived">This card is archived.</string>
+</resources>

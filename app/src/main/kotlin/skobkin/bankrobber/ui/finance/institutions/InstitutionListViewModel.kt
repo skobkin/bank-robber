@@ -1,0 +1,24 @@
+package skobkin.bankrobber.ui.finance.institutions
+
+import androidx.lifecycle.SavedStateHandle
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.ui.finance.FinanceViewModel
+
+class InstitutionListViewModel(finance: FinanceRepository, saved: SavedStateHandle) : FinanceViewModel(finance) {
+    private var queryDraft: String? by saved.draft("query")
+    private var archivedDraft: Boolean? by saved.draft("archived")
+
+    val query: String get() = queryDraft.orEmpty()
+    val showArchived: Boolean get() = archivedDraft == true
+
+    fun search(text: String) {
+        queryDraft = text
+    }
+
+    fun showArchived(archived: Boolean) {
+        archivedDraft = archived
+    }
+
+    fun rows(catalog: FinanceCatalog): List<InstitutionRow> = institutionRows(catalog, query, showArchived)
+}
