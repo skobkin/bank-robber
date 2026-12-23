@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_loading">Loading financial data…</string>
+    <string name="finance_save">Save</string>
+    <string name="finance_name">Name</string>
+    <string name="finance_notes">Notes (optional)</string>
+
+    <string name="finance_aliases_hint">Other texts this may appear under, such as *1234. They are kept exactly as typed.</string>
+    <string name="finance_alias">Alias %1$d</string>
+    <string name="finance_alias_add">Add alias</string>
+    <string name="finance_alias_remove">Remove alias %1$d</string>
+
+    <string name="finance_discard_title">Discard changes?</string>
+    <string name="finance_discard_body">Your changes have not been saved.</string>
+    <string name="finance_discard_confirm">Discard</string>
+
+    <string name="finance_key_lost_title">Key for financial data not found</string>
+    <string name="finance_key_lost_body">The financial data cannot be decrypted without its key. Restart the phone and retry first. If the key stays missing, the only way to start over is to erase the financial data. Recorded notifications are not affected.</string>
+    <string name="finance_keystore_title">Financial data cannot be unlocked</string>
+    <string name="finance_keystore_body">The Android Keystore could not be used. Nothing was deleted. Unlock the phone or restart it, then retry. Recorded notifications are not affected.</string>
+    <string name="finance_database_title">Financial data cannot be read</string>
+    <string name="finance_database_body">The file with the financial data could not be opened or read. It has been left untouched. Free some storage space or restart the phone, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
+    <string name="finance_not_writable_title">Financial data cannot be saved</string>
+    <string name="finance_not_writable_body">The storage for financial data cannot be written. Nothing was deleted. Free some storage space or restart the phone, then retry. Recorded notifications are not affected.</string>
+    <string name="finance_read_only_title">Financial data is read-only</string>
+    <string name="finance_read_only_body">Nothing was deleted, but nothing can be changed while records are missing. Retry, or restart the phone. Recorded notifications are not affected.</string>
+    <plurals name="finance_unreadable">
+        <item quantity="one">%1$d financial record cannot be read.</item>
+        <item quantity="other">%1$d financial records cannot be read.</item>
+    </plurals>
+
+    <string name="finance_erase">Erase financial data</string>
+    <string name="finance_erase_title">Erase all financial data?</string>
+    <string name="finance_erase_body">All institutions, accounts, cards and currencies are deleted permanently. Recorded notifications are not affected.</string>
+    <string name="finance_erase_intact_body">Financial data that cannot be read right now may still be intact. Erasing destroys all institutions, accounts, cards and currencies permanently, readable or not. Try Retry and restarting the phone first. Recorded notifications are not affected.</string>
+    <string name="finance_erase_ack">I understand that the financial data will be destroyed</string>
+    <string name="finance_erase_confirm">Erase</string>
+
+    <string name="finance_failed_open">The financial data could not be opened.</string>
+    <string name="finance_failed_retry">The problem with the financial data is still there.</string>
+    <string name="finance_failed_reset">Erasing the financial data failed. Some of it may still be stored.</string>
+    <string name="finance_failed_not_writable">The change was not saved because the storage cannot be written. Free some storage space or restart the phone, then try again.</string>
+    <string name="finance_failed_read_only">The change was not saved. Some financial records cannot be read, so nothing can be changed.</string>
+
+    <string name="finance_app_not_selected">Not selected for collection, so its notifications are not recorded.</string>
+    <string name="finance_app_collection_off">Collection is turned off, so its notifications are not recorded.</string>
+
+    <string name="finance_archived_mark">%1$s (archived)</string>
+    <string name="finance_card_ending">ends in %1$s</string>
+
+    <string name="finance_name_blank">Enter a name</string>
+    <plurals name="finance_name_too_long">
+        <item quantity="one">Use at most %1$d character</item>
+        <item quantity="other">Use at most %1$d characters</item>
+    </plurals>
+    <plurals name="finance_notes_too_long">
+        <item quantity="one">Notes can have at most %1$d character</item>
+        <item quantity="other">Notes can have at most %1$d characters</item>
+    </plurals>
+    <plurals name="finance_alias_too_long">
+        <item quantity="one">An alias can have at most %1$d character</item>
+        <item quantity="other">An alias can have at most %1$d characters</item>
+    </plurals>
+    <plurals name="finance_symbol_too_long">
+        <item quantity="one">A symbol can have at most %1$d character</item>
+        <item quantity="other">A symbol can have at most %1$d characters</item>
+    </plurals>
+    <plurals name="finance_too_many_aliases">
+        <item quantity="one">At most %1$d alias is possible</item>
+        <item quantity="other">At most %1$d aliases are possible</item>
+    </plurals>
+    <plurals name="finance_too_many_packages">
+        <item quantity="one">At most %1$d app can be linked</item>
+        <item quantity="other">At most %1$d apps can be linked</item>
+    </plurals>
+    <string name="finance_alias_blank">An alias cannot be empty. Fill it in or remove it.</string>
+    <string name="finance_alias_repeated">“%1$s” is entered twice</string>
+    <string name="finance_last_four_invalid">Enter exactly four digits, or leave the field empty</string>
+    <string name="finance_code_invalid">Enter a code of 1 to 20 characters without spaces or invisible characters</string>
+    <string name="finance_code_taken">Another currency already has this code</string>
+    <string name="finance_code_reserved">%1$s is an ISO currency. Choose it from the currency list instead.</string>
+    <string name="finance_code_fixed">The code of an ISO currency cannot be changed</string>
+    <string name="finance_precision_invalid">Enter a number from 0 to 30</string>
+    <string name="finance_package_invalid">This is not a package name</string>
+    <string name="finance_institution_gone">This institution no longer exists</string>
+    <string name="finance_account_gone">This account no longer exists</string>
+    <string name="finance_card_gone">This card no longer exists</string>
+    <string name="finance_currency_gone">This currency no longer exists. Choose another one.</string>
+    <string name="finance_institution_archived">The institution is archived. Restore it first.</string>
+    <string name="finance_account_archived">This account is archived, itself or with its institution, so it cannot be newly linked</string>
+    <string name="finance_account_elsewhere">This account belongs to another institution</string>
+    <string name="finance_has_dependents">It still has accounts or cards. Delete them first.</string>
+    <string name="finance_has_cards">Cards are linked to this account. Unlink them first.</string>
+    <string name="finance_currency_in_use">Accounts use this currency</string>
+</resources>

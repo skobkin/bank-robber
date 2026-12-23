@@ -15,7 +15,7 @@ import skobkin.bankrobber.storage.EventRepository
 abstract class ActionViewModel : ViewModel() {
     @get:StringRes
     var error: Int? by mutableStateOf(null)
-        private set
+        protected set
 
     fun clearError() {
         error = null

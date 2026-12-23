@@ -1,0 +1,74 @@
+package skobkin.bankrobber.ui.finance
+
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.StateFlow
+import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.NotWritableException
+import skobkin.bankrobber.storage.ReadOnlyCatalogException
+import skobkin.bankrobber.ui.ActionViewModel
+
+/** Base of the finance screens. Opens the storage on creation. */
+abstract class FinanceViewModel(protected val finance: FinanceRepository) : ActionViewModel() {
+    val state: StateFlow<FinanceState> = finance.state
+
+    /** True while a change, retry or reset runs. Further ones are ignored until then. */
+    var busy by mutableStateOf(false)
+        private set
+
+    init {
+        action(R.string.finance_failed_open) { finance.open() }
+    }
+
+    fun canChange(state: FinanceState.Ready): Boolean = !busy && !state.readOnly
+
+    /** Reports a problem that is still there as a failure, so that the tap has a visible outcome. */
+    fun retry() = exclusive(R.string.finance_failed_retry) {
+        finance.retry()
+        val now = finance.state.value
+        check(now is FinanceState.Ready && !now.readOnly)
+    }
+
+    fun reset() = exclusive(R.string.finance_failed_reset) { finance.reset() }
+
+    /**
+     * Applies [transform] to the committed catalog. A refusal by the catalog rules goes to
+     * [onViolation], other failures to [error]; [onDone] runs only after the change was saved.
+     */
+    protected fun change(
+        @StringRes failure: Int,
+        onViolation: (Violation) -> Unit,
+        onDone: () -> Unit = {},
+        transform: (FinanceCatalog) -> FinanceCatalog,
+    ) = exclusive(failure) {
+        try {
+            finance.update(transform)
+            onDone()
+        } catch (e: RuleViolation) {
+            onViolation(e.violation)
+        } catch (_: NotWritableException) {
+            error = R.string.finance_failed_not_writable
+        } catch (_: ReadOnlyCatalogException) {
+            error = R.string.finance_failed_read_only
+        }
+    }
+
+    private fun exclusive(@StringRes failure: Int, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        action(failure) {
+            try {
+                block()
+            } finally {
+                busy = false
+            }
+        }
+    }
+}

@@ -1,0 +1,104 @@
+package skobkin.bankrobber.ui.finance
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.finance.TextField
+import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.settings.AppSettings
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
+
+class FinanceUiLogicTest {
+    private val app = "com.example.bank"
+
+    @Test
+    fun collectionOfALinkedApp() {
+        fun of(enabled: Boolean, vararg selected: String) =
+            linkedAppCollection(app, AppSettings(enabled, selected.toSet()))
+        assertEquals(LinkedAppCollection.COLLECTED, of(true, app))
+        assertEquals(LinkedAppCollection.COLLECTION_OFF, of(false, app))
+        assertEquals(LinkedAppCollection.NOT_SELECTED, of(true))
+        // Selecting comes first: turning collection on alone would not record this app.
+        assertEquals(LinkedAppCollection.NOT_SELECTED, of(false))
+    }
+
+    @Test
+    fun erasingIsOfferedOnlyWhereItHelps() {
+        assertFalse(canErase(FinanceState.Loading))
+        assertFalse(canErase(FinanceState.Ready(FinanceCatalog())))
+        assertTrue(canErase(FinanceState.Ready(FinanceCatalog(), unreadable = 1)))
+        val offered = StorageProblem.entries.filter { canErase(FinanceState.Unavailable(it)) }
+        assertEquals(listOf(StorageProblem.KEY_LOST, StorageProblem.DATABASE_UNAVAILABLE), offered)
+    }
+
+    @Test
+    fun erasingDataThatMayBeIntactNeedsATick() {
+        assertTrue(eraseNeedsTick(null, 36))
+        assertTrue(eraseNeedsTick(StorageProblem.DATABASE_UNAVAILABLE, 36))
+        assertTrue(eraseNeedsTick(StorageProblem.KEY_LOST, 30))
+        assertFalse(eraseNeedsTick(StorageProblem.KEY_LOST, 31))
+    }
+
+    @Test
+    fun aliasErrorGoesToTheFieldAtFault() {
+        val aliases = listOf("*1234", " ", "*1234", "x".repeat(201))
+        assertEquals(1, faultyAlias(aliases, Violation.AliasBlank))
+        assertEquals(2, faultyAlias(aliases, Violation.AliasRepeated("*1234")))
+        assertEquals(3, faultyAlias(aliases, Violation.TooLong(TextField.ALIAS, 200)))
+        assertNull(faultyAlias(aliases, Violation.TooManyAliases(100)))
+        assertNull(faultyAlias(emptyList(), Violation.AliasBlank))
+        assertNull(faultyAlias(aliases, null))
+    }
+
+    @Test
+    fun hugePasteIsCutButStaysTooLong() {
+        assertEquals("x".repeat(400), capInput("x".repeat(10_000), "", 200))
+        assertEquals("x".repeat(400), capInput("x".repeat(400), "", 200))
+        // A surrogate pair is not split.
+        assertEquals("x".repeat(3), capInput("xxx\ud83d\ude00", "", 2))
+        // Text that is longer already can still be shortened.
+        assertEquals("x".repeat(500), capInput("x".repeat(500), "x".repeat(501), 200))
+    }
+
+    @Test
+    fun entitiesOfTheSameNameAreToldApart() {
+        val bank = InstitutionId.random()
+        val euro = CurrencyId.random()
+        val account = AccountId.random()
+        val card = CardId.random()
+        val catalog = FinanceCatalog()
+            .addInstitution(bank, "Example Bank", null)
+            .useTemplate(checkNotNull(IsoCurrencies.find("EUR")), euro)
+            .addAccount(account, bank, AccountDetails("Main", euro))
+            .addCard(card, bank, CardDetails("Debit", "0042"))
+        assertEquals("Example Bank · Main · EUR", accountLabel(catalog.accounts.getValue(account), catalog))
+        val debit = catalog.cards.getValue(card)
+        assertEquals("Example Bank · Debit · ends in 0042", cardLabel(debit, catalog, "ends in 0042"))
+        assertEquals("Example Bank · Debit", cardLabel(debit, catalog, null))
+    }
+
+    @Test
+    fun violationsCarryTheirArguments() {
+        assertEquals(
+            ViolationMessage.Counted(R.plurals.finance_notes_too_long, 10_000),
+            violationMessage(Violation.TooLong(TextField.NOTES, 10_000)),
+        )
+        val euro = checkNotNull(IsoCurrencies.find("EUR"))
+        assertEquals(
+            ViolationMessage.Plain(R.string.finance_code_reserved, "EUR"),
+            violationMessage(Violation.CodeReserved(euro)),
+        )
+    }
+}

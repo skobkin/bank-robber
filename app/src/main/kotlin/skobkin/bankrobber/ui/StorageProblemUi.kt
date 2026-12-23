@@ -108,16 +108,8 @@ fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: (
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(if (risky) R.string.clear_unreadable_body else R.string.history_clear_body))
                 if (risky) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(value = acknowledged, role = Role.Checkbox) { acknowledged = it }
-                            .heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = acknowledged, onCheckedChange = null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.clear_unreadable_ack))
+                    AcknowledgementRow(stringResource(R.string.clear_unreadable_ack), acknowledged) {
+                        acknowledged = it
                     }
                 }
             }
@@ -129,4 +121,20 @@ fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: (
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** The tick that a destructive dialog asks for first. */
+@Composable
+internal fun AcknowledgementRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(12.dp))
+        Text(text)
+    }
 }

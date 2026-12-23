@@ -1,0 +1,393 @@
+package skobkin.bankrobber.ui.finance
+
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.Limits
+import skobkin.bankrobber.finance.TextField
+import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.ui.AcknowledgementRow
+import skobkin.bankrobber.ui.AttentionCard
+import skobkin.bankrobber.ui.ConfirmDialog
+import skobkin.bankrobber.ui.MessageDialog
+import skobkin.bankrobber.ui.Screen
+
+/** Erasing is offered for these, and while records are unreadable. */
+internal fun canErase(state: FinanceState): Boolean = when (state) {
+    FinanceState.Loading -> false
+    is FinanceState.Unavailable ->
+        state.problem == StorageProblem.KEY_LOST || state.problem == StorageProblem.DATABASE_UNAVAILABLE
+    is FinanceState.Ready -> state.readOnly
+}
+
+/** As for the history: unless the key is known to be gone, the data may be intact. [problem] is null
+ * for unreadable records, next to which there are readable ones. */
+internal fun eraseNeedsTick(problem: StorageProblem?, sdk: Int): Boolean = when (problem) {
+    StorageProblem.NOT_WRITABLE -> false
+    // Android 11 and older also report a failing key store as a missing key.
+    StorageProblem.KEY_LOST -> sdk < Build.VERSION_CODES.S
+    null, StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
+}
+
+/**
+ * The body of a finance screen: progress, the storage problem, or [content] below a warning while the
+ * catalog is read-only. Also shows [FinanceViewModel.error], so screens must not show it again.
+ */
+@Composable
+fun FinanceContent(
+    model: FinanceViewModel,
+    padding: PaddingValues,
+    content: @Composable (FinanceState.Ready) -> Unit,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    var confirmErase by rememberSaveable { mutableStateOf(false) }
+    val erasable = canErase(state)
+    LaunchedEffect(state) {
+        if (state != FinanceState.Loading && !erasable) confirmErase = false
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        val halfHeight = maxHeight / 2
+        when (val current = state) {
+            FinanceState.Loading -> {
+                val loading = stringResource(R.string.finance_loading)
+                CircularProgressIndicator(
+                    Modifier.align(Alignment.Center).semantics { contentDescription = loading },
+                )
+            }
+            is FinanceState.Unavailable -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                ProblemCard(current.problem, model, onErase = { confirmErase = true }.takeIf { erasable })
+            }
+            is FinanceState.Ready -> Column(Modifier.fillMaxSize()) {
+                if (current.readOnly) {
+                    // Scrolls by itself, so that a large font cannot push the content off the screen.
+                    Box(Modifier.heightIn(max = halfHeight).verticalScroll(rememberScrollState())) {
+                        ReadOnlyCard(current.unreadable, model, onErase = { confirmErase = true })
+                    }
+                }
+                content(current)
+            }
+        }
+    }
+
+    if (confirmErase && erasable) {
+        val problem = (state as? FinanceState.Unavailable)?.problem
+        EraseDialog(
+            needsTick = eraseNeedsTick(problem, Build.VERSION.SDK_INT),
+            onConfirm = {
+                confirmErase = false
+                model.reset()
+            },
+            onDismiss = { confirmErase = false },
+        )
+    }
+    MessageDialog(model.error, model::clearError)
+}
+
+@Composable
+private fun ProblemCard(problem: StorageProblem, model: FinanceViewModel, onErase: (() -> Unit)?) {
+    val (title, body) = when (problem) {
+        StorageProblem.KEY_LOST ->
+            R.string.finance_key_lost_title to R.string.finance_key_lost_body
+        StorageProblem.KEYSTORE_UNAVAILABLE ->
+            R.string.finance_keystore_title to R.string.finance_keystore_body
+        StorageProblem.DATABASE_UNAVAILABLE ->
+            R.string.finance_database_title to R.string.finance_database_body
+        StorageProblem.NOT_WRITABLE ->
+            R.string.finance_not_writable_title to R.string.finance_not_writable_body
+    }
+    AttentionCard(title, body) { ProblemActions(model, onErase) }
+}
+
+@Composable
+private fun ReadOnlyCard(unreadable: Int, model: FinanceViewModel, onErase: () -> Unit) {
+    AttentionCard(
+        R.string.finance_read_only_title,
+        R.string.finance_read_only_body,
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        extra = pluralStringResource(R.plurals.finance_unreadable, unreadable, unreadable),
+    ) { ProblemActions(model, onErase) }
+}
+
+@Composable
+private fun ProblemActions(model: FinanceViewModel, onErase: (() -> Unit)?) {
+    FlowRow {
+        TextButton(onClick = model::retry, enabled = !model.busy) { Text(stringResource(R.string.retry)) }
+        if (onErase != null) {
+            TextButton(onClick = onErase, enabled = !model.busy) { Text(stringResource(R.string.finance_erase)) }
+        }
+    }
+}
+
+@Composable
+private fun EraseDialog(needsTick: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var acknowledged by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.finance_erase_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(if (needsTick) R.string.finance_erase_intact_body else R.string.finance_erase_body))
+                if (needsTick) {
+                    AcknowledgementRow(stringResource(R.string.finance_erase_ack), acknowledged) { acknowledged = it }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !needsTick || acknowledged) {
+                Text(stringResource(R.string.finance_erase_confirm))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/**
+ * A form with a save action. Leaving it asks first while [dirty], and is not possible during a save.
+ * [content] is laid out in a scrolling column.
+ */
+@Composable
+fun FormScreen(
+    title: String,
+    model: FinanceViewModel,
+    dirty: Boolean,
+    onSave: () -> Unit,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.(FinanceState.Ready) -> Unit,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave = {
+        // During a save it is too late to discard and too early to know that the text is safe.
+        if (!model.busy) {
+            if (dirty) confirmDiscard = true else onBack()
+        }
+    }
+    BackHandler(enabled = dirty || model.busy, onBack = leave)
+
+    Screen(
+        title = title,
+        onBack = leave,
+        actions = {
+            val ready = state as? FinanceState.Ready
+            TextButton(onClick = onSave, enabled = ready != null && model.canChange(ready)) {
+                Text(stringResource(R.string.finance_save))
+            }
+        },
+    ) { padding ->
+        FinanceContent(model, padding) { ready ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content(ready)
+            }
+        }
+    }
+
+    if (confirmDiscard) {
+        DiscardDialog(
+            onConfirm = {
+                confirmDiscard = false
+                onBack()
+            },
+            onDismiss = { confirmDiscard = false },
+        )
+    }
+}
+
+@Composable
+fun DiscardDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDialog(
+        title = stringResource(R.string.finance_discard_title),
+        text = stringResource(R.string.finance_discard_body),
+        confirm = stringResource(R.string.finance_discard_confirm),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
+/** Why something cannot be deleted, with the entities that block it. */
+@Composable
+fun BlockedDialog(title: String, reason: String, names: List<String>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(reason)
+                for (name in names) Text(name)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
+}
+
+/** The supporting text of a field with an [error], null without one. */
+fun errorText(error: String?): (@Composable () -> Unit)? = error?.let { { Text(it) } }
+
+/** Lets screen readers say what is wrong with a field. */
+fun Modifier.fieldError(error: String?): Modifier =
+    if (error == null) this else semantics { error(error) }
+
+/**
+ * Cuts a huge paste, which would not fit into saved state. What is left is still over [limit], so
+ * saving reports it.
+ */
+internal fun capInput(new: String, old: String, limit: Int): String {
+    val cap = limit * 2
+    if (new.length <= maxOf(cap, old.length)) return new
+    return new.take(if (new[cap - 1].isHighSurrogate()) cap - 1 else cap)
+}
+
+@Composable
+fun NameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String = stringResource(R.string.finance_name),
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(capInput(it, value, Limits.NAME)) },
+        label = { Text(label) },
+        singleLine = true,
+        enabled = enabled,
+        isError = error != null,
+        supportingText = errorText(error),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        modifier = modifier.fillMaxWidth().fieldError(error),
+    )
+}
+
+@Composable
+fun NotesField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(capInput(it, value, Limits.NOTES)) },
+        label = { Text(stringResource(R.string.finance_notes)) },
+        minLines = 3,
+        maxLines = 10,
+        enabled = enabled,
+        isError = error != null,
+        supportingText = errorText(error),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = modifier.fillMaxWidth().fieldError(error),
+    )
+}
+
+/** Which field an alias [violation] is about, or null if it is about no single one. */
+internal fun faultyAlias(aliases: List<String>, violation: Violation?): Int? = when (violation) {
+    Violation.AliasBlank -> aliases.indexOfFirst { it.isBlank() }
+    is Violation.AliasRepeated -> aliases.lastIndexOf(violation.alias)
+    is Violation.TooLong ->
+        if (violation.field == TextField.ALIAS) aliases.indexOfFirst { it.length > violation.limit } else null
+    else -> null
+}?.takeIf { it >= 0 }
+
+/**
+ * One field per alias, kept exactly as typed. [error] is the violation that concerns the aliases, if
+ * any; its text goes to the field at fault.
+ */
+@Composable
+fun AliasEditor(
+    aliases: List<String>,
+    onChange: (List<String>) -> Unit,
+    error: Violation?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val message = error?.let { violationText(it) }
+    val faulty = faultyAlias(aliases, error)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.finance_aliases_hint))
+        aliases.forEachIndexed { index, alias ->
+            val fieldMessage = message.takeIf { index == faulty }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = alias,
+                    onValueChange = { typed ->
+                        onChange(aliases.toMutableList().also { it[index] = capInput(typed, alias, Limits.ALIAS) })
+                    },
+                    label = { Text(stringResource(R.string.finance_alias, index + 1)) },
+                    singleLine = true,
+                    enabled = enabled,
+                    isError = fieldMessage != null,
+                    supportingText = errorText(fieldMessage),
+                    // The keyboard must not change what is typed.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.weight(1f).fieldError(fieldMessage),
+                )
+                IconButton(
+                    onClick = { onChange(aliases.filterIndexed { other, _ -> other != index }) },
+                    enabled = enabled,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_delete),
+                        stringResource(R.string.finance_alias_remove, index + 1),
+                    )
+                }
+            }
+        }
+        if (message != null && faulty == null) {
+            Text(message, color = MaterialTheme.colorScheme.error)
+        }
+        TextButton(onClick = { onChange(aliases + "") }, enabled = enabled) {
+            Text(stringResource(R.string.finance_alias_add))
+        }
+    }
+}
