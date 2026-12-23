@@ -22,6 +22,8 @@ import skobkin.bankrobber.ui.detail.EventDetailScreen
 import skobkin.bankrobber.ui.detail.EventDetailViewModel
 import skobkin.bankrobber.ui.export.ExportScreen
 import skobkin.bankrobber.ui.export.ExportViewModel
+import skobkin.bankrobber.ui.finance.FINANCE_ROUTE
+import skobkin.bankrobber.ui.finance.financeGraph
 import skobkin.bankrobber.ui.history.HistoryScreen
 import skobkin.bankrobber.ui.history.HistoryViewModel
 
@@ -55,6 +57,7 @@ fun AppNavigation(container: AppContainer) {
                 onApps = { nav.from(entry) { navigate(Route.APPS) } },
                 onHistory = { nav.from(entry) { navigate(Route.HISTORY) } },
                 onExport = { nav.from(entry) { navigate(Route.export(false)) } },
+                onFinance = { nav.from(entry) { navigate(FINANCE_ROUTE) } },
             )
         }
         composable(Route.APPS) { entry ->
@@ -99,10 +102,11 @@ fun AppNavigation(container: AppContainer) {
                 onOpen = { id -> nav.from(entry) { navigate(Route.event(id)) } },
             )
         }
+        financeGraph(nav, container, context)
     }
 }
 
 // Ignores taps that arrive while the screen is already animating away (double taps).
-private fun NavController.from(entry: NavBackStackEntry, action: NavController.() -> Unit) {
+internal fun NavController.from(entry: NavBackStackEntry, action: NavController.() -> Unit) {
     if (currentBackStackEntry?.id == entry.id) action()
 }

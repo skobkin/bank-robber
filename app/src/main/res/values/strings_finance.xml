@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="nav_finance">Institutions and accounts</string>
     <string name="finance_loading">Loading financial data…</string>
     <string name="finance_save">Save</string>
     <string name="finance_name">Name</string>

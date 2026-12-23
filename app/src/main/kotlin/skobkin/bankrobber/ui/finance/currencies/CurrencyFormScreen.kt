@@ -48,25 +48,26 @@ fun CurrencyFormScreen(model: CurrencyFormViewModel, onBack: () -> Unit, onSaved
         onBack = onBack,
     ) { content ->
         val codeFixed = model.codeFixed(content.catalog)
+        val enabled = model.canChange(content)
         CurrencyTextField(
             model, CurrencyField.CODE, content.catalog, stringResource(R.string.currency_code), Limits.CODE,
             KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-            readOnly = codeFixed,
+            enabled, readOnly = codeFixed,
             hint = if (codeFixed) stringResource(R.string.currency_code_fixed_hint) else null,
         )
         NameField(
             value = model.text(CurrencyField.NAME, content.catalog),
             onValueChange = { model.edit(CurrencyField.NAME, it) },
             error = model.error(CurrencyField.NAME)?.let { violationText(it) },
-            enabled = !model.busy,
+            enabled = enabled,
         )
         CurrencyTextField(
             model, CurrencyField.SYMBOL, content.catalog, stringResource(R.string.currency_symbol), Limits.SYMBOL,
-            KeyboardOptions(autoCorrectEnabled = false),
+            KeyboardOptions(autoCorrectEnabled = false), enabled,
         )
         CurrencyTextField(
             model, CurrencyField.PRECISION, content.catalog, stringResource(R.string.currency_precision),
-            PRECISION_INPUT, KeyboardOptions(keyboardType = KeyboardType.Number),
+            PRECISION_INPUT, KeyboardOptions(keyboardType = KeyboardType.Number), enabled,
             hint = stringResource(R.string.currency_precision_hint),
         )
     }
@@ -80,6 +81,7 @@ private fun CurrencyTextField(
     label: String,
     limit: Int,
     keyboard: KeyboardOptions,
+    enabled: Boolean,
     readOnly: Boolean = false,
     hint: String? = null,
 ) {
@@ -91,7 +93,7 @@ private fun CurrencyTextField(
         label = { Text(label) },
         singleLine = true,
         readOnly = readOnly,
-        enabled = !model.busy,
+        enabled = enabled,
         isError = error != null,
         supportingText = errorText(error ?: hint),
         keyboardOptions = keyboard,

@@ -56,7 +56,13 @@ import skobkin.bankrobber.ui.formatTime
 private const val LISTENER_GRACE_MILLIS = 3_000L
 
 @Composable
-fun DashboardScreen(model: DashboardViewModel, onApps: () -> Unit, onHistory: () -> Unit, onExport: () -> Unit) {
+fun DashboardScreen(
+    model: DashboardViewModel,
+    onApps: () -> Unit,
+    onHistory: () -> Unit,
+    onExport: () -> Unit,
+    onFinance: () -> Unit,
+) {
     val container = model.container
     val context = LocalContext.current
     val granted by container.listener.accessGranted.collectAsStateWithLifecycle()
@@ -189,6 +195,9 @@ fun DashboardScreen(model: DashboardViewModel, onApps: () -> Unit, onHistory: ()
             Button(onClick = onApps, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_apps)) }
             Button(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_history)) }
             Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_export)) }
+            Button(onClick = onFinance, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.nav_finance))
+            }
         }
     }
 
