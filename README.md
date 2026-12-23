@@ -2,8 +2,9 @@
 
 A small Android app (Android 8.0 / API 26 and newer) that records the notifications of apps you
 choose, encrypted on the phone, and exports them as JSON Lines (JSONL). It is meant for collecting
-real banking notification samples. It does not parse, classify, deduplicate or upload anything, and
-it requests no system permissions (no `INTERNET`).
+real banking notification samples. You can also describe your institutions, accounts and cards in it,
+which later versions will need to make sense of those notifications. It does not parse, classify,
+deduplicate or upload anything, and it requests no system permissions (no `INTERNET`).
 
 ## Build
 
@@ -43,6 +44,11 @@ Enable USB debugging on the phone, connect it, then:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+**Updating from 0.1.0** with this command keeps all events, comments and settings. Nothing has to be
+exported or cleared first, although an export beforehand is a sensible precaution. The export format
+is unchanged. Do not uninstall the old version: that deletes its data. Going back to 0.1.0 is not
+possible without uninstalling.
+
 Application ID: `in.skobk.bankrobber`. Launcher activity: `skobkin.bankrobber.MainActivity`.
 Notification listener: `skobkin.bankrobber.capture.NotificationCollectorService`.
 
@@ -77,6 +83,42 @@ app shows how many there are.
 **The exported file is plaintext** and can contain financial information, personal data and one-time
 codes. Choose the destination with care (a folder synced to a cloud service will upload it) and
 delete copies you no longer need. The app never shares or uploads the file itself.
+
+## Institutions, accounts and cards
+
+"Institutions and accounts" on the dashboard leads to a catalog that you maintain by hand. Collection
+does not depend on it, and nothing in it changes what is collected or exported.
+
+A basic setup takes three steps:
+
+1. **Add an institution.** Only a name is needed. It can be a bank, wallet, exchange or anything else.
+2. **Add an account** to it: a name and a currency from the built-in ISO 4217 list. For another one,
+   such as `BTC` or `USDT`, choose to add a custom currency there.
+3. **Choose its notification apps**, if it has any.
+
+Everything else is optional:
+
+- **Cards** can be linked to any accounts of the same institution, also in different currencies. A
+  link says that the card may use the account, not that it did. Of the number, only the last four
+  digits can be stored.
+- **Aliases** are other texts under which an account or card appears in notifications, for example
+  `*1234`. They are kept exactly as typed. Nothing is matched against them yet.
+- **Notes** are for you.
+
+These are different things: a *source app* is where notifications come from, an *institution* is whom
+you deal with, an *account* holds one currency there, a *card* pays from accounts, and an *alias* is
+only another text for an account or card. One app can belong to several institutions and the other way
+round.
+
+Linking an app does not start collecting its notifications, and unlinking does not stop it. That is
+still decided by the app selection and the switch on the dashboard; an institution shows when a linked
+app is not being collected.
+
+Institutions, accounts and cards can be archived, which hides them until you show or restore them.
+Something that is still in use cannot be deleted: the app names what has to go first. The complete
+rules, the storage and the reasons are in [docs/finance.md](docs/finance.md).
+
+**There is no export of this catalog yet.** It exists only on the phone.
 
 ## JSONL schema (version 1)
 
@@ -182,6 +224,11 @@ Example line (invented data):
 - Events are stored in `events.db` in the app's no-backup directory. Each captured event and each
   comment is encrypted with AES-GCM using a non-exportable Android Keystore key.
 - A comment that cannot be decrypted is shown and exported as `null`; its event is kept.
+- Institutions, accounts, cards and currencies are stored in `finance.db` with a Keystore key of their
+  own, separate from the events. "Clear all" in the history does not touch them, and a failure of one
+  storage does not affect the other. Names, notes, aliases, digits, currencies and linked apps are
+  encrypted. Without the key it is still visible how many entries there are and which random IDs belong
+  together.
 - `settings.json` (the collection switch and the list of selected package names) and `issues.json`
   (failure counters with timestamps and exception class names) are **not encrypted**. They are
   in app-private storage and contain no notification content.
@@ -195,11 +242,15 @@ Example line (invented data):
 
 Export anything you want to keep first.
 
-- **Uninstalling or clearing the app's data** permanently deletes all events, comments and settings.
+- **Uninstalling or clearing the app's data** permanently deletes all events, comments and settings, and
+  the catalog of institutions and accounts, which cannot be exported.
   Device tests uninstall only `in.skobk.bankrobber.devicetest`, not the collecting app.
 - **Losing the Keystore key** makes the stored events unreadable for good. The app reports this,
   stops recording and does not create a new key over old data. "Clear all" deletes the old records
-  and lets collection start again.
+  and lets collection start again. The catalog has its own key: if that is lost, the app offers to erase
+  the financial data, which leaves the events alone.
+- **Damaged records in the catalog** make it read-only. The app says how many records it cannot read
+  and changes nothing. The only ways on are to try again or to erase the financial data.
 - **Changing the debug signing key** (another computer, or a deleted `~/.android/debug.keystore`)
   makes `adb install -r` fail on the signature mismatch. Installing then requires uninstalling,
   which deletes the data. Keep that keystore if you want to update in place.
