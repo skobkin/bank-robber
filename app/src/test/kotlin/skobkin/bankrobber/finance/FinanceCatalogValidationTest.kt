@@ -185,7 +185,7 @@ class FinanceCatalogValidationTest {
     fun codesWithInvisibleOrUnusableCharactersAreRefused() {
         val codes = listOf(
             "USD\u200B", "\uFEFFUSD", "\u202EDSU", "US\uD800", "\uDC00USD", "US\uE000", "US\u2028D", "US\u2029D",
-            "US\u00a0D", "US\u202FD", "US\u0085D", "US\uDB40\uDC41",
+            "US\u00a0D", "US\u202FD", "US\u0085D", "US\uDB40\uDC41", "USD\u034F", "USD\u20DD",
         )
         for (code in codes) {
             assertEquals(Violation.CodeInvalid, violation { catalog.addCustomCurrency(custom, tether(code)) })

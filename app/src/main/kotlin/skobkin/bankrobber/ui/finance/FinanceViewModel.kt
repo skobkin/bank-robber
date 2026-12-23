@@ -4,7 +4,10 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.RuleViolation
@@ -47,17 +50,40 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
         onViolation: (Violation) -> Unit,
         onDone: () -> Unit = {},
         transform: (FinanceCatalog) -> FinanceCatalog,
-    ) = exclusive(failure) {
+    ) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                // Outside of the failure handling: the change is saved by then.
+                if (save(failure, onViolation, transform)) onDone()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private suspend fun save(
+        @StringRes failure: Int,
+        onViolation: (Violation) -> Unit,
+        transform: (FinanceCatalog) -> FinanceCatalog,
+    ): Boolean {
         try {
             finance.update(transform)
-            onDone()
+            return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: RuleViolation) {
             onViolation(e.violation)
         } catch (_: NotWritableException) {
             error = R.string.finance_failed_not_writable
         } catch (_: ReadOnlyCatalogException) {
             error = R.string.finance_failed_read_only
+        } catch (_: Exception) {
+            // Dropped like in [action]: its message may quote user data.
+            error = failure
         }
+        return false
     }
 
     private fun exclusive(@StringRes failure: Int, block: suspend () -> Unit) {

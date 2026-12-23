@@ -1,9 +1,11 @@
 package skobkin.bankrobber.ui.finance
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,8 +28,8 @@ class FinanceViewModelTest {
         var violation: Violation? = null
         var done = 0
 
-        fun add(name: String, id: InstitutionId = InstitutionId.random()) =
-            change(R.string.finance_failed_open, { violation = it }, { done++ }) {
+        fun add(name: String, id: InstitutionId = InstitutionId.random(), onDone: () -> Unit = { done++ }) =
+            change(R.string.finance_failed_open, { violation = it }, onDone) {
                 it.addInstitution(id, name, null)
             }
     }
@@ -62,7 +64,8 @@ class FinanceViewModelTest {
     }
 
     @Test
-    fun secondChangeWhileOneRunsIsIgnored() {
+    fun everythingElseIsIgnoredWhileAChangeRuns() {
+        repository.replace(FinanceCatalog().addInstitution(InstitutionId.random(), "Stored", null))
         val model = Model(repository)
         val gate = CompletableDeferred<Unit>()
         repository.gate = gate
@@ -71,10 +74,25 @@ class FinanceViewModelTest {
         assertFalse(model.canChange(FinanceState.Ready(repository.catalog)))
         model.add("Second")
         model.reset()
+        model.retry()
         gate.complete(Unit)
         assertFalse(model.busy)
-        assertEquals(listOf("First"), names)
+        assertEquals(listOf("Stored", "First"), names)
         assertEquals(1, repository.updates)
+        assertEquals(0, repository.resets)
+        assertEquals(0, repository.retries)
+    }
+
+    @Test
+    fun failureInOnDoneIsNotReportedAsAFailedSave() {
+        val model = Model(repository)
+        // It reaches the uncaught exception handler, which runTest turns into its own failure.
+        assertThrows(IllegalStateException::class.java) {
+            runTest { model.add("Example Bank", onDone = { throw IllegalStateException("onDone") }) }
+        }
+        assertEquals(listOf("Example Bank"), names)
+        assertNull(model.error)
+        assertFalse(model.busy)
     }
 
     @Test

@@ -117,6 +117,7 @@ fun FinanceContent(
         val problem = (state as? FinanceState.Unavailable)?.problem
         EraseDialog(
             needsTick = eraseNeedsTick(problem, Build.VERSION.SDK_INT),
+            busy = model.busy,
             onConfirm = {
                 confirmErase = false
                 model.reset()
@@ -163,7 +164,7 @@ private fun ProblemActions(model: FinanceViewModel, onErase: (() -> Unit)?) {
 }
 
 @Composable
-private fun EraseDialog(needsTick: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun EraseDialog(needsTick: Boolean, busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -177,7 +178,7 @@ private fun EraseDialog(needsTick: Boolean, onConfirm: () -> Unit, onDismiss: ()
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !needsTick || acknowledged) {
+            TextButton(onClick = onConfirm, enabled = !busy && (!needsTick || acknowledged)) {
                 Text(stringResource(R.string.finance_erase_confirm))
             }
         },
@@ -327,18 +328,24 @@ fun NotesField(
     )
 }
 
-/** Which field an alias [violation] is about, or null if it is about no single one. */
+/** Whether [violation] is about one alias, and not about the list as a whole. */
+internal fun isAboutOneAlias(violation: Violation): Boolean = violation == Violation.AliasBlank ||
+    violation is Violation.AliasRepeated ||
+    violation is Violation.TooLong && violation.field == TextField.ALIAS
+
+/** The field at fault, or null if no field (any longer) matches [violation]. */
 internal fun faultyAlias(aliases: List<String>, violation: Violation?): Int? = when (violation) {
     Violation.AliasBlank -> aliases.indexOfFirst { it.isBlank() }
-    is Violation.AliasRepeated -> aliases.lastIndexOf(violation.alias)
+    is Violation.AliasRepeated ->
+        if (aliases.count { it == violation.alias } > 1) aliases.lastIndexOf(violation.alias) else -1
     is Violation.TooLong ->
-        if (violation.field == TextField.ALIAS) aliases.indexOfFirst { it.length > violation.limit } else null
-    else -> null
-}?.takeIf { it >= 0 }
+        if (violation.field == TextField.ALIAS) aliases.indexOfFirst { it.length > violation.limit } else -1
+    else -> -1
+}.takeIf { it >= 0 }
 
 /**
  * One field per alias, kept exactly as typed. [error] is the violation that concerns the aliases, if
- * any; its text goes to the field at fault.
+ * any. One about a single alias shows at that field, and no longer once no field matches it.
  */
 @Composable
 fun AliasEditor(
@@ -383,7 +390,7 @@ fun AliasEditor(
                 }
             }
         }
-        if (message != null && faulty == null) {
+        if (message != null && !isAboutOneAlias(error)) {
             Text(message, color = MaterialTheme.colorScheme.error)
         }
         TextButton(onClick = { onChange(aliases + "") }, enabled = enabled) {

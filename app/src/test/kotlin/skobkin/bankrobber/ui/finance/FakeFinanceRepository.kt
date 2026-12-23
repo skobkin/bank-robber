@@ -28,6 +28,10 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
 
     var updates = 0
         private set
+    var retries = 0
+        private set
+    var resets = 0
+        private set
 
     val catalog: FinanceCatalog get() = (state.value as FinanceState.Ready).catalog
 
@@ -55,10 +59,12 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
     }
 
     override suspend fun retry() {
+        retries++
         mutableState.value = stored
     }
 
     override suspend fun reset() {
+        resets++
         resetFailure?.let { throw it }
         replace(FinanceCatalog())
     }

@@ -47,7 +47,8 @@ private val packageKeyboard = KeyboardOptions(
 /**
  * Search, checkable list and, while [adding], the dialog for a package name.
  *
- * [apps] is null while loading. [onAdd] returns false for a name that cannot be added.
+ * [apps] is null while loading. [onAdd] returns false for a name that cannot be added. Without [enabled]
+ * nothing can be toggled or added; searching still works.
  */
 @Composable
 fun AppPicker(
@@ -58,8 +59,9 @@ fun AppPicker(
     onAdd: (String) -> Boolean,
     adding: Boolean,
     onAddingDone: () -> Unit,
-    note: @Composable (AppEntry) -> String? = { null },
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    note: @Composable (AppEntry) -> String? = { null },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -79,14 +81,14 @@ fun AppPicker(
             if (visible.isEmpty()) Text(stringResource(R.string.apps_empty), Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.packageName }) { app ->
-                    AppRow(app, app.packageName in selected, icons, onToggle, note(app))
+                    AppRow(app, app.packageName in selected, icons, onToggle, enabled, note(app))
                 }
             }
         }
     }
 
     // A search would hide the entry that was just added.
-    if (adding) AddPackageDialog(onAdd, onAdded = { query = "" }, onDismiss = onAddingDone)
+    if (adding) AddPackageDialog(onAdd, enabled, onAdded = { query = "" }, onDismiss = onAddingDone)
 }
 
 @Composable
@@ -106,12 +108,13 @@ private fun AppRow(
     selected: Boolean,
     icons: InstalledApps,
     onToggle: (String, Boolean) -> Unit,
+    enabled: Boolean,
     note: String?,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = selected, role = Role.Checkbox) { onToggle(app.packageName, it) }
+            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox) { onToggle(app.packageName, it) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -122,12 +125,17 @@ private fun AppRow(
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
         }
-        Checkbox(checked = selected, onCheckedChange = null)
+        Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
-private fun AddPackageDialog(onAdd: (String) -> Boolean, onAdded: () -> Unit, onDismiss: () -> Unit) {
+private fun AddPackageDialog(
+    onAdd: (String) -> Boolean,
+    enabled: Boolean,
+    onAdded: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
@@ -152,6 +160,7 @@ private fun AddPackageDialog(onAdd: (String) -> Boolean, onAdded: () -> Unit, on
         },
         confirmButton = {
             TextButton(
+                enabled = enabled,
                 onClick = {
                     if (onAdd(name)) {
                         onAdded()

@@ -46,6 +46,9 @@ private val refusedInCodes = setOf(
     Character.LINE_SEPARATOR,
     Character.PARAGRAPH_SEPARATOR,
     Character.SPACE_SEPARATOR,
+    // Some of these marks show nothing, so a code could look like another one.
+    Character.NON_SPACING_MARK,
+    Character.ENCLOSING_MARK,
 )
 
 private fun checkLength(text: String, field: TextField, limit: Int) {

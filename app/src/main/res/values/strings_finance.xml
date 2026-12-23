@@ -23,7 +23,7 @@
     <string name="finance_not_writable_title">Financial data cannot be saved</string>
     <string name="finance_not_writable_body">The storage for financial data cannot be written. Nothing was deleted. Free some storage space or restart the phone, then retry. Recorded notifications are not affected.</string>
     <string name="finance_read_only_title">Financial data is read-only</string>
-    <string name="finance_read_only_body">Nothing was deleted, but nothing can be changed while records are missing. Retry, or restart the phone. Recorded notifications are not affected.</string>
+    <string name="finance_read_only_body">Nothing was deleted, but nothing can be changed while some records cannot be read. Retry, or restart the phone. Recorded notifications are not affected.</string>
     <plurals name="finance_unreadable">
         <item quantity="one">%1$d financial record cannot be read.</item>
         <item quantity="other">%1$d financial records cannot be read.</item>
@@ -89,7 +89,7 @@
     <string name="finance_institution_archived">The institution is archived. Restore it first.</string>
     <string name="finance_account_archived">This account is archived, itself or with its institution, so it cannot be newly linked</string>
     <string name="finance_account_elsewhere">This account belongs to another institution</string>
-    <string name="finance_has_dependents">It still has accounts or cards. Delete them first.</string>
+    <string name="finance_has_dependents">This institution still has accounts or cards. Delete them first.</string>
     <string name="finance_has_cards">Cards are linked to this account. Unlink them first.</string>
-    <string name="finance_currency_in_use">Accounts use this currency</string>
+    <string name="finance_currency_in_use">Accounts use this currency. Change their currency first.</string>
 </resources>

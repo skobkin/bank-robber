@@ -60,6 +60,12 @@ class FinanceUiLogicTest {
         assertNull(faultyAlias(aliases, Violation.TooManyAliases(100)))
         assertNull(faultyAlias(emptyList(), Violation.AliasBlank))
         assertNull(faultyAlias(aliases, null))
+        // Once corrected, the error of a field has nowhere to go and is not shown.
+        assertNull(faultyAlias(listOf("*1234"), Violation.AliasRepeated("*1234")))
+        assertNull(faultyAlias(listOf("*1234"), Violation.AliasBlank))
+        assertNull(faultyAlias(listOf("*1234"), Violation.TooLong(TextField.ALIAS, 200)))
+        assertTrue(isAboutOneAlias(Violation.AliasBlank))
+        assertFalse(isAboutOneAlias(Violation.TooManyAliases(100)))
     }
 
     @Test
