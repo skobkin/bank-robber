@@ -274,8 +274,11 @@ class SqliteFinanceRepository(
         new: Map<K, T>,
         serializer: KSerializer<T>,
         id: (K) -> String,
+        idOf: (T) -> K,
         references: (T) -> List<String> = { emptyList() },
     ): List<Change> = new.entries.filter { (key, value) -> old[key] != value }.map { (key, value) ->
+        // Its row could never be read back.
+        require(idOf(value) == key) { "An entity is stored under another ID" }
         val values = ContentValues()
         table.references.zip(references(value)).forEach { (column, reference) -> values.put(column, reference) }
         Change(table, id(key), key !in old, values, LosslessJson.encode(serializer, value))
@@ -284,19 +287,31 @@ class SqliteFinanceRepository(
     private suspend fun save(old: FinanceCatalog, new: FinanceCatalog) {
         val db = writing { helper.writableDatabase }
         // In the order in which they have to be written: what is referred to comes first.
-        val currencies =
-            changes(Table.CURRENCIES, old.currencies, new.currencies, Currency.serializer(), CurrencyId::value)
+        val currencies = changes(
+            Table.CURRENCIES,
+            old.currencies,
+            new.currencies,
+            Currency.serializer(),
+            CurrencyId::value,
+            Currency::id,
+        )
         val institutions = changes(
             Table.INSTITUTIONS,
             old.institutions,
             new.institutions,
             Institution.serializer(),
             InstitutionId::value,
+            Institution::id,
         )
-        val accounts = changes(Table.ACCOUNTS, old.accounts, new.accounts, Account.serializer(), AccountId::value) {
-            listOf(it.institutionId.value, it.currencyId.value)
-        }
-        val cards = changes(Table.CARDS, old.cards, new.cards, Card.serializer(), CardId::value) {
+        val accounts = changes(
+            Table.ACCOUNTS,
+            old.accounts,
+            new.accounts,
+            Account.serializer(),
+            AccountId::value,
+            Account::id,
+        ) { listOf(it.institutionId.value, it.currencyId.value) }
+        val cards = changes(Table.CARDS, old.cards, new.cards, Card.serializer(), CardId::value, Card::id) {
             listOf(it.institutionId.value)
         }
         val changes = currencies + institutions + accounts + cards

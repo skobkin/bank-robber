@@ -34,8 +34,9 @@ interface FinanceRepository {
 
     /**
      * Replaces the last committed catalog by the result of [transform] and returns once that is
-     * durable. Calls run one after another. If this throws, nothing was changed; that includes
-     * exceptions of [transform] and [ReadOnlyCatalogException].
+     * durable. Calls run one after another. If this throws, [state] shows what is really stored.
+     * Normally nothing was changed, which is certain for exceptions of [transform] and for
+     * [ReadOnlyCatalogException], but a commit that failed ambiguously may have been saved.
      */
     suspend fun update(transform: (FinanceCatalog) -> FinanceCatalog)
 

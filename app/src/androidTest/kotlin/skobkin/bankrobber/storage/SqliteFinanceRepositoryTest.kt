@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -11,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -19,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +38,9 @@ import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import javax.crypto.AEADBadTagException
 
 @RunWith(AndroidJUnit4::class)
 class SqliteFinanceRepositoryTest {
@@ -197,6 +203,84 @@ class SqliteFinanceRepositoryTest {
         repository.update { it.setInstitutionArchived(institutionA, false) }
         repository.close()
         assertEquals(FinanceState.Ready(expected), opened().state.value)
+    }
+
+    @Test
+    fun deletingALinkedCardRemovesItsLinks() = test {
+        val all = stored()
+        val repository = opened()
+        repository.update { it.deleteCard(cardA) }
+        repository.close()
+        assertTrue(rows().none { it.startsWith("card_accounts:") })
+        assertEquals(FinanceState.Ready(all.deleteCard(cardA)), opened().state.value)
+    }
+
+    @Test
+    fun aLinkedCardAndItsAccountCanBeDeletedTogether() = test {
+        stored()
+        val repository = opened()
+        repository.update {
+            it.deleteCard(cardA)
+                .deleteAccount(accountA)
+                .deleteCurrency(currencyX)
+                .deleteInstitution(institutionA)
+        }
+        val expected = repository.state.value
+        repository.close()
+        assertTrue(rows().none { it.startsWith("card_accounts:") })
+        assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun anAccountCanBeUnlinkedAndDeletedInOneChange() = test {
+        stored()
+        val repository = opened()
+        repository.update {
+            it.editCard(cardA, CardDetails("Blue plastic", "0042")).deleteAccount(accountA)
+        }
+        val expected = repository.state.value
+        repository.close()
+        assertTrue(rows().none { it.startsWith("card_accounts:") })
+        assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun anEntityUnderAnotherIdIsNotStored() = test {
+        stored()
+        val repository = opened()
+        val state = repository.state.value
+        val before = rows()
+        val error = runCatching {
+            repository.update {
+                val institution = it.institutions.getValue(institutionA)
+                it.copy(institutions = it.institutions + (InstitutionId.random() to institution))
+            }
+        }.exceptionOrNull()
+        assertTrue("$error", error is IllegalArgumentException)
+        assertEquals(state, repository.state.value)
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun storedPayloadsAreBoundToTypeAndId() = test {
+        stored()
+        val cipher = RecordCipher(keys.find()!!)
+        val records = listOf(
+            Triple("institutions", RecordPurpose.INSTITUTION, institutionA.value),
+            Triple("currencies", RecordPurpose.CURRENCY, currencyX.value),
+            Triple("accounts", RecordPurpose.ACCOUNT, accountA.value),
+            Triple("cards", RecordPurpose.CARD, cardA.value),
+        )
+        for ((table, purpose, id) in records) {
+            val blob = payload(table, id)
+            cipher.decrypt(blob, purpose, id)
+            for (other in RecordPurpose.entries - purpose) {
+                assertThrows(AEADBadTagException::class.java) { cipher.decrypt(blob, other, id) }
+            }
+            for (other in listOf(institutionB.value, "")) {
+                assertThrows(AEADBadTagException::class.java) { cipher.decrypt(blob, purpose, other) }
+            }
+        }
     }
 
     @Test
@@ -429,7 +513,8 @@ class SqliteFinanceRepositoryTest {
     @Test
     fun aFailureInTheMiddleOfAWriteChangesNothing() = test {
         stored()
-        val repository = opened()
+        val flaky = FlakyKeySource(keys)
+        val repository = opened(flaky)
         val catalog = repository.ready.catalog
         val before = rows()
         database {
@@ -445,7 +530,14 @@ class SqliteFinanceRepositoryTest {
                 .addCard(CardId.random(), institution, CardDetails("New", accountIds = setOf(account)))
                 .deleteCard(cardB)
         }
+        // Unconfined, so that even a state that is replaced at once is seen.
+        val seen = CopyOnWriteArrayList<FinanceState>()
+        val collector = scope.launch(Dispatchers.Unconfined) { repository.state.collect { seen += it } }
+        flaky.lookups = 0
         assertTrue(runCatching { repository.update(change) }.isFailure)
+        collector.cancel()
+        assertEquals("nothing is published before the commit", listOf(FinanceState.Ready(catalog)), seen.toList())
+        assertEquals("the key is looked up again to read everything again", 1, flaky.lookups)
         assertEquals(FinanceState.Ready(catalog), repository.state.value)
         assertEquals(before, rows())
 
@@ -455,6 +547,33 @@ class SqliteFinanceRepositoryTest {
         val expected = repository.state.value
         repository.close()
         assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun cancellingTheCallerDoesNotLoseAnAcceptedChange() = test {
+        stored()
+        val repository = opened()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val first = scope.async {
+            repository.update {
+                started.countDown()
+                release.await()
+                it.editInstitution(institutionB, "Renamed first", null)
+            }
+        }
+        started.await()
+        // Accepted, but waiting for its turn when the caller goes away.
+        val second = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.update { it.editInstitution(institutionA, "Renamed", null) }
+        }
+        second.cancel()
+        release.countDown()
+        first.await()
+        second.join()
+        assertEquals("Renamed", repository.ready.catalog.institutions.getValue(institutionA).name)
+        repository.close()
+        assertEquals("Renamed", opened().ready.catalog.institutions.getValue(institutionA).name)
     }
 
     @Test
@@ -524,10 +643,13 @@ class SqliteFinanceRepositoryTest {
         assertNull(keys.find())
     }
 
-    private suspend fun assertResets(repository: SqliteFinanceRepository) {
+    /** [repair] lets the key source work again, once the reset is over. */
+    private suspend fun assertResets(repository: SqliteFinanceRepository, repair: () -> Unit = {}) {
+        assertNotNull("there must be a key to delete", keys.find())
         repository.reset()
         assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
         assertNull(keys.find())
+        repair()
         repository.update(::sample)
         assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
     }
@@ -539,21 +661,22 @@ class SqliteFinanceRepositoryTest {
         events.append(event)
 
         stored()
-        keys.delete()
-        val lost = opened()
+        // The key is only hidden, so that its deletion by the reset shows.
+        val hiding = FlakyKeySource(keys)
+        hiding.missing = Int.MAX_VALUE
+        val lost = opened(hiding)
         assertEquals(StorageProblem.KEY_LOST, lost.problem)
-        assertResets(lost)
+        assertResets(lost) { hiding.missing = 0 }
         lost.close()
 
+        // Each leg leaves a stored sample and its key for the next one.
         val flaky = FlakyKeySource(keys)
         flaky.failing = Int.MAX_VALUE
         val failing = opened(flaky)
         assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, failing.problem)
-        failing.reset()
-        assertEquals(FinanceState.Ready(FinanceCatalog()), failing.state.value)
+        assertResets(failing) { flaky.failing = 0 }
         failing.close()
 
-        stored()
         damage("institutions", institutionA.value)
         val readOnly = opened()
         assertTrue(readOnly.ready.readOnly)
