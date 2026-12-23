@@ -26,9 +26,7 @@ import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
 import java.io.File
-import java.security.KeyStoreException
 import java.util.UUID
-import javax.crypto.SecretKey
 
 @RunWith(AndroidJUnit4::class)
 class SqliteEventRepositoryTest {
@@ -39,37 +37,6 @@ class SqliteEventRepositoryTest {
     private val scope = CoroutineScope(Job() + Dispatchers.Default)
 
     private fun open(source: KeySource = keys) = SqliteEventRepository(context, scope, file, source)
-
-    /** Lets the next lookups fail, the two ways the platform does: no key, or an exception. */
-    private class FlakyKeySource(private val real: KeySource) : KeySource {
-        @Volatile var missing = 0
-
-        @Volatile var failing = 0
-
-        @Volatile var lookups = 0
-
-        @Volatile var created = 0
-
-        override fun find(): SecretKey? {
-            lookups++
-            if (missing > 0) {
-                missing--
-                return null
-            }
-            if (failing > 0) {
-                failing--
-                throw KeyStoreException("unavailable")
-            }
-            return real.find()
-        }
-
-        override fun create(): SecretKey {
-            created++
-            return real.create()
-        }
-
-        override fun delete() = real.delete()
-    }
 
     /** A repository over one stored event that has no cipher cached, so the next write looks it up. */
     private suspend fun openWithoutCipher(flaky: FlakyKeySource): SqliteEventRepository {

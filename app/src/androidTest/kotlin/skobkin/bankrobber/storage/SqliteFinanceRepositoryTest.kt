@@ -1,0 +1,621 @@
+package skobkin.bankrobber.storage
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.CurrencyDetails
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventType
+import skobkin.bankrobber.model.NotificationText
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class SqliteFinanceRepositoryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val name = "test-finance-${UUID.randomUUID()}"
+    private val file = File(context.noBackupFilesDir, "$name.db")
+    private val keys = KeystoreKeySource(name)
+    private val eventFile = File(context.noBackupFilesDir, "$name-events.db")
+    private val eventKeys = KeystoreKeySource("$name-events")
+    private val scope = CoroutineScope(Job() + Dispatchers.Default)
+    private val opened = mutableListOf<SqliteFinanceRepository>()
+
+    private val institutionA = InstitutionId.random()
+    private val institutionB = InstitutionId.random()
+    private val currencyX = CurrencyId.random()
+    private val currencyY = CurrencyId.random()
+    private val accountA = AccountId.random()
+    private val accountB = AccountId.random()
+    private val cardA = CardId.random()
+    private val cardB = CardId.random()
+
+    @After
+    fun cleanUp() {
+        runBlocking { opened.forEach { it.close() } }
+        scope.cancel()
+        SQLiteDatabase.deleteDatabase(file)
+        SQLiteDatabase.deleteDatabase(eventFile)
+        keys.delete()
+        eventKeys.delete()
+    }
+
+    private fun test(block: suspend () -> Unit) = runBlocking { withTimeout(60_000) { block() } }
+
+    private fun open(source: KeySource = keys) =
+        SqliteFinanceRepository(context, file, source).also { opened += it }
+
+    private suspend fun opened(source: KeySource = keys) = open(source).also { it.open() }
+
+    private val SqliteFinanceRepository.ready get() = state.value as FinanceState.Ready
+
+    private val SqliteFinanceRepository.problem get() = (state.value as? FinanceState.Unavailable)?.problem
+
+    /** Institution A with an account and a card linked to it, B with an account and an unlinked card. */
+    private fun sample(catalog: FinanceCatalog) = catalog
+        .addInstitution(institutionA, "Example Bank", "opened in spring")
+        .addInstitution(institutionB, "Example Wallet", null)
+        .linkPackage(institutionA, "com.example.bank")
+        .addCustomCurrency(currencyX, CurrencyDetails("POINTS", "Bonus points", "pts", 0))
+        .addCustomCurrency(currencyY, CurrencyDetails("MILES", "Air miles", null, 3))
+        .addAccount(
+            accountA,
+            institutionA,
+            AccountDetails("Everyday money", currencyX, listOf("*9876543210123"), "half \uD83D"),
+        )
+        .addAccount(accountB, institutionB, AccountDetails("Savings jar", currencyY))
+        .addCard(cardA, institutionA, CardDetails("Blue plastic", "0042", setOf(accountA), listOf("Blue one")))
+        .addCard(cardB, institutionB, CardDetails("Virtual card"))
+
+    /** A stored sample, read back by a repository that is closed again. */
+    private suspend fun stored(): FinanceCatalog {
+        val repository = open()
+        repository.update(::sample)
+        return repository.ready.catalog.also { repository.close() }
+    }
+
+    private fun <T> database(block: (SQLiteDatabase) -> T): T =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
+
+    /** Every row of every table, in a comparable form. */
+    private fun rows(): List<String> = database { db ->
+        listOf("institutions", "currencies", "accounts", "cards", "card_accounts").flatMap { table ->
+            db.rawQuery("SELECT * FROM $table ORDER BY 1, 2", null).use {
+                buildList {
+                    while (it.moveToNext()) {
+                        add(
+                            (0 until it.columnCount).joinToString("|", "$table:") { column ->
+                                if (it.getColumnName(column) == "payload") {
+                                    it.getBlob(column).contentToString()
+                                } else {
+                                    it.getString(column)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun payload(table: String, id: String): ByteArray = database { db ->
+        db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
+            check(it.moveToFirst())
+            it.getBlob(0)
+        }
+    }
+
+    private fun setPayload(table: String, id: String, payload: ByteArray) = database { db ->
+        db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+    }
+
+    private fun damage(table: String, id: String) {
+        val blob = payload(table, id)
+        blob[blob.size - 1] = (blob.last().toInt() xor 1).toByte()
+        setPayload(table, id, blob)
+    }
+
+    /** Puts [json] where the payload of a row was, sealed as the repository would. */
+    private fun reseal(table: String, id: String, purpose: RecordPurpose, json: String) =
+        setPayload(table, id, RecordCipher(keys.find()!!).encrypt(json.toByteArray(), purpose, id))
+
+    @Test
+    fun startsEmptyWithoutCreatingAKey() = test {
+        val repository = open()
+        assertEquals(FinanceState.Loading, repository.state.value)
+        assertTrue("constructing must not touch the disk", !file.exists())
+        repository.open()
+        assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+        repository.update { it }
+        assertNull(keys.find())
+    }
+
+    @Test
+    fun survivesANewInstance() = test {
+        val expected = sample(FinanceCatalog())
+        assertEquals(expected, stored())
+        val second = opened()
+        assertEquals(FinanceState.Ready(expected), second.state.value)
+        assertEquals("half \uD83D", second.ready.catalog.accounts.getValue(accountA).notes)
+    }
+
+    @Test
+    fun updateOpensTheStorageItself() = test {
+        stored()
+        val second = open()
+        second.update { it.editInstitution(institutionA, "Renamed", null) }
+        assertEquals("Renamed", second.ready.catalog.institutions.getValue(institutionA).name)
+        assertEquals(4, second.ready.catalog.run { accounts.size + cards.size })
+    }
+
+    @Test
+    fun changesAndDeletionsAreStored() = test {
+        stored()
+        val repository = opened()
+        // Every kind of write at once: a new currency in use, the old one gone, links moved.
+        val currencyZ = CurrencyId.random()
+        val account = AccountId.random()
+        repository.update {
+            it.addCustomCurrency(currencyZ, CurrencyDetails("STARS", "Stars", null, 0))
+                .editAccount(accountA, AccountDetails("Moved", currencyZ))
+                .deleteCurrency(currencyX)
+                .addAccount(account, institutionA, AccountDetails("Second", currencyZ))
+                .editCard(cardA, CardDetails("Blue plastic", "0042", setOf(account)))
+                .deleteCard(cardB)
+                .deleteAccount(accountB)
+                .deleteInstitution(institutionB)
+                .deleteCurrency(currencyY)
+        }
+        val expected = repository.ready.catalog
+        repository.update { it.setInstitutionArchived(institutionA, true) }
+        repository.update { it.setInstitutionArchived(institutionA, false) }
+        repository.close()
+        assertEquals(FinanceState.Ready(expected), opened().state.value)
+    }
+
+    @Test
+    fun databaseFilesContainNoPlaintext() = test {
+        stored()
+        val repository = opened()
+        repository.update { it.editInstitution(institutionB, "Example Wallet Plus", "second note") }
+        repository.close()
+        val markers = listOf(
+            "Example Bank", "opened in spring", "Example Wallet", "second note", "com.example.bank",
+            "POINTS", "Bonus points", "MILES", "Everyday money", "*9876543210123", "Savings jar",
+            "Blue plastic", "Blue one", "0042", "Virtual card",
+        )
+        // The IDs are in the clear and may by chance contain four digits of their own.
+        val uuid = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+        val files = context.noBackupFilesDir.listFiles()!!.filter { it.name.startsWith(file.name) }
+        assertTrue(files.isNotEmpty())
+        for (stored in files) {
+            val content = stored.readBytes().toString(Charsets.ISO_8859_1).replace(uuid, "")
+            for (marker in markers) {
+                for (charset in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+                    val bytes = marker.toByteArray(charset).toString(Charsets.ISO_8859_1)
+                    assertTrue("$marker as $charset in ${stored.name}", bytes !in content)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun payloadsSwappedBetweenAccountsDoNotDecrypt() = test {
+        stored()
+        val first = payload("accounts", accountA.value)
+        setPayload("accounts", accountA.value, payload("accounts", accountB.value))
+        setPayload("accounts", accountB.value, first)
+        val state = opened().ready
+        assertTrue(state.catalog.accounts.isEmpty())
+        // Both accounts and the card linked to one of them.
+        assertEquals(3, state.unreadable)
+        assertEquals(setOf(cardB), state.catalog.cards.keys)
+    }
+
+    @Test
+    fun payloadsSwappedBetweenAnAccountAndACardDoNotDecrypt() = test {
+        stored()
+        val account = payload("accounts", accountB.value)
+        setPayload("accounts", accountB.value, payload("cards", cardB.value))
+        setPayload("cards", cardB.value, account)
+        val state = opened().ready
+        assertEquals(setOf(accountA), state.catalog.accounts.keys)
+        assertEquals(setOf(cardA), state.catalog.cards.keys)
+        assertEquals(2, state.unreadable)
+    }
+
+    private suspend fun assertReadOnly(expected: FinanceCatalog, unreadable: Int) {
+        val before = rows()
+        val repository = opened()
+        assertEquals(FinanceState.Ready(expected, unreadable), repository.state.value)
+        assertTrue(repository.ready.readOnly)
+        var ran = false
+        val error = runCatching {
+            repository.update {
+                ran = true
+                it.addInstitution(InstitutionId.random(), "New", null)
+            }
+        }.exceptionOrNull()
+        assertTrue("$error", error is ReadOnlyCatalogException)
+        assertTrue(!ran)
+        repository.retry()
+        assertEquals(unreadable, repository.ready.unreadable)
+        repository.close()
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aDamagedInstitutionHidesWhatIsInIt() = test {
+        val all = stored()
+        damage("institutions", institutionA.value)
+        val expected = all.copy(
+            institutions = all.institutions - institutionA,
+            accounts = all.accounts - accountA,
+            cards = all.cards - cardA,
+        )
+        assertReadOnly(expected, 3)
+    }
+
+    @Test
+    fun aDamagedCurrencyHidesItsAccountsAndTheirCards() = test {
+        val all = stored()
+        damage("currencies", currencyX.value)
+        val expected = all.copy(
+            currencies = all.currencies - currencyX,
+            accounts = all.accounts - accountA,
+            cards = all.cards - cardA,
+        )
+        assertReadOnly(expected, 3)
+    }
+
+    @Test
+    fun aDamagedAccountHidesTheCardsLinkedToIt() = test {
+        val all = stored()
+        damage("accounts", accountA.value)
+        assertReadOnly(all.copy(accounts = all.accounts - accountA, cards = all.cards - cardA), 2)
+    }
+
+    @Test
+    fun aDamagedCardHidesOnlyItself() = test {
+        val all = stored()
+        damage("cards", cardA.value)
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun anOversizedPayloadHidesOnlyItsRecord() = test {
+        val all = stored()
+        // More than the window through which Android reads a row.
+        setPayload("cards", cardB.value, ByteArray(3 * 1024 * 1024))
+        val repository = opened()
+        assertEquals(FinanceState.Ready(all.copy(cards = all.cards - cardB), 1), repository.state.value)
+    }
+
+    @Test
+    fun aFieldThisVersionDoesNotKnowMakesTheRecordUnreadable() = test {
+        val all = stored()
+        val json = """{"id":"${institutionB.value}","name":"Example Wallet","newer":1}"""
+        reseal("institutions", institutionB.value, RecordPurpose.INSTITUTION, json)
+        val expected = all.copy(
+            institutions = all.institutions - institutionB,
+            accounts = all.accounts - accountB,
+            cards = all.cards - cardB,
+        )
+        assertReadOnly(expected, 3)
+    }
+
+    @Test
+    fun aPayloadThatDoesNotParseOrNamesAnotherRowIsUnreadable() = test {
+        val all = stored()
+        reseal("cards", cardA.value, RecordPurpose.CARD, "Blue plastic")
+        val other = """{"id":"${CardId.random().value}","institutionId":"${institutionB.value}","name":"Other"}"""
+        reseal("cards", cardB.value, RecordPurpose.CARD, other)
+        assertReadOnly(all.copy(cards = emptyMap()), 2)
+    }
+
+    @Test
+    fun clearColumnsThatDisagreeMakeTheRecordUnreadable() = test {
+        val all = stored()
+        database {
+            it.execSQL("UPDATE accounts SET currency_id = '${currencyX.value}' WHERE id = '${accountB.value}'")
+        }
+        assertReadOnly(all.copy(accounts = all.accounts - accountB), 1)
+    }
+
+    @Test
+    fun aLinkRemovedBehindTheAppsBackMakesTheCardUnreadable() = test {
+        val all = stored()
+        database { it.execSQL("DELETE FROM card_accounts") }
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun aRowThatVanishedRollsTheWholeChangeBack() = test {
+        stored()
+        val repository = opened()
+        database { it.execSQL("DELETE FROM cards WHERE id = '${cardB.value}'") }
+        val error = runCatching {
+            repository.update { it.editInstitution(institutionA, "Renamed", null).deleteCard(cardB) }
+        }.exceptionOrNull()
+        assertTrue("$error", error is IllegalStateException)
+        // Read again, so the state tells what is stored.
+        assertEquals("Example Bank", repository.ready.catalog.institutions.getValue(institutionA).name)
+        assertTrue(cardB !in repository.ready.catalog.cards)
+        assertEquals(0, repository.ready.unreadable)
+    }
+
+    @Test
+    fun concurrentAdditionsAllSurvive() = test {
+        stored()
+        val repository = opened()
+        val ids = List(50) { AccountId.random() }
+        coroutineScope {
+            ids.map { id ->
+                async(Dispatchers.Default) {
+                    repository.update {
+                        it.addAccount(id, institutionA, AccountDetails("Account", currencyX))
+                    }
+                }
+            }.awaitAll()
+        }
+        assertTrue(repository.ready.catalog.accounts.keys.containsAll(ids))
+        repository.close()
+        assertEquals(52, opened().ready.catalog.accounts.size)
+    }
+
+    @Test
+    fun concurrentEditsOfDifferentFieldsBothSurvive() = test {
+        stored()
+        val repository = opened()
+        coroutineScope {
+            listOf(
+                async(Dispatchers.Default) {
+                    repository.update { it.editInstitution(institutionB, "Renamed", null) }
+                },
+                async(Dispatchers.Default) {
+                    repository.update { it.linkPackage(institutionB, "com.example.wallet") }
+                },
+                async(Dispatchers.Default) {
+                    repository.update { it.setInstitutionArchived(institutionB, true) }
+                },
+            ).awaitAll()
+        }
+        repository.close()
+        val institution = opened().ready.catalog.institutions.getValue(institutionB)
+        assertEquals("Renamed", institution.name)
+        assertEquals(setOf("com.example.wallet"), institution.packages)
+        assertTrue(institution.archived)
+    }
+
+    @Test
+    fun aTransformThatThrowsChangesNothing() = test {
+        stored()
+        val repository = opened()
+        val state = repository.state.value
+        val before = rows()
+        val failure = UnsupportedOperationException()
+        val error = runCatching { repository.update { throw failure } }.exceptionOrNull()
+        assertTrue("$error", error is UnsupportedOperationException)
+        assertSame(state, repository.state.value)
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aFailureInTheMiddleOfAWriteChangesNothing() = test {
+        stored()
+        val repository = opened()
+        val catalog = repository.ready.catalog
+        val before = rows()
+        database {
+            it.execSQL("CREATE TRIGGER no_cards BEFORE INSERT ON cards BEGIN SELECT RAISE(ABORT, 'no'); END")
+        }
+        val institution = InstitutionId.random()
+        val currency = CurrencyId.random()
+        val account = AccountId.random()
+        val change = { old: FinanceCatalog ->
+            old.addInstitution(institution, "Third", null)
+                .addCustomCurrency(currency, CurrencyDetails("STARS", "Stars", null, 0))
+                .addAccount(account, institution, AccountDetails("New", currency))
+                .addCard(CardId.random(), institution, CardDetails("New", accountIds = setOf(account)))
+                .deleteCard(cardB)
+        }
+        assertTrue(runCatching { repository.update(change) }.isFailure)
+        assertEquals(FinanceState.Ready(catalog), repository.state.value)
+        assertEquals(before, rows())
+
+        database { it.execSQL("DROP TRIGGER no_cards") }
+        repository.update(change)
+        assertEquals(3, repository.ready.catalog.accounts.size)
+        val expected = repository.state.value
+        repository.close()
+        assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun aMissingKeyWithRecordsIsReportedAndNeverReplaced() = test {
+        stored()
+        keys.delete()
+        val before = rows()
+        val flaky = FlakyKeySource(keys)
+        val repository = opened(flaky)
+        assertEquals(StorageProblem.KEY_LOST, repository.problem)
+        assertEquals(3, flaky.lookups)
+        val error = runCatching { repository.update { FinanceCatalog() } }.exceptionOrNull()
+        assertTrue("$error", error is KeyLostException)
+        repository.retry()
+        assertEquals(StorageProblem.KEY_LOST, repository.problem)
+        assertEquals(0, flaky.created)
+        assertNull(keys.find())
+        repository.close()
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aKeyMissingOnceIsRetried() = test {
+        val all = stored()
+        val flaky = FlakyKeySource(keys)
+        flaky.missing = 2
+        assertEquals(FinanceState.Ready(all), opened(flaky).state.value)
+    }
+
+    @Test
+    fun aFailingKeySourceRecoversThroughRetry() = test {
+        val all = stored()
+        val flaky = FlakyKeySource(keys)
+        flaky.failing = Int.MAX_VALUE
+        val repository = opened(flaky)
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, repository.problem)
+        val error = runCatching { repository.update { it } }.exceptionOrNull()
+        assertTrue("$error", error is KeystoreUnavailableException)
+
+        flaky.failing = 0
+        repository.retry()
+        assertEquals(FinanceState.Ready(all), repository.state.value)
+        assertEquals(0, flaky.created)
+    }
+
+    @Test
+    fun aKeyThatFailsInUseIsNotCountedAsABadRecord() = test {
+        stored()
+        // Found, but unusable: a key that may not be used for this cipher mode.
+        val unusable = object : KeySource by keys {
+            override fun find() = javax.crypto.spec.SecretKeySpec(ByteArray(7), "AES")
+        }
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, opened(unusable).problem)
+    }
+
+    @Test
+    fun aCorruptFileIsLeftAsItIs() = test {
+        val garbage = ByteArray(8192) { (it % 251).toByte() }
+        file.writeBytes(garbage)
+        val repository = opened()
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
+        assertTrue(runCatching { repository.update(::sample) }.isFailure)
+        repository.retry()
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
+        repository.close()
+        assertArrayEquals(garbage, file.readBytes())
+        assertNull(keys.find())
+    }
+
+    private suspend fun assertResets(repository: SqliteFinanceRepository) {
+        repository.reset()
+        assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+        assertNull(keys.find())
+        repository.update(::sample)
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+    }
+
+    @Test
+    fun resetRecoversFromEveryProblemAndLeavesTheEventsAlone() = test {
+        val events = events()
+        val event = event()
+        events.append(event)
+
+        stored()
+        keys.delete()
+        val lost = opened()
+        assertEquals(StorageProblem.KEY_LOST, lost.problem)
+        assertResets(lost)
+        lost.close()
+
+        val flaky = FlakyKeySource(keys)
+        flaky.failing = Int.MAX_VALUE
+        val failing = opened(flaky)
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, failing.problem)
+        failing.reset()
+        assertEquals(FinanceState.Ready(FinanceCatalog()), failing.state.value)
+        failing.close()
+
+        stored()
+        damage("institutions", institutionA.value)
+        val readOnly = opened()
+        assertTrue(readOnly.ready.readOnly)
+        assertResets(readOnly)
+        readOnly.close()
+
+        file.writeBytes(ByteArray(8192) { (it % 251).toByte() })
+        val corrupt = opened()
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, corrupt.problem)
+        assertResets(corrupt)
+
+        assertNotNull(eventKeys.find())
+        events.close()
+        assertEquals(listOf(event), events().history.first { !it.loading }.events.map { it.event })
+    }
+
+    @Test
+    fun clearingTheHistoryLeavesTheCatalogReadable() = test {
+        val all = stored()
+        val events = events()
+        events.append(event())
+        events.deleteAll()
+        events.close()
+        assertEquals(FinanceState.Ready(all), opened().state.value)
+    }
+
+    @Test
+    fun brokenFinanceStorageDoesNotStopRecording() = test {
+        file.writeBytes(ByteArray(8192) { (it % 251).toByte() })
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)
+        val events = events()
+        val event = event()
+        events.append(event)
+        assertEquals(listOf(event), events.history.first { !it.loading }.events.map { it.event })
+        assertNull(events.status.value.problem)
+        events.close()
+    }
+
+    private fun events() = SqliteEventRepository(context, scope, eventFile, eventKeys)
+
+    private fun event() = CapturedEvent(
+        id = UUID.randomUUID().toString(),
+        type = EventType.POSTED,
+        capturedAt = 1_000,
+        timezoneId = "Europe/Moscow",
+        utcOffsetSeconds = 10_800,
+        packageName = "com.example.bank",
+        appLabel = "Label",
+        key = "key",
+        notificationId = 1,
+        tag = null,
+        groupKey = null,
+        group = null,
+        isGroupSummary = false,
+        channelId = "c",
+        flags = 0,
+        category = null,
+        postTime = 1_000,
+        notificationWhen = 1_000,
+        removalReason = null,
+        template = null,
+        text = NotificationText(title = "title"),
+        extras = emptyList(),
+    )
+}
