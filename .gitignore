@@ -6,7 +6,19 @@ local.properties
 *.iml
 .DS_Store
 captures/
+# Built packages, wherever they are copied, and Android Studio's signed build output
+*.apk
+*.aab
+*.apks
+/app/debug/
+/app/release/
+# Crash and memory dumps, which can contain notification data
+*.hprof
+hs_err_pid*.log
+# Signing keys and their passwords
 *.jks
 *.keystore
+*.p12
+keystore.properties
 # Exports contain plaintext notification data
 *.jsonl
