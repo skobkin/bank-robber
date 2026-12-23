@@ -2,12 +2,14 @@ package skobkin.bankrobber.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.ui.apps.AppEntry
 import skobkin.bankrobber.ui.apps.arrangeApps
 import skobkin.bankrobber.ui.apps.dedupeApps
 import skobkin.bankrobber.ui.apps.isValidPackageName
+import skobkin.bankrobber.ui.apps.packageToAdd
 import skobkin.bankrobber.ui.apps.searchApps
 
 class AppListTest {
@@ -53,5 +55,12 @@ class AppListTest {
         }
         listOf("", "app", "com.", ".com.app", "com..app", "com.1app", "com.my app", "com.my-app", "com.app\n", "a.b".repeat(100))
             .forEach { assertFalse(it, isValidPackageName(it)) }
+    }
+
+    @Test
+    fun typedPackageIsTrimmedAndOwnAppRefused() {
+        assertEquals("com.example.bank", packageToAdd(" com.example.bank\n", "own.app"))
+        assertNull(packageToAdd("own.app", "own.app"))
+        assertNull(packageToAdd("com.example bank", "own.app"))
     }
 }

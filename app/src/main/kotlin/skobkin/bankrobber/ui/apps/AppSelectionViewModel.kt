@@ -1,12 +1,7 @@
 package skobkin.bankrobber.ui.apps
 
 import android.content.pm.PackageManager
-import android.util.LruCache
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -14,7 +9,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 import skobkin.bankrobber.R
 import skobkin.bankrobber.settings.SettingsRepository
 import skobkin.bankrobber.ui.ActionViewModel
@@ -23,13 +17,13 @@ data class AppSelectionState(val apps: List<AppEntry>, val selected: Set<String>
 
 class AppSelectionViewModel(
     private val settings: SettingsRepository,
-    private val packageManager: PackageManager,
+    packageManager: PackageManager,
     private val ownPackage: String,
 ) : ActionViewModel() {
     private val installed = MutableStateFlow<List<AppEntry>?>(null)
     private val initiallySelected = MutableStateFlow<Set<String>?>(null)
     private val seen = MutableStateFlow(emptySet<String>())
-    private val icons = LruCache<String, ImageBitmap>(200)
+    val icons = InstalledApps(packageManager, ownPackage)
 
     /** Null while loading. */
     val state = combine(installed, initiallySelected, seen, settings.settings) { apps, initial, seen, current ->
@@ -47,7 +41,7 @@ class AppSelectionViewModel(
         action(R.string.failed_app_list) {
             // A failed query still has to show the selection so that it can be edited.
             try {
-                installed.value = withContext(Dispatchers.IO) { queryLaunchableApps(packageManager, ownPackage) }
+                installed.value = icons.load()
             } catch (e: RuntimeException) {
                 installed.value = emptyList()
                 throw e
@@ -68,23 +62,8 @@ class AppSelectionViewModel(
 
     /** Returns false for a name that cannot be added. */
     fun addPackage(input: String): Boolean {
-        val name = input.trim()
-        if (!isValidPackageName(name) || name == ownPackage) return false
+        val name = packageToAdd(input, ownPackage) ?: return false
         setSelected(name, true)
         return true
     }
-
-    fun cachedIcon(packageName: String): ImageBitmap? = icons.get(packageName)
-
-    suspend fun loadIcon(packageName: String, sizePx: Int): ImageBitmap? =
-        icons.get(packageName) ?: withContext(Dispatchers.IO) {
-            try {
-                packageManager.getApplicationIcon(packageName).toBitmap(sizePx, sizePx).asImageBitmap()
-                    .also { icons.put(packageName, it) }
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
-            } catch (_: RuntimeException) {
-                null
-            }
-        }
 }

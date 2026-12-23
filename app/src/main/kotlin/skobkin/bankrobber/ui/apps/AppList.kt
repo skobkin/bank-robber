@@ -41,3 +41,7 @@ fun searchApps(apps: List<AppEntry>, query: String): List<AppEntry> {
 private val packageNamePattern = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
 
 fun isValidPackageName(name: String): Boolean = name.length <= 255 && packageNamePattern.matches(name)
+
+/** The package name to add for what was typed, or null if it cannot be added. */
+fun packageToAdd(input: String, ownPackage: String): String? =
+    input.trim().takeIf { isValidPackageName(it) && it != ownPackage }
