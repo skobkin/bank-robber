@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="currencies_title">Currencies</string>
+    <string name="currencies_add">Add custom currency</string>
+    <string name="currencies_empty">No currencies yet. Currencies appear here when an account uses them. You can also add a currency that is not on the ISO list.</string>
+    <string name="currencies_delete">Delete %1$s</string>
+    <string name="currencies_delete_title">Delete currency?</string>
+    <string name="currencies_delete_body">%1$s (%2$s) is deleted. No account uses it.</string>
+    <string name="currencies_delete_confirm">Delete</string>
+    <string name="currencies_blocked_title">%1$s cannot be deleted</string>
+    <plurals name="currencies_precision">
+        <item quantity="one">%1$d decimal place</item>
+        <item quantity="other">%1$d decimal places</item>
+    </plurals>
+
+    <string name="currency_new_title">New currency</string>
+    <string name="currency_edit_title">Edit currency</string>
+    <string name="currency_code">Code</string>
+    <string name="currency_code_fixed_hint">The code of an ISO currency cannot be changed.</string>
+    <string name="currency_symbol">Symbol (optional)</string>
+    <string name="currency_precision">Decimal places</string>
+    <string name="currency_precision_hint">Used to show amounts. Amounts are never rounded.</string>
+    <string name="currency_failed_save">The currency was not saved.</string>
+    <string name="currency_failed_delete">The currency was not deleted.</string>
+
+    <string name="currency_picker_search">Search currency</string>
+    <string name="currency_picker_close">Close</string>
+    <string name="currency_picker_stored">Your currencies</string>
+    <string name="currency_picker_iso">ISO 4217 list</string>
+    <string name="currency_picker_empty">No currency matches the search.</string>
+</resources>
