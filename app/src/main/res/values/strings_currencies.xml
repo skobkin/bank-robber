@@ -28,4 +28,8 @@
     <string name="currency_picker_stored">Your currencies</string>
     <string name="currency_picker_iso">ISO 4217 list</string>
     <string name="currency_picker_empty">No currency matches the search.</string>
+
+    <string name="linked_apps_title">Notification apps</string>
+    <string name="linked_apps_explanation">Linking an app to this institution does not start collecting its notifications.</string>
+    <string name="linked_apps_failed_save">The app links were not changed.</string>
 </resources>
