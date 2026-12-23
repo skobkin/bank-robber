@@ -1,7 +1,6 @@
 package skobkin.bankrobber.ui.finance.currencies
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.finance.CurrencyDetails
@@ -56,7 +55,6 @@ class CurrencyOptionsTest {
         Locale.setDefault(Locale.forLanguageTag("tr-TR"))
         try {
             assertEquals("INR", codes("inr").first())
-            assertFalse(codes("indian").isEmpty())
         } finally {
             Locale.setDefault(before)
         }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,10 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -64,7 +67,10 @@ fun CurrencyPickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(Modifier.fillMaxSize()) {
+        val title = stringResource(R.string.currency_picker_title)
+        // The keyboard of the dialog's own window.
+        val keyboard = LocalSoftwareKeyboardController.current
+        Surface(Modifier.fillMaxSize().semantics { paneTitle = title }) {
             Column(Modifier.safeDrawingPadding()) {
                 // Only this row stays in place: in landscape with the keyboard there is room for little more.
                 Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -84,6 +90,8 @@ fun CurrencyPickerDialog(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Search,
                         ),
+                        // The list follows the typing already; the key makes room to read it.
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         modifier = Modifier.weight(1f).padding(end = 12.dp),
                     )
                 }

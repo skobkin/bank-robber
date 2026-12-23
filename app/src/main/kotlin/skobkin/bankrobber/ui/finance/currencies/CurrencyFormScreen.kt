@@ -30,13 +30,12 @@ private const val PRECISION_INPUT = 10
 @Composable
 fun CurrencyFormScreen(model: CurrencyFormViewModel, onBack: () -> Unit, onSaved: (CurrencyId) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val catalog = (state as? FinanceState.Ready)?.catalog
-    val savedCatalog = catalog ?: FinanceCatalog()
+    val ready = state as? FinanceState.Ready
 
-    LaunchedEffect(catalog) {
-        if (catalog != null && model.takeGone(catalog)) onBack()
+    LaunchedEffect(ready) {
+        if (ready != null && model.takeGone(ready)) onBack()
     }
-    val dirty = model.dirty(savedCatalog)
+    val dirty = model.dirty(ready?.catalog ?: FinanceCatalog())
     LaunchedEffect(model.savedId) {
         model.takeSaved()?.let(onSaved)
     }
@@ -47,26 +46,26 @@ fun CurrencyFormScreen(model: CurrencyFormViewModel, onBack: () -> Unit, onSaved
         dirty = dirty,
         onSave = model::save,
         onBack = onBack,
-    ) { ready ->
-        val codeFixed = model.codeFixed(ready.catalog)
+    ) { content ->
+        val codeFixed = model.codeFixed(content.catalog)
         CurrencyTextField(
-            model, CurrencyField.CODE, ready.catalog, stringResource(R.string.currency_code), Limits.CODE,
+            model, CurrencyField.CODE, content.catalog, stringResource(R.string.currency_code), Limits.CODE,
             KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
             readOnly = codeFixed,
             hint = if (codeFixed) stringResource(R.string.currency_code_fixed_hint) else null,
         )
         NameField(
-            value = model.text(CurrencyField.NAME, ready.catalog),
+            value = model.text(CurrencyField.NAME, content.catalog),
             onValueChange = { model.edit(CurrencyField.NAME, it) },
             error = model.error(CurrencyField.NAME)?.let { violationText(it) },
             enabled = !model.busy,
         )
         CurrencyTextField(
-            model, CurrencyField.SYMBOL, ready.catalog, stringResource(R.string.currency_symbol), Limits.SYMBOL,
+            model, CurrencyField.SYMBOL, content.catalog, stringResource(R.string.currency_symbol), Limits.SYMBOL,
             KeyboardOptions(autoCorrectEnabled = false),
         )
         CurrencyTextField(
-            model, CurrencyField.PRECISION, ready.catalog, stringResource(R.string.currency_precision),
+            model, CurrencyField.PRECISION, content.catalog, stringResource(R.string.currency_precision),
             PRECISION_INPUT, KeyboardOptions(keyboardType = KeyboardType.Number),
             hint = stringResource(R.string.currency_precision_hint),
         )

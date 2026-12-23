@@ -55,6 +55,8 @@ class CurrencyFormViewModelTest {
         model.edit(SYMBOL, "₮")
         assertTrue(model.dirty(repository.catalog))
         model.save()
+        // The back handler must not ask to discard what was saved.
+        assertFalse(model.dirty(repository.catalog))
         val currency = added.single()
         assertEquals(Currency(currency.id, "USDT", "Tether", "₮", 6), currency)
         assertEquals(currency.id, model.takeSaved())
@@ -117,6 +119,16 @@ class CurrencyFormViewModelTest {
         model.edit(PRECISION, "4")
         model.save()
         assertEquals(Currency(euro, "EUR", "Euro money", "€", 4), repository.catalog.currencies[euro])
+        assertEquals(euro, model.takeSaved())
+    }
+
+    @Test
+    fun codeDraftForAnIsoCurrencyIsIgnored() {
+        saved[CODE.name] = "XYZ"
+        val model = model(euro)
+        model.edit(NAME, "Euro money")
+        model.save()
+        assertEquals("EUR", repository.catalog.currencies.getValue(euro).code)
         assertEquals(euro, model.takeSaved())
     }
 
@@ -202,19 +214,28 @@ class CurrencyFormViewModelTest {
     fun currencyThatDisappearsClosesTheFormOnce() {
         val model = model(points)
         model.edit(NAME, "Other")
-        assertFalse(model.takeGone(catalog))
+        assertFalse(model.takeGone(FinanceState.Ready(catalog)))
         val without = catalog.deleteCurrency(points)
         repository.replace(without)
         model.save()
         assertNull(model.error(NAME))
         assertNull(model.error)
-        assertTrue(model.takeGone(without))
-        assertFalse(model.takeGone(without))
+        assertTrue(model.takeGone(FinanceState.Ready(without)))
+        assertFalse(model.takeGone(FinanceState.Ready(without)))
+    }
+
+    @Test
+    fun missingCurrencyOfAReadOnlyCatalogKeepsTheFormOpen() {
+        val without = catalog.deleteCurrency(points)
+        val model = model(points)
+        assertFalse(model.takeGone(FinanceState.Ready(without, unreadable = 1)))
+        // Once everything is readable it is known to be gone.
+        assertTrue(model.takeGone(FinanceState.Ready(without)))
     }
 
     @Test
     fun newFormIsNeverGone() {
-        assertFalse(model().takeGone(catalog))
+        assertFalse(model().takeGone(FinanceState.Ready(catalog)))
     }
 
     @Test

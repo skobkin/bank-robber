@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.sources
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +53,11 @@ class LinkedAppsViewModelTest {
 
     private val linked get() = repository.catalog.institutions.getValue(bank).packages
     private val LinkedAppsViewModel.listed get() = checkNotNull(picker.value).apps.map { it.packageName }
+
+    @Test
+    fun namesTheInstitution() {
+        assertEquals("Example Bank", model().picker.value?.institution?.name)
+    }
 
     @Test
     fun linksAndUnlinksAtOnceWithoutTouchingTheSettings() {
@@ -146,14 +152,41 @@ class LinkedAppsViewModelTest {
     @Test
     fun institutionThatDisappearsClosesTheScreenOnce() {
         val model = model()
-        assertFalse(model.takeGone(catalog))
+        assertFalse(model.takeGone(FinanceState.Ready(catalog)))
         val without = catalog.deleteInstitution(bank)
         repository.replace(without)
         model.setLinked(BANK, true)
         assertNull(model.violation)
         assertNull(model.error)
-        assertTrue(model.takeGone(without))
-        assertFalse(model.takeGone(without))
+        assertTrue(model.takeGone(FinanceState.Ready(without)))
+        assertFalse(model.takeGone(FinanceState.Ready(without)))
+    }
+
+    @Test
+    fun missingInstitutionOfAReadOnlyCatalogKeepsTheScreenOpen() {
+        val without = catalog.deleteInstitution(bank)
+        repository.stored = FinanceState.Ready(without, unreadable = 1)
+        val model = model()
+        assertFalse(model.takeGone(repository.stored as FinanceState.Ready))
+        assertNull(model.picker.value)
+        // Readable again: the rows are ordered by what is linked then.
+        repository.replace(catalog.linkPackage(bank, WALLET))
+        assertEquals(listOf(WALLET, BANK), model.listed)
+        assertFalse(model.takeGone(repository.state.value as FinanceState.Ready))
+    }
+
+    @Test
+    fun tapsWhileAChangeRunsAreIgnored() {
+        val model = model()
+        val gate = CompletableDeferred<Unit>()
+        repository.gate = gate
+        model.setLinked(BANK, true)
+        model.setLinked(WALLET, true)
+        model.addPackage(MISSING)
+        gate.complete(Unit)
+        assertEquals(1, repository.updates)
+        assertEquals(setOf(BANK), linked)
+        assertEquals(setOf(BANK), model.picker.value?.linked)
     }
 
     @Test

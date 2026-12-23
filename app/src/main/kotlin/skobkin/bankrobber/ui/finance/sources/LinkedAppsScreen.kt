@@ -1,14 +1,13 @@
 package skobkin.bankrobber.ui.finance.sources
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,15 +24,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.apps.AppPicker
 import skobkin.bankrobber.ui.apps.InstalledApps
 import skobkin.bankrobber.ui.finance.FinanceContent
+import skobkin.bankrobber.ui.finance.describeInstitution
 import skobkin.bankrobber.ui.finance.linkedAppNote
 import skobkin.bankrobber.ui.finance.violationText
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinkedAppsScreen(model: LinkedAppsViewModel, onBack: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -44,7 +44,7 @@ fun LinkedAppsScreen(model: LinkedAppsViewModel, onBack: () -> Unit) {
     val ready = state as? FinanceState.Ready
 
     LaunchedEffect(ready) {
-        if (ready != null && model.takeGone(ready.catalog)) onBack()
+        if (ready != null && model.takeGone(ready)) onBack()
     }
 
     Screen(
@@ -57,27 +57,21 @@ fun LinkedAppsScreen(model: LinkedAppsViewModel, onBack: () -> Unit) {
         },
     ) { padding ->
         FinanceContent(model, padding) { content ->
-            Column(Modifier.fillMaxSize()) {
-                // Next to the keyboard, in landscape, it would leave no room for the list.
-                if (!WindowInsets.isImeVisible) {
-                    Text(
-                        stringResource(R.string.linked_apps_explanation),
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                AppPicker(
-                    apps = picker?.apps,
-                    selected = picker?.linked.orEmpty(),
-                    icons = icons,
-                    onToggle = model::setLinked,
-                    onAdd = model::addPackage,
-                    adding = adding,
-                    onAddingDone = { adding = false },
-                    modifier = Modifier.weight(1f),
-                    enabled = model.canChange(content),
-                    note = { app -> picker?.collection(app.packageName)?.let { linkedAppNote(it) } },
-                )
-            }
+            // Possible while records are unreadable; the warning above says why there is nothing here.
+            if (model.institutionId !in content.catalog.institutions) return@FinanceContent
+            AppPicker(
+                apps = picker?.apps,
+                selected = picker?.linked.orEmpty(),
+                icons = icons,
+                onToggle = model::setLinked,
+                onAdd = model::addPackage,
+                adding = adding,
+                onAddingDone = { adding = false },
+                modifier = Modifier.fillMaxSize(),
+                enabled = model.canChange(content),
+                header = { picker?.let { Header(it.institution) } },
+                note = { app -> picker?.collection(app.packageName)?.let { linkedAppNote(it) } },
+            )
         }
     }
 
@@ -87,5 +81,16 @@ fun LinkedAppsScreen(model: LinkedAppsViewModel, onBack: () -> Unit) {
             text = { Text(violationText(it)) },
             confirmButton = { TextButton(onClick = model::clearViolation) { Text(stringResource(R.string.ok)) } },
         )
+    }
+}
+
+@Composable
+private fun Header(institution: Institution) {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(describeInstitution(institution), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.linked_apps_explanation))
     }
 }

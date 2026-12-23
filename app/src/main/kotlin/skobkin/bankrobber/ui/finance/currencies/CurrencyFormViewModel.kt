@@ -14,6 +14,7 @@ import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.TextField
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.finance.FinanceViewModel
 
 enum class CurrencyField { CODE, NAME, SYMBOL, PRECISION }
@@ -49,9 +50,12 @@ class CurrencyFormViewModel(
     /** The id to report as saved, once. */
     fun takeSaved(): CurrencyId? = savedId.also { savedId = null }
 
-    /** True once when the edited currency is not in [catalog] (any longer), so that the form closes. */
-    fun takeGone(catalog: FinanceCatalog): Boolean {
-        if (closed || currencyId == null || currencyId in catalog.currencies) return false
+    /**
+     * True once when the edited currency does not exist (any longer), so that the form closes. In a
+     * read-only catalog it may only be unreadable.
+     */
+    fun takeGone(ready: FinanceState.Ready): Boolean {
+        if (closed || ready.readOnly || currencyId == null || currencyId in ready.catalog.currencies) return false
         closed = true
         return true
     }

@@ -48,7 +48,8 @@ private val packageKeyboard = KeyboardOptions(
  * Search, checkable list and, while [adding], the dialog for a package name.
  *
  * [apps] is null while loading. [onAdd] returns false for a name that cannot be added. Without [enabled]
- * nothing can be toggled or added; searching still works.
+ * nothing can be toggled or added; searching still works. [header] scrolls with the list and shows once the
+ * apps are loaded.
  */
 @Composable
 fun AppPicker(
@@ -61,6 +62,7 @@ fun AppPicker(
     onAddingDone: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    header: (@Composable () -> Unit)? = null,
     note: @Composable (AppEntry) -> String? = { null },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -80,6 +82,8 @@ fun AppPicker(
             val visible = remember(apps, query) { searchApps(apps, query) }
             if (visible.isEmpty()) Text(stringResource(R.string.apps_empty), Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
+                // No package name has a space, so the key cannot meet that of an app.
+                if (header != null) item(key = "list header") { header() }
                 items(visible, key = { it.packageName }) { app ->
                     AppRow(app, app.packageName in selected, icons, onToggle, enabled, note(app))
                 }

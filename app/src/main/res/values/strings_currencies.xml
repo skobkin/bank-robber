@@ -5,7 +5,7 @@
     <string name="currencies_empty">No currencies yet. Currencies appear here when an account uses them. You can also add a currency that is not on the ISO list.</string>
     <string name="currencies_delete">Delete %1$s</string>
     <string name="currencies_delete_title">Delete currency?</string>
-    <string name="currencies_delete_body">%1$s (%2$s) is deleted. No account uses it.</string>
+    <string name="currencies_delete_body">%1$s (%2$s) will be deleted. No account uses it.</string>
     <string name="currencies_delete_confirm">Delete</string>
     <string name="currencies_blocked_title">%1$s cannot be deleted</string>
     <plurals name="currencies_precision">
@@ -23,6 +23,7 @@
     <string name="currency_failed_save">The currency was not saved.</string>
     <string name="currency_failed_delete">The currency was not deleted.</string>
 
+    <string name="currency_picker_title">Choose currency</string>
     <string name="currency_picker_search">Search currency</string>
     <string name="currency_picker_close">Close</string>
     <string name="currency_picker_stored">Your currencies</string>

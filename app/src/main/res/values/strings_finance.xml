@@ -78,7 +78,7 @@
     <string name="finance_last_four_invalid">Enter exactly four digits, or leave the field empty</string>
     <string name="finance_code_invalid">Enter a code of 1 to 20 characters without spaces or invisible characters</string>
     <string name="finance_code_taken">Another currency already has this code</string>
-    <string name="finance_code_reserved">%1$s is an ISO currency. Choose it from the currency list instead.</string>
+    <string name="finance_code_reserved">%1$s is on the ISO list. Choose it as the currency of an account instead.</string>
     <string name="finance_code_fixed">The code of an ISO currency cannot be changed</string>
     <string name="finance_precision_invalid">Enter a number from 0 to 30</string>
     <string name="finance_package_invalid">This is not a package name</string>
