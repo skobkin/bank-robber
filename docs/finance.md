@@ -37,9 +37,10 @@ Institution ── 0..n package names
   rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
 - Of a card number only the last four digits can be stored, as text, so `0042` stays `0042`. There is
   no field for the full number, expiry date, PIN or CVV.
-- An account needs a name and a currency, an institution only a name. Everything else is optional.
-- Texts have generous length limits. A record too large for Android to read back would otherwise
-  damage the catalog.
+- An institution and a card need only a name, an account a name and a currency, and a currency a code,
+  a name and a precision. Everything else is optional.
+- Texts and lists have generous limits, because Android could not read back a record that is too
+  large.
 
 ### Currencies
 
@@ -47,9 +48,11 @@ The ISO 4217 list ships with the app as templates. Using one copies it into the 
 UUID, so a later version of the list never changes stored data. Custom currencies need no network.
 
 - Codes are compared after trimming and upper-casing with the root locale, and are stored in that
-  form. They have 1 to 20 characters without whitespace and are unique in the catalog.
+  form. They have 1 to 20 characters without whitespace or invisible characters and are unique in the
+  catalog.
 - A custom currency cannot take a code from the ISO list; the list entry has to be used. If a later
-  list adds a code that is already stored, the stored currency stays as it is.
+  list adds a code that is already stored, the stored currency stays as it is. The code of a currency
+  on the list cannot be edited, only its name, symbol and precision.
 - The display precision (0 to 30 digits) is a default for showing amounts. It never limits or rounds
   an amount.
 
@@ -66,8 +69,9 @@ UUID, so a later version of the list never changes stored data. Custom currencie
 
 Archived entities stay stored and are shown only on request. Archiving an institution hides its
 accounts and cards without touching their own state, so restoring it brings back what was there
-before. Meanwhile accounts and cards cannot be added, archived or restored in it. A card keeps its
-links to an archived account; new links to one cannot be made.
+before. Meanwhile accounts and cards cannot be added, archived or restored in it, but everything in it
+can still be edited or deleted. A card keeps its links to an archived account. New links cannot be
+made to an account that is archived itself or through its institution.
 
 | Delete | Allowed |
 | --- | --- |
@@ -113,10 +117,14 @@ belong together, but no name, code, digit or package.
   institution, which makes a link across institutions impossible in the database as well.
 - **Changes.** `FinanceRepository.update` runs one change at a time against the last committed
   catalog and writes only the affected rows, in one transaction. The new state is published after the
-  commit. Changes name the fields they edit, so a form does not undo what another screen saved.
+  commit. A form changes only the details it shows: saving the name of an institution does not undo an
+  app link or an archiving done elsewhere.
 - **Unreadable records.** If any record cannot be read, the whole catalog becomes read-only and says
   how many records are missing. Nothing is deleted or overwritten. Records that refer to an
-  unreadable one are left out and counted too.
+  unreadable one are left out and counted too. A record with a field this version does not know is
+  unreadable as well, so that an older version cannot drop it. Readable records are not checked
+  against the rules for input again: they are authenticated, and a rule made stricter later must not
+  lock existing data.
 - **Lost key.** A key is only ever created while the database is empty. If records exist without a key,
   the app reports it and offers to try again or, after a confirmation, to erase the financial data
   and start over. Erasing leaves the events alone.
