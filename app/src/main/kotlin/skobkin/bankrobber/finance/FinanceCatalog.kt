@@ -53,7 +53,10 @@ data class FinanceCatalog(
 
     fun linkPackage(id: InstitutionId, packageName: String): FinanceCatalog {
         val institution = institution(id)
-        return put(institution.copy(packages = institution.packages + checkedPackage(packageName)))
+        if (packageName in institution.packages) return this
+        val checked = checkedPackage(packageName)
+        if (institution.packages.size >= Limits.PACKAGES) refuse(Violation.TooManyPackages(Limits.PACKAGES))
+        return put(institution.copy(packages = institution.packages + checked))
     }
 
     fun unlinkPackage(id: InstitutionId, packageName: String): FinanceCatalog {
@@ -128,20 +131,29 @@ data class FinanceCatalog(
         return copy(currencies = currencies - id)
     }
 
-    /** Stores a copy of [template] unless its code is stored already. */
+    /**
+     * Stores a copy of [template], an entry of [IsoCurrencies], unless its code is stored already.
+     * In that case [newId] stays unused, so take the ID from the result:
+     * `useTemplate(template, newId).currencyByCode(template.code)`.
+     */
     fun useTemplate(template: CurrencyTemplate, newId: CurrencyId): FinanceCatalog {
+        require(IsoCurrencies.find(template.code) == template) { "Not an entry of the ISO list" }
         if (currencyByCode(template.code) != null) return this
         require(newId !in currencies) { "The currency exists already" }
         return put(Currency(newId, template.code, template.name, precision = template.precision))
     }
 
-    private fun institution(id: InstitutionId) = institutions[id] ?: refuse(Violation.NotFound)
+    private fun institution(id: InstitutionId) =
+        institutions[id] ?: refuse(Violation.NotFound(EntityKind.INSTITUTION))
 
-    private fun account(id: AccountId) = accounts[id] ?: refuse(Violation.NotFound)
+    private fun account(id: AccountId) =
+        accounts[id] ?: refuse(Violation.NotFound(EntityKind.ACCOUNT))
 
-    private fun card(id: CardId) = cards[id] ?: refuse(Violation.NotFound)
+    private fun card(id: CardId) =
+        cards[id] ?: refuse(Violation.NotFound(EntityKind.CARD))
 
-    private fun currency(id: CurrencyId) = currencies[id] ?: refuse(Violation.NotFound)
+    private fun currency(id: CurrencyId) =
+        currencies[id] ?: refuse(Violation.NotFound(EntityKind.CURRENCY))
 
     private fun put(institution: Institution) = copy(institutions = institutions + (institution.id to institution))
 

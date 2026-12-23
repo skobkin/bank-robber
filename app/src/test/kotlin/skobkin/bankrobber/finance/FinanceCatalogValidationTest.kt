@@ -3,6 +3,7 @@ package skobkin.bankrobber.finance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.Locale
 
@@ -58,6 +59,21 @@ class FinanceCatalogValidationTest {
     @Test
     fun blankNamesAreRefused() {
         for (blank in listOf("", "  ", "\n\t")) assertRefused(Violation.NameBlank, nameSavers(blank))
+    }
+
+    @Test
+    fun namesWithoutAVisibleCharacterAreRefused() {
+        for (invisible in listOf("\u200B", "\uFEFF\u200D", "\u0000", " \u202E \u0007 ", "\uDB40\uDC41")) {
+            assertRefused(Violation.NameBlank, nameSavers(invisible))
+        }
+    }
+
+    @Test
+    fun invisibleCharactersBesideVisibleOnesStayInNames() {
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69 bank"
+        for (name in listOf(family, "a\u200Bb", "a\u0000b")) {
+            assertEquals(name, catalog.editInstitution(bank, name, null).institutions.getValue(bank).name)
+        }
     }
 
     @Test
@@ -162,6 +178,64 @@ class FinanceCatalogValidationTest {
     fun malformedCodesAreRefused() {
         for (code in listOf("", "  ", "C".repeat(Limits.CODE + 1), "US DT", "US\tDT", "US\u00a0DT", "US\u0000DT", "US\u007fDT")) {
             assertEquals(Violation.CodeInvalid, violation { catalog.addCustomCurrency(custom, tether(code)) })
+        }
+    }
+
+    @Test
+    fun codesWithInvisibleOrUnusableCharactersAreRefused() {
+        val codes = listOf(
+            "USD\u200B", "\uFEFFUSD", "\u202EDSU", "US\uD800", "\uDC00USD", "US\uE000", "US\u2028D", "US\u2029D",
+            "US\u00a0D", "US\u202FD", "US\u0085D", "US\uDB40\uDC41",
+        )
+        for (code in codes) {
+            assertEquals(Violation.CodeInvalid, violation { catalog.addCustomCurrency(custom, tether(code)) })
+        }
+    }
+
+    @Test
+    fun codesMayUseCharactersOutsideTheBasicPlane() {
+        val code = "\uD83E\uDE99"
+        assertEquals(code, catalog.addCustomCurrency(custom, tether(code)).currencies.getValue(custom).code)
+    }
+
+    @Test
+    fun theCodeLimitAppliesAfterUpperCasing() {
+        val saved = catalog.addCustomCurrency(custom, tether("\u00df".repeat(10)))
+        assertEquals("S".repeat(20), saved.currencies.getValue(custom).code)
+        assertEquals(
+            Violation.CodeInvalid,
+            violation { catalog.addCustomCurrency(custom, tether("\u00df".repeat(11))) },
+        )
+    }
+
+    @Test
+    fun onlyAnEntryOfTheListIsATemplate() {
+        val euroEntry = template("EUR")
+        val others = listOf(
+            euroEntry.copy(code = "eur "),
+            euroEntry.copy(precision = -5),
+            euroEntry.copy(name = " "),
+            CurrencyTemplate("USDT", "000", "Tether", 6),
+        )
+        for (other in others) {
+            for (start in listOf(FinanceCatalog(), catalog)) {
+                val error = assertThrows(IllegalArgumentException::class.java) { start.useTemplate(other, custom) }
+                assertFalse(error is RuleViolation)
+            }
+        }
+    }
+
+    @Test
+    fun anAccountTakesItsCurrencyIdFromTheCodeAfterUsingATemplate() {
+        val yen = template("JPY")
+        val stored = CurrencyId.random()
+        for ((start, expected) in listOf(catalog to custom, catalog.useTemplate(yen, stored) to stored)) {
+            val next = start.useTemplate(yen, custom)
+            val currencyId = next.currencyByCode(yen.code)!!.id
+            assertEquals(expected, currencyId)
+            val id = AccountId.random()
+            val saved = next.addAccount(id, bank, AccountDetails("Yen", currencyId))
+            assertEquals(currencyId, saved.accounts.getValue(id).currencyId)
         }
     }
 

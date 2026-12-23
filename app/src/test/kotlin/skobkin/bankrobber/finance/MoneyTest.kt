@@ -79,9 +79,11 @@ class MoneyTest {
 
     @Test
     fun differentCurrenciesDoNotMix() {
-        refused { money("1") + money("1", other) }
-        refused { money("1") - money("1", other) }
-        refused { money("1").compareTo(money("1", other)) }
+        val one = money("1")
+        val foreign = money("1", other)
+        refused { one + foreign }
+        refused { one - foreign }
+        refused { one.compareTo(foreign) }
     }
 
     @Test
@@ -98,10 +100,14 @@ class MoneyTest {
         val outOfRange = listOf(
             "1E+40", "1E-31", "1e1000000000", "-1e1000000000", "1e-1000000000",
         )
-        for (amount in outOfRange) refused { money(amount) }
-        refused { Money.of(BigDecimal.valueOf(100, Int.MIN_VALUE), id) }
-        refused { money("9".repeat(40)) + money("1") }
-        refused { money("-" + "9".repeat(40)) - money("1") }
+        for (value in outOfRange.map(::BigDecimal) + BigDecimal.valueOf(100, Int.MIN_VALUE)) {
+            refused { Money.of(value, id) }
+        }
+        val highest = money("9".repeat(40))
+        val lowest = money("-" + "9".repeat(40))
+        val one = money("1")
+        refused { highest + one }
+        refused { lowest - one }
         refused { decode("\"1" + "0".repeat(40) + "\"") }
         refused { decode("\"0." + "0".repeat(30) + "1\"") }
     }
@@ -151,6 +157,8 @@ class MoneyTest {
 
     @Test
     fun formattingRefusesAnotherCurrency() {
-        refused { formatMoney(money("1", other), Currency(id, "XTS", "Test", null, 2), Locale.US) }
+        val foreign = money("1", other)
+        val currency = Currency(id, "XTS", "Test", null, 2)
+        refused { formatMoney(foreign, currency, Locale.US) }
     }
 }

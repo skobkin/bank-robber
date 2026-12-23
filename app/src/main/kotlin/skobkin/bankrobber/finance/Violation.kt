@@ -2,6 +2,8 @@ package skobkin.bankrobber.finance
 
 enum class TextField { NAME, NOTES, ALIAS, SYMBOL }
 
+enum class EntityKind { INSTITUTION, ACCOUNT, CARD, CURRENCY }
+
 /** Why a change to the catalog was refused. */
 sealed interface Violation {
     data object NameBlank : Violation
@@ -16,7 +18,8 @@ sealed interface Violation {
     data object CodeFixed : Violation
     data object PrecisionInvalid : Violation
     data object PackageInvalid : Violation
-    data object NotFound : Violation
+    data class TooManyPackages(val limit: Int) : Violation
+    data class NotFound(val kind: EntityKind) : Violation
     data object InstitutionArchived : Violation
     data class AccountArchived(val account: AccountId) : Violation
     data class AccountElsewhere(val account: AccountId) : Violation

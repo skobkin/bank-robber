@@ -10,6 +10,7 @@ object Limits {
     const val CODE = 20
     const val PRECISION = 30
     const val PACKAGE = 255
+    const val PACKAGES = 500
 }
 
 /** What a user edits of an account. */
@@ -32,13 +33,28 @@ data class CurrencyDetails(val code: String, val name: String, val symbol: Strin
 
 internal fun refuse(violation: Violation): Nothing = throw RuleViolation(violation)
 
+private fun isInvisible(codePoint: Int): Boolean = Character.isWhitespace(codePoint) ||
+    Character.isSpaceChar(codePoint) ||
+    Character.getType(codePoint).toByte().let { it == Character.CONTROL || it == Character.FORMAT }
+
+/** UNASSIGNED is not among them: it depends on the Unicode version of the device. */
+private val refusedInCodes = setOf(
+    Character.CONTROL,
+    Character.FORMAT,
+    Character.SURROGATE,
+    Character.PRIVATE_USE,
+    Character.LINE_SEPARATOR,
+    Character.PARAGRAPH_SEPARATOR,
+    Character.SPACE_SEPARATOR,
+)
+
 private fun checkLength(text: String, field: TextField, limit: Int) {
     if (text.length > limit) refuse(Violation.TooLong(field, limit))
 }
 
 internal fun checkedName(name: String): String {
     val trimmed = name.trim()
-    if (trimmed.isEmpty()) refuse(Violation.NameBlank)
+    if (trimmed.codePoints().allMatch(::isInvisible)) refuse(Violation.NameBlank)
     checkLength(trimmed, TextField.NAME, Limits.NAME)
     return trimmed
 }
@@ -64,14 +80,12 @@ internal fun checkedLastFour(lastFour: String?): String? {
     return lastFour
 }
 
-/** Includes the no-break spaces. */
-private fun Char.isSpace() = isWhitespace() || Character.isSpaceChar(this)
-
 internal fun checkedCode(code: String): String {
     val normalized = normalizeCurrencyCode(code)
-    if (normalized.length !in 1..Limits.CODE || normalized.any { it.isSpace() || it.isISOControl() }) {
-        refuse(Violation.CodeInvalid)
+    val unusable = normalized.codePoints().anyMatch {
+        Character.isWhitespace(it) || Character.getType(it).toByte() in refusedInCodes
     }
+    if (normalized.length !in 1..Limits.CODE || unusable) refuse(Violation.CodeInvalid)
     return normalized
 }
 
@@ -84,7 +98,7 @@ internal fun checkedPrecision(precision: Int): Int {
 }
 
 internal fun checkedPackage(packageName: String): String {
-    if (packageName.length !in 1..Limits.PACKAGE || packageName.any { it.isSpace() }) {
+    if (packageName.length !in 1..Limits.PACKAGE || packageName.any { it.isWhitespace() }) {
         refuse(Violation.PackageInvalid)
     }
     return packageName

@@ -63,30 +63,64 @@ class FinanceCatalogTest {
     }
 
     @Test
-    fun referencesToMissingEntitiesAreNotFound() {
+    fun referencesToMissingEntitiesNameWhatIsMissing() {
         val catalog = baseCatalog().withCard(card)
-        val missing = listOf<() -> Unit>(
+        val institutions = listOf<() -> Unit>(
             { catalog.editInstitution(InstitutionId.random(), "Name", null) },
             { catalog.setInstitutionArchived(InstitutionId.random(), true) },
             { catalog.deleteInstitution(InstitutionId.random()) },
             { catalog.linkPackage(InstitutionId.random(), "com.example.bank") },
             { catalog.unlinkPackage(InstitutionId.random(), "com.example.bank") },
             { catalog.withAccount(first, institution = InstitutionId.random()) },
-            { catalog.withAccount(first, currency = CurrencyId.random()) },
-            { catalog.withAccount(second).editAccount(second, AccountDetails("Main", CurrencyId.random())) },
+            { catalog.withCard(CardId.random(), institution = InstitutionId.random()) },
+        )
+        val accounts = listOf<() -> Unit>(
             { catalog.editAccount(first, AccountDetails("Main", euro)) },
             { catalog.setAccountArchived(first, true) },
             { catalog.deleteAccount(first) },
-            { catalog.withCard(CardId.random(), institution = InstitutionId.random()) },
             { catalog.withCard(CardId.random(), setOf(first)) },
-            { catalog.editCard(card, CardDetails("Card", accountIds = setOf(first))) },
+        )
+        val cards = listOf<() -> Unit>(
             { catalog.editCard(CardId.random(), CardDetails("Card")) },
             { catalog.setCardArchived(CardId.random(), true) },
             { catalog.deleteCard(CardId.random()) },
+        )
+        val currencies = listOf<() -> Unit>(
+            { catalog.withAccount(first, currency = CurrencyId.random()) },
             { catalog.editCurrency(CurrencyId.random(), CurrencyDetails("USDT", "Tether", null, 6)) },
             { catalog.deleteCurrency(CurrencyId.random()) },
         )
-        missing.forEach { assertEquals(Violation.NotFound, violation(it)) }
+        val expected = mapOf(
+            EntityKind.INSTITUTION to institutions,
+            EntityKind.ACCOUNT to accounts,
+            EntityKind.CARD to cards,
+            EntityKind.CURRENCY to currencies,
+        )
+        for ((kind, changes) in expected) {
+            changes.forEach { assertEquals(Violation.NotFound(kind), violation(it)) }
+        }
+    }
+
+    @Test
+    fun editingAnAccountTellsAMissingCurrencyFromAMissingAccount() {
+        val catalog = baseCatalog().withAccount(first)
+        assertEquals(
+            Violation.NotFound(EntityKind.CURRENCY),
+            violation { catalog.editAccount(first, AccountDetails("Main", CurrencyId.random())) },
+        )
+        assertEquals(
+            Violation.NotFound(EntityKind.ACCOUNT),
+            violation { catalog.editAccount(second, AccountDetails("Main", CurrencyId.random())) },
+        )
+    }
+
+    @Test
+    fun aMissingLinkedAccountIsNamedWhenACardIsEdited() {
+        val catalog = baseCatalog().withAccount(first).withCard(card, setOf(first))
+        assertEquals(
+            Violation.NotFound(EntityKind.ACCOUNT),
+            violation { catalog.editCard(card, CardDetails("Card", accountIds = setOf(first, second))) },
+        )
     }
 
     @Test
@@ -308,6 +342,30 @@ class FinanceCatalogTest {
         val unlinked = catalog.unlinkPackage(bank, "com.example.bank")
         assertEquals(setOf("com.example.bank.business"), unlinked.institutions.getValue(bank).packages)
         assertEquals(setOf("com.example.bank"), unlinked.institutions.getValue(wallet).packages)
+    }
+
+    @Test
+    fun appsAreLinkedAndUnlinkedInAnArchivedInstitution() {
+        val catalog = baseCatalog().setInstitutionArchived(bank, true).linkPackage(bank, "com.example.bank")
+        assertEquals(setOf("com.example.bank"), catalog.institutions.getValue(bank).packages)
+        assertEquals(
+            emptySet<String>(),
+            catalog.unlinkPackage(bank, "com.example.bank").institutions.getValue(bank).packages,
+        )
+    }
+
+    @Test
+    fun anInstitutionHasALimitedNumberOfApps() {
+        var catalog = baseCatalog()
+        repeat(Limits.PACKAGES) { catalog = catalog.linkPackage(bank, "com.example.bank$it") }
+        assertEquals(500, catalog.institutions.getValue(bank).packages.size)
+        assertEquals(catalog, catalog.linkPackage(bank, "com.example.bank0"))
+        assertEquals(
+            Violation.TooManyPackages(500),
+            violation { catalog.linkPackage(bank, "com.example.other") },
+        )
+        catalog.linkPackage(wallet, "com.example.other")
+        catalog.unlinkPackage(bank, "com.example.bank0").linkPackage(bank, "com.example.other")
     }
 
     @Test
