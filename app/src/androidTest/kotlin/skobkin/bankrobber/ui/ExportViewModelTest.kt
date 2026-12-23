@@ -230,7 +230,7 @@ class ExportViewModelTest {
     }
 
     @Test
-    fun rebuildAfterRecreationNeverAddsUnreviewedRecords() {
+    fun incompleteListIsNotRebuiltAfterRecreation() {
         val saved = SavedStateHandle()
         val first = model(saved)
         onMain { first.beginReview(stopped) }
@@ -244,14 +244,28 @@ class ExportViewModelTest {
     }
 
     @Test
+    fun rebuildAfterRecreationNeedsEveryReviewedRecord() {
+        val saved = SavedStateHandle()
+        val first = model(saved)
+        onMain { first.beginReview(complete) }
+        confirm(first, complete)
+
+        val restored = model(copy(saved))
+        export(restored, HistorySnapshot(later - stored(2), loading = false))
+
+        assertEquals(ExportResult.ReviewLost, await(restored))
+        assertFalse(file.exists())
+    }
+
+    @Test
     fun rebuildAfterRecreationNeedsTheWholeHistory() {
         val saved = SavedStateHandle()
         val first = model(saved)
-        onMain { first.beginReview(stopped) }
-        confirm(first, stopped)
+        onMain { first.beginReview(complete) }
+        confirm(first, complete)
 
         val restored = model(copy(saved))
-        export(restored, stopped)
+        export(restored, HistorySnapshot(later, loading = true, stopped = true))
 
         assertEquals(ExportResult.ReviewLost, await(restored))
         assertFalse(file.exists())

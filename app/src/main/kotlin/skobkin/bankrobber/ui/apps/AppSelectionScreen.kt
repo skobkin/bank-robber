@@ -90,7 +90,8 @@ fun AppSelectionScreen(model: AppSelectionViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (adding) AddPackageDialog(model) { adding = false }
+    // A search would hide the entry that was just added.
+    if (adding) AddPackageDialog(model, onAdded = { query = "" }) { adding = false }
     MessageDialog(model.error, model::clearError)
 }
 
@@ -120,7 +121,7 @@ private fun AppRow(model: AppSelectionViewModel, app: AppEntry, selected: Boolea
 }
 
 @Composable
-private fun AddPackageDialog(model: AppSelectionViewModel, onDismiss: () -> Unit) {
+private fun AddPackageDialog(model: AppSelectionViewModel, onAdded: () -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
@@ -144,7 +145,16 @@ private fun AddPackageDialog(model: AppSelectionViewModel, onDismiss: () -> Unit
             )
         },
         confirmButton = {
-            TextButton(onClick = { if (model.addPackage(name)) onDismiss() else invalid = true }) {
+            TextButton(
+                onClick = {
+                    if (model.addPackage(name)) {
+                        onAdded()
+                        onDismiss()
+                    } else {
+                        invalid = true
+                    }
+                },
+            ) {
                 Text(stringResource(R.string.apps_add_confirm))
             }
         },

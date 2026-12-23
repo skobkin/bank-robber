@@ -362,6 +362,31 @@ class SqliteEventRepositoryTest {
     }
 
     @Test
+    fun retryDuringAnOutageKeepsAPartlyLoadedHistory() = test {
+        val first = open()
+        repeat(20) { first.append(event(it.toLong())) }
+        first.close()
+        val flaky = FlakyKeySource(keys)
+        // Adds one more: 21 records, more than one chunk of the load.
+        val repository = openWithoutCipher(flaky)
+        coroutineScope {
+            // Enough to fail the check before the load and the first record, but not the rest.
+            flaky.failing = 6
+            val collector = launch { repository.history.collect {} }
+            val partial = repository.loaded()
+            assertEquals(20, partial.events.size)
+            assertEquals(1, partial.unreadableCount)
+            assertTrue(partial.stopped)
+
+            flaky.failing = Int.MAX_VALUE
+            repository.retry()
+            assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, repository.status.value.problem)
+            assertNull(withTimeoutOrNull(1_000) { repository.history.first { it != partial } })
+            collector.cancel()
+        }
+    }
+
+    @Test
     fun retryReportsThatWritingStillFails() = test {
         val repository = openWithoutCipher(FlakyKeySource(keys))
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { other ->

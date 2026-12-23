@@ -4,9 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
-import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
+import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -290,9 +293,16 @@ class SqliteEventRepository(
         throw KeystoreUnavailableException(e)
     }
 
+    /** Other errors, such as corruption, leave the database unavailable rather than read-only. */
     private inline fun <T> writing(block: () -> T): T = try {
         block()
-    } catch (e: SQLException) {
+    } catch (e: SQLiteFullException) {
+        throw NotWritableException(e)
+    } catch (e: SQLiteDiskIOException) {
+        throw NotWritableException(e)
+    } catch (e: SQLiteReadOnlyDatabaseException) {
+        throw NotWritableException(e)
+    } catch (e: SQLiteDatabaseLockedException) {
         throw NotWritableException(e)
     }
 
