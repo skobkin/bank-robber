@@ -1,0 +1,83 @@
+package skobkin.bankrobber.ui.finance.institutions
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import skobkin.bankrobber.R
+
+/** Calls [onOutcome] once, when the screen is done. */
+@Composable
+internal fun LeaveEffect(model: EntityViewModel, onOutcome: (Outcome) -> Unit) {
+    LaunchedEffect(model.outcome) { model.takeOutcome()?.let(onOutcome) }
+}
+
+/** A row that opens something: a title and, below it, what tells it apart. */
+@Composable
+internal fun EntityRow(title: String, details: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        if (details != null) Text(details, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The aliases and notes of a form, hidden until asked for. */
+@Composable
+internal fun OptionalDetails(expanded: Boolean, onExpand: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    val state = stringResource(if (expanded) R.string.institutions_expanded else R.string.institutions_collapsed)
+    TextButton(onClick = { onExpand(!expanded) }, modifier = Modifier.semantics { stateDescription = state }) {
+        Text(
+            stringResource(
+                if (expanded) R.string.institutions_details_hide else R.string.institutions_details_show,
+            ),
+        )
+    }
+    if (expanded) content()
+}
+
+@Composable
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+}
+
+/** Archive or restore, and delete, of an existing entity. */
+@Composable
+internal fun EntityActions(
+    archived: Boolean,
+    canArchive: Boolean,
+    canDelete: Boolean,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onArchive, enabled = canArchive) {
+            Text(stringResource(if (archived) R.string.institutions_restore else R.string.institutions_archive))
+        }
+        TextButton(onClick = onDelete, enabled = canDelete) { Text(stringResource(R.string.institutions_delete)) }
+    }
+}
+
+/** A refusal that belongs to no field. */
+@Composable
+internal fun FormMessage(message: String?) {
+    if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
+}

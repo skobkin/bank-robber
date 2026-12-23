@@ -1,0 +1,197 @@
+package skobkin.bankrobber.ui.finance.institutions
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.EntityKind
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.ui.ConfirmDialog
+import skobkin.bankrobber.ui.finance.AliasEditor
+import skobkin.bankrobber.ui.finance.BlockedDialog
+import skobkin.bankrobber.ui.finance.CurrencyChoice
+import skobkin.bankrobber.ui.finance.FormScreen
+import skobkin.bankrobber.ui.finance.NameField
+import skobkin.bankrobber.ui.finance.NotesField
+import skobkin.bankrobber.ui.finance.describeCard
+import skobkin.bankrobber.ui.finance.fieldError
+import skobkin.bankrobber.ui.finance.violationText
+
+/**
+ * [currencyPicker] is shown while a currency is chosen. A currency made by hand, which
+ * [onNewCurrency] leads to, is given to [AccountFormViewModel.pickCurrency].
+ */
+@Composable
+fun AccountFormScreen(
+    model: AccountFormViewModel,
+    onBack: () -> Unit,
+    onNewCurrency: () -> Unit,
+    onDone: () -> Unit,
+    currencyPicker: @Composable (
+        selected: CurrencyChoice?,
+        onPick: (CurrencyChoice) -> Unit,
+        onNewCurrency: () -> Unit,
+        onDismiss: () -> Unit,
+    ) -> Unit,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val ready = state as? FinanceState.Ready
+    var picking by rememberSaveable { mutableStateOf(false) }
+    LeaveEffect(model) { onDone() }
+
+    FormScreen(
+        title = stringResource(
+            if (model.isNew) R.string.institutions_new_account else R.string.institutions_account,
+        ),
+        model = model,
+        dirty = ready != null && model.isDirty(ready.catalog),
+        onSave = model::save,
+        onBack = onBack,
+    ) { current ->
+        AccountFields(model, current, onPickCurrency = { picking = true })
+    }
+
+    if (ready == null) return
+    if (picking && model.canChange(ready)) {
+        currencyPicker(
+            model.form(ready.catalog).currency,
+            { choice ->
+                picking = false
+                model.pickCurrency(choice)
+            },
+            {
+                picking = false
+                onNewCurrency()
+            },
+            { picking = false },
+        )
+    }
+    if (model.deleteAsked && model.account(ready.catalog) != null) DeleteAccount(model, ready)
+}
+
+@Composable
+private fun AccountFields(model: AccountFormViewModel, ready: FinanceState.Ready, onPickCurrency: () -> Unit) {
+    val catalog = ready.catalog
+    val form = model.form(catalog)
+    val enabled = !model.busy
+    val violation = model.violation
+    val message = violation?.let { violationText(it) }
+    val field = violation?.let(::fieldOf)
+    val institution = model.institutionId(catalog)?.let { catalog.institutions[it] }
+
+    FormMessage(message.takeIf { field == FormField.FORM })
+    if (institution != null) Text(institution.name, style = MaterialTheme.typography.titleMedium)
+    NameField(
+        value = form.name,
+        onValueChange = model::setName,
+        error = message.takeIf { field == FormField.NAME },
+        enabled = enabled,
+    )
+    CurrencyField(
+        label = currencyLabel(form.currency, catalog),
+        error = currencyError(model, form.currency, catalog) ?: message.takeIf { field == FormField.CURRENCY },
+        // The picker is not shown while nothing can be changed.
+        enabled = model.canChange(ready),
+        onClick = onPickCurrency,
+    )
+    OptionalDetails(model.detailsExpanded, model::expandDetails) {
+        AliasEditor(
+            aliases = form.aliases,
+            onChange = model::setAliases,
+            error = violation.takeIf { field == FormField.ALIASES },
+            enabled = enabled,
+        )
+        NotesField(
+            value = form.notes,
+            onValueChange = model::setNotes,
+            error = message.takeIf { field == FormField.NOTES },
+            enabled = enabled,
+        )
+    }
+
+    val account = model.account(catalog) ?: return
+    if (model.isNew) return
+    val institutionArchived = institution?.archived == true
+    if (institutionArchived) Text(stringResource(R.string.institutions_institution_is_archived))
+    if (account.archived) Text(stringResource(R.string.institutions_account_is_archived))
+    EntityActions(
+        archived = account.archived,
+        canArchive = model.canChange(ready) && !institutionArchived,
+        canDelete = model.canChange(ready),
+        onArchive = { model.setArchived(!account.archived) },
+        onDelete = { model.askDelete(true) },
+    )
+}
+
+private fun currencyLabel(choice: CurrencyChoice?, catalog: FinanceCatalog): String? = when (choice) {
+    null -> null
+    is CurrencyChoice.Stored -> catalog.currencies[choice.id]?.let { "${it.code} \u00b7 ${it.name}" }
+    is CurrencyChoice.Template -> "${choice.template.code} \u00b7 ${choice.template.name}"
+}
+
+/** What is wrong with the chosen currency before saving is tried. */
+@Composable
+private fun currencyError(model: AccountFormViewModel, choice: CurrencyChoice?, catalog: FinanceCatalog): String? =
+    when {
+        choice is CurrencyChoice.Stored && choice.id !in catalog.currencies ->
+            violationText(Violation.NotFound(EntityKind.CURRENCY))
+        model.currencyMissing -> stringResource(R.string.institutions_currency_missing)
+        else -> null
+    }
+
+@Composable
+private fun CurrencyField(label: String?, error: String?, enabled: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).fieldError(error),
+        ) {
+            Text(
+                if (label == null) {
+                    stringResource(R.string.institutions_choose_currency)
+                } else {
+                    stringResource(R.string.institutions_currency, label)
+                },
+                Modifier.fillMaxWidth(),
+            )
+        }
+        FormMessage(error)
+    }
+}
+
+@Composable
+private fun DeleteAccount(model: AccountFormViewModel, ready: FinanceState.Ready) {
+    val cards = model.linkedCards(ready.catalog)
+    if (cards.isNotEmpty()) {
+        BlockedDialog(
+            title = stringResource(R.string.institutions_blocked_title),
+            reason = stringResource(R.string.finance_has_cards),
+            names = cards.map { describeCard(it, ready.catalog) },
+            onDismiss = { model.askDelete(false) },
+        )
+    } else {
+        ConfirmDialog(
+            title = stringResource(R.string.institutions_delete_account_title),
+            text = stringResource(R.string.institutions_delete_account_body),
+            confirm = stringResource(R.string.institutions_delete),
+            onConfirm = model::delete,
+            onDismiss = { model.askDelete(false) },
+            enabled = model.canChange(ready),
+        )
+    }
+}
