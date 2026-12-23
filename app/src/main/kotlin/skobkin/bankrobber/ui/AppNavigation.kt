@@ -1,0 +1,108 @@
+package skobkin.bankrobber.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.ui.apps.AppSelectionScreen
+import skobkin.bankrobber.ui.apps.AppSelectionViewModel
+import skobkin.bankrobber.ui.dashboard.DashboardScreen
+import skobkin.bankrobber.ui.dashboard.DashboardViewModel
+import skobkin.bankrobber.ui.detail.EventDetailScreen
+import skobkin.bankrobber.ui.detail.EventDetailViewModel
+import skobkin.bankrobber.ui.export.ExportScreen
+import skobkin.bankrobber.ui.export.ExportViewModel
+import skobkin.bankrobber.ui.history.HistoryScreen
+import skobkin.bankrobber.ui.history.HistoryViewModel
+
+private object Route {
+    const val DASHBOARD = "dashboard"
+    const val APPS = "apps"
+    const val HISTORY = "history"
+    const val EVENT = "event/{id}"
+    const val EXPORT = "export?filtered={filtered}"
+
+    fun event(id: String) = "event/$id"
+    fun export(filtered: Boolean) = "export?filtered=$filtered"
+}
+
+@Composable
+fun AppNavigation(container: AppContainer) {
+    val nav = rememberNavController()
+    val context = LocalContext.current.applicationContext
+    // Activity scoped, so all screens share one decrypted history and one filter.
+    val history: HistoryViewModel = viewModel(
+        factory = viewModelFactory { initializer { HistoryViewModel(container, createSavedStateHandle()) } },
+    )
+
+    NavHost(nav, startDestination = Route.DASHBOARD) {
+        composable(Route.DASHBOARD) { entry ->
+            val model: DashboardViewModel = viewModel(
+                factory = viewModelFactory { initializer { DashboardViewModel(container) } },
+            )
+            DashboardScreen(
+                model = model,
+                onApps = { nav.from(entry) { navigate(Route.APPS) } },
+                onHistory = { nav.from(entry) { navigate(Route.HISTORY) } },
+                onExport = { nav.from(entry) { navigate(Route.export(false)) } },
+            )
+        }
+        composable(Route.APPS) { entry ->
+            val model: AppSelectionViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { AppSelectionViewModel(container.settings, context.packageManager, context.packageName) }
+                },
+            )
+            AppSelectionScreen(model, onBack = { nav.from(entry) { popBackStack() } })
+        }
+        composable(Route.HISTORY) { entry ->
+            HistoryScreen(
+                model = history,
+                onBack = { nav.from(entry) { popBackStack() } },
+                onOpen = { id -> nav.from(entry) { navigate(Route.event(id)) } },
+                onExport = { nav.from(entry) { navigate(Route.export(true)) } },
+            )
+        }
+        composable(Route.EVENT) { entry ->
+            val id = requireNotNull(entry.arguments?.getString("id"))
+            val model: EventDetailViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { EventDetailViewModel(id, container.events, createSavedStateHandle()) }
+                },
+            )
+            EventDetailScreen(model, history, onBack = { nav.from(entry) { popBackStack() } })
+        }
+        composable(
+            Route.EXPORT,
+            arguments = listOf(navArgument("filtered") { type = NavType.BoolType; defaultValue = false }),
+        ) { entry ->
+            val filtered = entry.arguments?.getBoolean("filtered") == true
+            val model: ExportViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { ExportViewModel(context.contentResolver, filtered, createSavedStateHandle()) }
+                },
+            )
+            ExportScreen(
+                model = model,
+                history = history,
+                onBack = { nav.from(entry) { popBackStack() } },
+                onOpen = { id -> nav.from(entry) { navigate(Route.event(id)) } },
+            )
+        }
+    }
+}
+
+// Ignores taps that arrive while the screen is already animating away (double taps).
+private fun NavController.from(entry: NavBackStackEntry, action: NavController.() -> Unit) {
+    if (currentBackStackEntry?.id == entry.id) action()
+}

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bank Robber</string>
+
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="retry">Retry</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="loading">Loading…</string>
+    <string name="failed_retry">The storage could not be reopened.</string>
+    <string name="failed_clear">Deleting all records failed. Records may still be stored.</string>
+    <string name="failed_collection">The collection switch could not be changed.</string>
+    <string name="failed_selection">The app selection could not be saved. The previous selection is still in effect.</string>
+    <string name="failed_app_list">The list of installed apps could not be loaded.</string>
+    <string name="failed_comment">The comment was not saved. Your text is still in the field.</string>
+    <string name="failed_delete">The record could not be deleted.</string>
+
+    <string name="status_access">Notification access</string>
+    <string name="access_granted">Granted</string>
+    <string name="access_missing">Not granted</string>
+    <string name="access_open">Open access settings</string>
+    <string name="access_restricted_hint">If Android says the setting is restricted (apps installed from an APK, Android 13 and later): open App info, use the ⋮ menu, choose “Allow restricted settings”, then try again.</string>
+    <string name="access_app_info">App info</string>
+    <string name="settings_unavailable">The system settings screen could not be opened. Look for “Notification access” in the Android settings.</string>
+    <string name="status_listener">Listener</string>
+    <string name="listener_connected">Connected</string>
+    <string name="listener_disconnected">Not connected</string>
+    <string name="listener_stuck">Android has not connected the listener, so nothing is being recorded. Turn notification access off and on again. If that does not help, restart the phone.</string>
+    <string name="status_collection">Collect notifications</string>
+    <string name="collection_on">Enabled</string>
+    <string name="collection_off">Disabled</string>
+    <string name="stat_apps">Selected apps</string>
+    <string name="stat_events">Recorded events</string>
+    <string name="stat_last_event">Last recorded event</string>
+    <string name="stat_none_yet">None yet</string>
+    <string name="hint_title">Not collecting yet</string>
+    <string name="hint_no_access">• Grant notification access.</string>
+    <string name="hint_no_apps">• Select at least one app.</string>
+    <string name="hint_off">• Turn on “Collect notifications”.</string>
+    <string name="hint_listener">• The listener is not connected: turn notification access off and on again, or restart the phone.</string>
+    <string name="nav_apps">Select apps</string>
+    <string name="nav_history">History</string>
+    <string name="nav_export">Export</string>
+
+    <string name="problem_key_lost_title">Encryption key lost</string>
+    <string name="problem_key_lost_body">Saved records can no longer be decrypted and nothing new is recorded. The only way to start over is to delete all records.</string>
+    <string name="problem_keystore_title">Android Keystore unavailable</string>
+    <string name="problem_keystore_body">The system key store could not be used. Saved records are intact. Unlock the phone or restart it, then retry.</string>
+    <string name="problem_database_title">Storage cannot be read</string>
+    <string name="problem_database_body">The database file could not be opened or read, so history may be incomplete. It has been left untouched. Free some storage space or restart the phone, then retry. Records that can still be read can be exported. Clearing all data destroys the existing records and is only a last resort.</string>
+    <string name="issue_event_not_saved_title">Events could not be saved</string>
+    <string name="issue_event_not_saved_body">Some notifications were captured but not stored, so they are missing from history. Check free storage and any storage warning.</string>
+    <string name="issue_capture_failed_title">Notifications could not be read</string>
+    <string name="issue_capture_failed_body">Some notifications from selected apps could not be processed and were not recorded.</string>
+    <string name="issue_settings_unreadable_title">Settings could not be read</string>
+    <string name="issue_settings_unreadable_body">Settings were reset to defaults. Select apps and enable collection again.</string>
+    <string name="issue_settings_not_saved_title">Settings could not be saved</string>
+    <string name="issue_settings_not_saved_body">The last change was not applied. Check free storage and try again.</string>
+    <plurals name="issue_count">
+        <item quantity="one">%1$d time, last at %2$s</item>
+        <item quantity="other">%1$d times, last at %2$s</item>
+    </plurals>
+    <string name="issue_detail">Error type: %1$s</string>
+
+    <string name="apps_search">Search by name or package</string>
+    <string name="apps_add">Add package name</string>
+    <string name="apps_add_label">Package name</string>
+    <string name="apps_add_invalid">Enter a package name such as com.example.app</string>
+    <string name="apps_add_confirm">Add</string>
+    <string name="apps_unresolved">Not installed or not visible</string>
+    <string name="apps_empty">No apps match the search.</string>
+
+    <string name="history_clear">Clear all</string>
+    <string name="history_clear_title">Delete all records?</string>
+    <string name="history_clear_body">All recorded events and comments, including unreadable ones, are deleted permanently.</string>
+    <string name="history_clear_confirm">Delete all</string>
+    <string name="clear_unreadable_title">Destroy all existing records?</string>
+    <string name="clear_unreadable_body">The records cannot be read right now, but they may still be intact. Clearing destroys every existing record and comment permanently. Try Retry and restarting the phone first.</string>
+    <string name="clear_unreadable_ack">I understand that existing records will be destroyed</string>
+    <string name="history_export">Export</string>
+    <string name="history_empty">Nothing recorded yet.</string>
+    <string name="history_empty_filtered">No records match the filter.</string>
+    <string name="history_loading">Loading records…</string>
+    <plurals name="unreadable">
+        <item quantity="one">%1$d record cannot be read. It is kept in storage.</item>
+        <item quantity="other">%1$d records cannot be read. They are kept in storage.</item>
+    </plurals>
+    <string name="filter_apps">Apps: all</string>
+    <string name="filter_apps_count">Apps: %1$d</string>
+    <string name="filter_apps_title">Show apps</string>
+    <string name="filter_apps_reset">Show all</string>
+    <string name="filter_all_types">All</string>
+    <string name="type_posted">Posted</string>
+    <string name="type_removed">Removed</string>
+    <string name="commented">Commented</string>
+    <string name="no_title">(no title)</string>
+
+    <string name="detail_title">Event</string>
+    <string name="detail_missing">This record no longer exists.</string>
+    <string name="detail_comment">Comment</string>
+    <string name="detail_comment_save">Save comment</string>
+    <string name="detail_comment_saved">Saved</string>
+    <string name="detail_comment_unsaved">Unsaved changes</string>
+    <string name="detail_delete">Delete record</string>
+    <string name="detail_delete_title">Delete this record?</string>
+    <string name="detail_delete_body">The event and its comment are deleted permanently.</string>
+    <string name="detail_delete_confirm">Delete</string>
+    <string name="detail_discard_title">Discard unsaved comment?</string>
+    <string name="detail_discard_confirm">Discard</string>
+    <string name="value_null">∅ null</string>
+    <string name="value_empty">empty string</string>
+    <string name="value_empty_list">empty list</string>
+    <plurals name="value_length">
+        <item quantity="one">%1$d character</item>
+        <item quantity="other">%1$d characters</item>
+    </plurals>
+
+    <string name="export_scope_all">All events</string>
+    <string name="export_scope_apps">Selected source apps</string>
+    <string name="export_scope_filter">Current history filter</string>
+    <string name="export_filter_summary">Apps: %1$s. Type: %2$s.</string>
+    <string name="export_filter_all">all</string>
+    <string name="export_count">To be exported: %1$d of %2$d</string>
+    <plurals name="export_new">
+        <item quantity="one">%1$d newer record arrived and is not included.</item>
+        <item quantity="other">%1$d newer records arrived and are not included.</item>
+    </plurals>
+    <string name="export_new_review">Add to review</string>
+    <string name="export_include">Include record from %1$s at %2$s</string>
+    <string name="export_open">Open record</string>
+    <string name="export_button">Export…</string>
+    <string name="export_warning_title">The file is not encrypted</string>
+    <string name="export_warning_body">It will contain notification text in plain form, which may include sensitive financial information, personal data and authentication codes. Anyone who can open the file can read it.</string>
+    <plurals name="export_warning_unreadable">
+        <item quantity="one">%1$d unreadable record will be skipped.</item>
+        <item quantity="other">%1$d unreadable records will be skipped.</item>
+    </plurals>
+    <plurals name="export_warning_count">
+        <item quantity="one">%1$d record will be written.</item>
+        <item quantity="other">%1$d records will be written.</item>
+    </plurals>
+    <string name="export_done_incomplete">The export is incomplete: reading the storage had stopped because of an error.</string>
+    <string name="export_warning_confirm">I understand, choose file</string>
+    <string name="export_incomplete">Reading the storage stopped because of an error. The file will be incomplete: it can contain only the records listed here.</string>
+    <string name="export_no_picker">No app on this phone can create the file. Nothing was exported.</string>
+    <string name="export_review_lost">The reviewed list was lost while the file was being chosen, so nothing was written and the chosen file may be empty. Review the records and export again.</string>
+    <string name="export_writing">Writing the file…</string>
+    <plurals name="export_done">
+        <item quantity="one">Exported %1$d record.</item>
+        <item quantity="other">Exported %1$d records.</item>
+    </plurals>
+    <string name="export_failed">Export failed. The file may be incomplete; do not rely on it.</string>
+</resources>

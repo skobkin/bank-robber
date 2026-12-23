@@ -1,0 +1,387 @@
+package skobkin.bankrobber.storage
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventType
+import skobkin.bankrobber.model.NotificationText
+import java.io.File
+import java.security.KeyStoreException
+import java.util.UUID
+import javax.crypto.SecretKey
+
+@RunWith(AndroidJUnit4::class)
+class SqliteEventRepositoryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val name = "test-events-${UUID.randomUUID()}"
+    private val file = File(context.noBackupFilesDir, "$name.db")
+    private val keys = KeystoreKeySource(name)
+    private val scope = CoroutineScope(Job() + Dispatchers.Default)
+
+    private fun open(source: KeySource = keys) = SqliteEventRepository(context, scope, file, source)
+
+    /** Lets the next lookups fail, the two ways the platform does: no key, or an exception. */
+    private class FlakyKeySource(private val real: KeySource) : KeySource {
+        @Volatile var missing = 0
+
+        @Volatile var failing = 0
+
+        @Volatile var lookups = 0
+
+        @Volatile var created = 0
+
+        override fun find(): SecretKey? {
+            lookups++
+            if (missing > 0) {
+                missing--
+                return null
+            }
+            if (failing > 0) {
+                failing--
+                throw KeyStoreException("unavailable")
+            }
+            return real.find()
+        }
+
+        override fun create(): SecretKey {
+            created++
+            return real.create()
+        }
+
+        override fun delete() = real.delete()
+    }
+
+    /** A repository over one stored event that has no cipher cached, so the next write looks it up. */
+    private suspend fun openWithoutCipher(flaky: FlakyKeySource): SqliteEventRepository {
+        val first = open()
+        first.append(event(1))
+        first.close()
+        flaky.failing = Int.MAX_VALUE
+        val repository = open(flaky)
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, repository.opened().problem)
+        flaky.failing = 0
+        flaky.lookups = 0
+        return repository
+    }
+
+    @After
+    fun cleanUp() {
+        scope.cancel()
+        SQLiteDatabase.deleteDatabase(file)
+        keys.delete()
+    }
+
+    private fun test(block: suspend () -> Unit) = runBlocking { withTimeout(15_000) { block() } }
+
+    private fun event(
+        capturedAt: Long = 1_000,
+        title: String? = "title",
+        key: String = "0|pkg|1|null|1",
+        packageName: String = "com.example.marker",
+    ) = CapturedEvent(
+        id = UUID.randomUUID().toString(),
+        type = EventType.POSTED,
+        capturedAt = capturedAt,
+        timezoneId = "Europe/Moscow",
+        utcOffsetSeconds = 10_800,
+        packageName = packageName,
+        appLabel = "Label",
+        key = key,
+        notificationId = 1,
+        tag = null,
+        groupKey = null,
+        group = null,
+        isGroupSummary = false,
+        channelId = "c",
+        flags = 0,
+        category = null,
+        postTime = capturedAt,
+        notificationWhen = capturedAt,
+        removalReason = null,
+        template = null,
+        text = NotificationText(title = title, text = ""),
+        extras = emptyList(),
+    )
+
+    private suspend fun SqliteEventRepository.loaded(condition: (HistorySnapshot) -> Boolean = { true }) =
+        history.first { !it.loading && condition(it) }
+
+    private suspend fun SqliteEventRepository.opened() = status.first { it.initialized }
+
+    @Test
+    fun startsEmptyWithoutCreatingAKey() = test {
+        val repository = open()
+        assertEquals(StorageStatus(initialized = true), repository.opened())
+        assertTrue(repository.loaded().events.isEmpty())
+        assertNull(keys.find())
+    }
+
+    @Test
+    fun survivesANewInstance() = test {
+        val first = open()
+        val older = event(1_000, "half \uD83D")
+        val newer = event(2_000)
+        first.append(older)
+        first.append(newer)
+        first.setComment(older.id, "note\u00a0\n")
+        first.close()
+
+        val second = open()
+        assertEquals(StorageStatus(true, 2, 2_000, null), second.opened())
+        val events = second.loaded().events
+        assertEquals(listOf(newer, older), events.map { it.event })
+        assertEquals(listOf(null, "note\u00a0\n"), events.map { it.comment })
+    }
+
+    @Test
+    fun keepsIdenticalContentSameKeyAndSameMillisecond() = test {
+        val repository = open()
+        val events = List(3) { event(capturedAt = 7, title = "same", key = "same") }
+        events.forEach { repository.append(it) }
+        val stored = repository.loaded { it.events.size == 3 }.events
+        assertEquals(events.reversed().map { it.id }, stored.map { it.event.id })
+        assertEquals(3L, repository.status.value.eventCount)
+    }
+
+    @Test
+    fun concurrentAppendsDuringTheInitialLoadAreAllKept() = test {
+        val first = open()
+        val old = List(50) { event(it.toLong()) }
+        old.forEach { first.append(it) }
+        first.close()
+
+        val second = open()
+        val added = List(40) { event(1_000L + it) }
+        val doomed = old.first()
+        val expected = (old - doomed + added).map { it.id }.toSet()
+        coroutineScope {
+            val reader = async {
+                second.loaded { snapshot -> snapshot.events.map { it.event.id }.toSet() == expected }
+            }
+            val writes = added.map { async(Dispatchers.Default) { second.append(it) } }
+            val removal = async { second.delete(doomed.id) }
+            (writes + removal).awaitAll()
+            assertEquals(89, reader.await().events.size)
+        }
+        assertEquals(89L, second.status.value.eventCount)
+    }
+
+    @Test
+    fun historyFollowsCommentsAndDeletes() = test {
+        val repository = open()
+        val one = event(1)
+        val two = event(2)
+        repository.append(one)
+        coroutineScope {
+            val seen = async { repository.loaded { it.events.size == 2 } }
+            repository.append(two)
+            seen.await()
+        }
+        repository.setComment(one.id, "")
+        assertEquals("", repository.loaded { it.events.last().comment != null }.events.last().comment)
+        repository.setComment(one.id, null)
+        assertNull(repository.loaded { it.events.last().comment == null }.events.last().comment)
+        repository.delete(two.id)
+        assertEquals(listOf(one), repository.loaded { it.events.size == 1 }.events.map { it.event })
+        assertEquals(StorageStatus(true, 1, 1, null), repository.status.value)
+        assertTrue(runCatching { repository.setComment(two.id, "x") }.exceptionOrNull() is NoSuchElementException)
+        repository.deleteAll()
+        assertTrue(repository.loaded { it.events.isEmpty() }.events.isEmpty())
+        assertEquals(StorageStatus(initialized = true), repository.status.value)
+    }
+
+    @Test
+    fun lostKeyBlocksWritingUntilEverythingIsCleared() = test {
+        val first = open()
+        val kept = event()
+        first.append(kept)
+        first.close()
+        keys.delete()
+
+        val second = open()
+        assertEquals(StorageProblem.KEY_LOST, second.opened().problem)
+        assertTrue(runCatching { second.append(event()) }.exceptionOrNull() is KeyLostException)
+        assertTrue(runCatching { second.setComment(kept.id, "x") }.isFailure)
+        assertNull("no key may be created", keys.find())
+        val snapshot = second.loaded()
+        assertEquals(1, snapshot.unreadableCount)
+        assertEquals(1L, second.status.value.eventCount)
+
+        second.deleteAll()
+        assertEquals(StorageStatus(initialized = true), second.status.value)
+        second.append(event())
+        assertEquals(0, second.loaded { it.events.size == 1 }.unreadableCount)
+    }
+
+    @Test
+    fun missingKeyOnceIsRetried() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        flaky.missing = 1
+        repository.append(event(2))
+        assertEquals(StorageStatus(true, 2, 2, null), repository.status.value)
+        assertEquals(2, repository.loaded { it.events.size == 2 }.events.size)
+        assertEquals(0, flaky.created)
+    }
+
+    @Test
+    fun keystoreErrorOnceIsRetried() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        flaky.failing = 1
+        repository.append(event(2))
+        assertEquals(StorageStatus(true, 2, 2, null), repository.status.value)
+    }
+
+    @Test
+    fun lookupsFailingDuringOpenAreRetried() = test {
+        val first = open()
+        first.append(event(1))
+        first.close()
+        val flaky = FlakyKeySource(keys)
+        flaky.missing = 2
+        val repository = open(flaky)
+        assertEquals(StorageStatus(true, 1, 1, null), repository.opened())
+        assertEquals(1, repository.loaded().events.size)
+    }
+
+    @Test
+    fun lastingKeystoreFailureIsReportedAndRetryRecovers() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        flaky.failing = Int.MAX_VALUE
+        val error = runCatching { repository.append(event(2)) }.exceptionOrNull()
+        assertTrue(error is KeystoreUnavailableException)
+        assertEquals("one lookup per attempt", 3, flaky.lookups)
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, repository.status.value.problem)
+        assertEquals(1, repository.loaded().unreadableCount)
+
+        flaky.failing = 0
+        repository.retry()
+        assertEquals(StorageStatus(true, 1, 1, null), repository.status.value)
+        assertEquals(1, repository.loaded { it.events.size == 1 }.events.size)
+        assertEquals(0, flaky.created)
+    }
+
+    @Test
+    fun keyMissingOnEveryAttemptIsLostButNeverReplaced() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        flaky.missing = Int.MAX_VALUE
+        assertTrue(runCatching { repository.append(event(2)) }.exceptionOrNull() is KeyLostException)
+        assertEquals(3, flaky.lookups)
+        assertEquals(StorageProblem.KEY_LOST, repository.status.value.problem)
+        assertEquals(0, flaky.created)
+
+        flaky.missing = 0
+        repository.retry()
+        assertEquals(StorageStatus(true, 1, 1, null), repository.status.value)
+    }
+
+    @Test
+    fun appendingAStoredEventAgainChangesNothing() = test {
+        val repository = open()
+        val one = event()
+        repository.append(one)
+        repository.setComment(one.id, "kept")
+        assertEquals("kept", repository.loaded { it.events.singleOrNull()?.comment != null }.events.single().comment)
+        repository.append(one)
+        assertEquals(1L, repository.status.value.eventCount)
+        assertEquals("kept", repository.loaded().events.single().comment)
+    }
+
+    @Test
+    fun deleteKeepsTheNewestTimeRight() = test {
+        val repository = open()
+        val events = List(3) { event(it + 1L) }
+        events.forEach { repository.append(it) }
+        repository.loaded { it.events.size == 3 }
+        repository.delete(events[0].id)
+        assertEquals(StorageStatus(true, 2, 3, null), repository.status.value)
+        repository.delete(events[2].id)
+        assertEquals(StorageStatus(true, 1, 2, null), repository.status.value)
+    }
+
+    @Test
+    fun replacedKeyLeavesRecordsCountedAndKept() = test {
+        val first = open()
+        first.append(event())
+        first.close()
+        keys.create()
+
+        val second = open()
+        val snapshot = second.loaded()
+        assertEquals(1, snapshot.unreadableCount)
+        assertTrue(snapshot.events.isEmpty())
+        assertEquals(1L, second.status.value.eventCount)
+        assertNull("a wrong key must read as a bad record", second.status.value.problem)
+    }
+
+    @Test
+    fun databaseFilesContainNoPlaintext() = test {
+        val repository = open()
+        val one = event(title = "SECRET-TITLE-MARKER")
+        repository.append(one)
+        repository.setComment(one.id, "SECRET-COMMENT-MARKER")
+        repository.close()
+        val files = context.noBackupFilesDir.listFiles()!!.filter { it.name.startsWith(file.name) }
+        assertTrue(files.isNotEmpty())
+        for (stored in files) {
+            val content = stored.readBytes().toString(Charsets.ISO_8859_1)
+            for (marker in listOf("SECRET-TITLE", "SECRET-COMMENT", "com.example.marker", "Europe/Moscow")) {
+                assertTrue("$marker in ${stored.name}", marker !in content)
+            }
+        }
+    }
+
+    @Test
+    fun corruptDatabaseIsPreservedUntilCleared() = test {
+        val garbage = ByteArray(8192) { (it % 251).toByte() }
+        file.writeBytes(garbage)
+        val repository = open()
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.opened().problem)
+        assertTrue(runCatching { repository.append(event()) }.isFailure)
+        repository.retry()
+
+        coroutineScope {
+            var latest = HistorySnapshot()
+            // Stays subscribed, so that recovery has to reach an existing collector.
+            val collector = launch { repository.history.collect { latest = it } }
+            assertNull(
+                "an unreadable database must not look like a complete history",
+                withTimeoutOrNull(1_000) { repository.history.first { !it.loading } },
+            )
+            assertEquals(HistorySnapshot(loading = true, stopped = true), latest)
+            assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.status.value.problem)
+            assertArrayEquals(garbage, file.readBytes())
+
+            repository.deleteAll()
+            assertTrue(repository.loaded().events.isEmpty())
+            val added = event()
+            repository.append(added)
+            assertEquals(listOf(added), repository.loaded { it.events.isNotEmpty() }.events.map { it.event })
+            assertEquals(StorageStatus(true, 1, 1_000, null), repository.status.value)
+            collector.cancel()
+        }
+    }
+}

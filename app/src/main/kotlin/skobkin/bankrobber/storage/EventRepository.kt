@@ -1,0 +1,63 @@
+package skobkin.bankrobber.storage
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.StoredEvent
+
+enum class StorageProblem {
+    /** Encrypted records exist but their key is gone. Only an explicit "clear all" starts over. */
+    KEY_LOST,
+
+    /** The Android Keystore could not be used right now; records are intact and may work later. */
+    KEYSTORE_UNAVAILABLE,
+
+    /** The database file cannot be opened or read. It is left untouched. */
+    DATABASE_UNAVAILABLE,
+}
+
+data class StorageStatus(
+    /** False until the storage was opened, successfully or not, for the first time. */
+    val initialized: Boolean = false,
+    val eventCount: Long = 0,
+    /** Capture time of the newest saved event. */
+    val lastEventAt: Long? = null,
+    /** A condition that currently prevents recording or reading, null when healthy. */
+    val problem: StorageProblem? = null,
+)
+
+data class HistorySnapshot(
+    /** Newest first: by capture time, then by insertion order. */
+    val events: List<StoredEvent> = emptyList(),
+    /** Records that exist but could not be decrypted or parsed. They are kept in storage. */
+    val unreadableCount: Int = 0,
+    /** True until every record was visited; [events] may be partial. */
+    val loading: Boolean = true,
+    /**
+     * A database error ended the load early. [loading] stays true, because the records not reached
+     * are neither listed nor counted. The load starts over once the storage works again.
+     */
+    val stopped: Boolean = false,
+)
+
+/** All functions are main-safe. */
+interface EventRepository {
+    val status: StateFlow<StorageStatus>
+
+    /** Decrypted history. Records are only decrypted while somebody collects this. */
+    val history: Flow<HistorySnapshot>
+
+    /** Returns once the event is durably stored. Throws when it could not be stored. */
+    suspend fun append(event: CapturedEvent)
+
+    /** A null comment removes it. An empty string is stored as is. */
+    suspend fun setComment(eventId: String, comment: String?)
+
+    suspend fun delete(eventId: String)
+
+    /** Deletes every record, readable or not. The only way out of [StorageProblem.KEY_LOST]. */
+    suspend fun deleteAll()
+
+    /** Tries to open the storage again after a [StorageProblem]. */
+    suspend fun retry()
+}

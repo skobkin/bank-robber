@@ -1,0 +1,191 @@
+package skobkin.bankrobber.ui.detail
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import skobkin.bankrobber.R
+import skobkin.bankrobber.model.StoredEvent
+import skobkin.bankrobber.ui.ConfirmDialog
+import skobkin.bankrobber.ui.MessageDialog
+import skobkin.bankrobber.ui.Screen
+import skobkin.bankrobber.ui.StorageProblemCard
+import skobkin.bankrobber.ui.history.HistoryViewModel
+import skobkin.bankrobber.ui.history.appName
+
+@Composable
+fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, onBack: () -> Unit) {
+    val snapshot by history.history.collectAsStateWithLifecycle()
+    val stored = remember(snapshot.events) { snapshot.events.firstOrNull { it.event.id == model.eventId } }
+    val storage by history.status.collectAsStateWithLifecycle()
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+
+    val draft = model.draft
+    // While the record is not available (still loading, or gone) any typed text counts as unsaved.
+    val dirty = draft != null && (stored == null || draft != stored.comment.orEmpty())
+    // Once storage shows the typed text there is nothing left to keep.
+    LaunchedEffect(stored?.comment, draft) {
+        if (stored != null && draft != null && draft == stored.comment.orEmpty()) model.edit(null)
+    }
+    LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
+    BackHandler(enabled = dirty) { confirmDiscard = true }
+
+    Screen(
+        title = stored?.event?.appName() ?: stringResource(R.string.detail_title),
+        onBack = { if (dirty) confirmDiscard = true else onBack() },
+        actions = {
+            if (stored != null) {
+                IconButton(onClick = { confirmDelete = true }) {
+                    Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.detail_delete))
+                }
+            }
+        },
+    ) { padding ->
+        val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        val problem = storage.problem
+        if (stored != null) {
+            EventContent(model, stored, dirty, modifier)
+        } else {
+            Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                if (problem != null) StorageProblemCard(problem, onRetry = history::retry)
+                if (snapshot.loading && !snapshot.stopped) {
+                    CircularProgressIndicator()
+                } else if (!snapshot.loading && problem == null) {
+                    Text(stringResource(R.string.detail_missing))
+                }
+                // Typed text stays visible and copyable even without its record.
+                if (draft != null) SelectionContainer { Text(draft, Modifier.padding(top = 16.dp)) }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = stringResource(R.string.detail_delete_title),
+            text = stringResource(R.string.detail_delete_body),
+            confirm = stringResource(R.string.detail_delete_confirm),
+            onConfirm = {
+                confirmDelete = false
+                model.delete()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+    if (confirmDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.detail_discard_title),
+            text = stringResource(R.string.detail_comment_unsaved),
+            confirm = stringResource(R.string.detail_discard_confirm),
+            onConfirm = {
+                confirmDiscard = false
+                model.edit(null)
+                onBack()
+            },
+            onDismiss = { confirmDiscard = false },
+        )
+    }
+    MessageDialog(model.error, model::clearError)
+    MessageDialog(history.error, history::clearError)
+}
+
+@Composable
+private fun EventContent(model: EventDetailViewModel, stored: StoredEvent, dirty: Boolean, modifier: Modifier) {
+    val fields = remember(stored.event) { detailFields(stored.event) }
+    LazyColumn(modifier) {
+        item(key = "comment") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = model.draft ?: stored.comment.orEmpty(),
+                    onValueChange = model::edit,
+                    label = { Text(stringResource(R.string.detail_comment)) },
+                    minLines = 2,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = model::save, enabled = dirty) {
+                        Text(stringResource(R.string.detail_comment_save))
+                    }
+                    if (dirty) {
+                        Text(stringResource(R.string.detail_comment_unsaved))
+                    } else if (stored.comment != null) {
+                        Text(stringResource(R.string.detail_comment_saved))
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+        items(fields, key = { it.name }) { FieldView(it) }
+    }
+}
+
+@Composable
+private fun FieldView(field: DetailField) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(
+            field.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        val value = field.value
+        if (value is DetailValue.Text && value.value.isNotEmpty()) {
+            // The filled box makes leading and trailing whitespace visible.
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                SelectionContainer {
+                    Text(value.value, fontFamily = FontFamily.Monospace)
+                }
+            }
+            Text(
+                pluralStringResource(R.plurals.value_length, value.value.length, value.value.length),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        } else {
+            Text(
+                stringResource(
+                    when (value) {
+                        DetailValue.Null -> R.string.value_null
+                        DetailValue.EmptyList -> R.string.value_empty_list
+                        is DetailValue.Text -> R.string.value_empty
+                    },
+                ),
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
+}
