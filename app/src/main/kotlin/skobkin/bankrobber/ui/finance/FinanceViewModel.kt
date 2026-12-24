@@ -2,6 +2,7 @@ package skobkin.bankrobber.ui.finance
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
@@ -24,6 +25,10 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
 
     /** True while a change, retry or reset runs. Further ones are ignored until then. */
     var busy by mutableStateOf(false)
+        private set
+
+    /** Rises with every refused change, so that a form can point at the same fault once more. */
+    var refusals by mutableIntStateOf(0)
         private set
 
     init {
@@ -74,6 +79,7 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
         } catch (e: CancellationException) {
             throw e
         } catch (e: RuleViolation) {
+            refusals++
             onViolation(e.violation)
         } catch (_: NotWritableException) {
             error = R.string.finance_failed_not_writable
@@ -84,6 +90,11 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
             error = failure
         }
         return false
+    }
+
+    /** For what a form refuses itself, without trying the change. */
+    protected fun countRefusal() {
+        refusals++
     }
 
     private fun exclusive(@StringRes failure: Int, block: suspend () -> Unit) {

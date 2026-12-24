@@ -1,0 +1,198 @@
+package skobkin.bankrobber.ui.finance.institutions
+
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.Limits
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.ui.finance.CurrencyChoice
+import skobkin.bankrobber.ui.finance.FakeFinanceRepository
+import skobkin.bankrobber.ui.finance.MainDispatcherRule
+import skobkin.bankrobber.ui.finance.canAddAlias
+
+class ReviewFixesTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val repository = FakeFinanceRepository(sample())
+
+    private fun unavailable() {
+        repository.stored = FinanceState.Unavailable(StorageProblem.NOT_WRITABLE)
+    }
+
+    @Test
+    fun draftIsKnownWithoutTheCatalog() {
+        unavailable()
+        val institution = InstitutionFormViewModel(repository, SavedStateHandle(), BANK)
+        val account = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.Existing(MAIN))
+        val card = CardFormViewModel(repository, SavedStateHandle(), CardTarget.Existing(DEBIT))
+        assertFalse(institution.hasDraft())
+        assertFalse(account.hasDraft())
+        assertFalse(card.hasDraft())
+        // Emptied fields are drafts too.
+        institution.setNotes("")
+        account.setAliases(emptyList())
+        card.setLastFour("")
+        assertTrue(institution.hasDraft())
+        assertTrue(account.hasDraft())
+        assertTrue(card.hasDraft())
+    }
+
+    @Test
+    fun everyContentFieldCounts() {
+        fun account(edit: AccountFormViewModel.() -> Unit) =
+            AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.New(BANK)).apply(edit).hasDraft()
+
+        fun card(edit: CardFormViewModel.() -> Unit) =
+            CardFormViewModel(repository, SavedStateHandle(), CardTarget.New(BANK)).apply(edit).hasDraft()
+
+        assertTrue(account { setName("a") })
+        assertTrue(account { pickCurrency(CurrencyChoice.Template(EUR)) })
+        assertTrue(account { setNotes("a") })
+        assertFalse(account { expandDetails(true) })
+        assertTrue(card { setName("a") })
+        assertTrue(card { setLinked(MAIN, true) })
+        assertTrue(card { setAliases(listOf("a")) })
+        assertTrue(card { setNotes("a") })
+        assertFalse(card { askDelete(true) })
+    }
+
+    @Test
+    fun everyRefusedSaveIsCounted() {
+        val model = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.New(BANK))
+        model.setName("Everyday")
+        model.save()
+        model.save()
+        assertEquals(2, model.refusals)
+        model.pickCurrency(CurrencyChoice.Template(EUR))
+        model.setName(" ")
+        model.save()
+        assertEquals(3, model.refusals)
+        model.setName("Everyday")
+        model.save()
+        assertEquals(3, model.refusals)
+    }
+
+    @Test
+    fun vanishedAccountClosesInsteadOfFailing() {
+        val model = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.Existing(SAVINGS))
+        model.setName("Renamed")
+        val gate = CompletableDeferred<Unit>()
+        repository.gate = gate
+        model.save()
+        repository.replace(sample().deleteAccount(SAVINGS))
+        gate.complete(Unit)
+        assertNull(model.error)
+        assertEquals(Outcome.CLOSED, model.takeOutcome())
+    }
+
+    @Test
+    fun untouchedCurrencyKeepsAChangeMadeElsewhere() {
+        val other = sample().useTemplate(EUR, skobkin.bankrobber.finance.CurrencyId.random())
+        repository.replace(other)
+        val model = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.Existing(MAIN))
+        model.setName("Renamed")
+        val euro = other.currencyByCode("EUR")!!.id
+        repository.replace(other.editAccount(MAIN, AccountDetails("Main", euro)))
+        model.save()
+        assertEquals(euro, repository.catalog.accounts.getValue(MAIN).currencyId)
+    }
+
+    @Test
+    fun untouchedLinksKeepAChangeMadeElsewhere() {
+        val model = CardFormViewModel(repository, SavedStateHandle(), CardTarget.Existing(DEBIT))
+        model.setName("Renamed")
+        repository.replace(sample().editCard(DEBIT, CardDetails("Debit", "0042", setOf(MAIN, SAVINGS))))
+        model.save()
+        assertEquals(setOf(MAIN, SAVINGS), repository.catalog.cards.getValue(DEBIT).accountIds)
+    }
+
+    @Test
+    fun refusedSaveLeavesNoCurrencyOfTheTemplate() {
+        val model = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.New(BANK))
+        model.pickCurrency(CurrencyChoice.Template(EUR))
+        model.setName("Everyday")
+        model.setAliases(listOf("x", "x"))
+        model.save()
+        assertNull(repository.catalog.currencyByCode("EUR"))
+        assertEquals(2, repository.catalog.accounts.size)
+    }
+
+    @Test
+    fun listDraftsOfAliasesAndLinksSurviveRestore() {
+        val saved = SavedStateHandle()
+        CardFormViewModel(repository, saved, CardTarget.New(BANK)).apply {
+            setAliases(listOf("*1", "*2"))
+            setLinked(MAIN, true)
+        }
+        val form = CardFormViewModel(repository, saved.restored(), CardTarget.New(BANK)).form(repository.catalog)
+        assertEquals(listOf("*1", "*2"), form.aliases)
+        assertEquals(setOf(MAIN), form.accountIds)
+    }
+
+    @Test
+    fun hugeSearchTextIsCut() {
+        val model = InstitutionListViewModel(repository, SavedStateHandle())
+        model.search("a".repeat(100_000))
+        assertEquals(Limits.NAME * 2, model.query.length)
+    }
+
+    @Test
+    fun noAliasFieldBeyondTheLimit() {
+        assertTrue(canAddAlias(List(Limits.ALIASES - 1) { "$it" }))
+        assertFalse(canAddAlias(List(Limits.ALIASES) { "$it" }))
+    }
+
+    @Test
+    fun emptyListsSayWhetherThingsAreArchived() {
+        val none = FinanceCatalog().addInstitution(BANK, "Example Bank", null)
+        val archived = sample().setAccountArchived(MAIN, true).setAccountArchived(SAVINGS, true)
+            .setCardArchived(DEBIT, true)
+        assertEquals(R.string.institutions_accounts_empty, emptyAccountsText(none, BANK))
+        assertEquals(R.string.institutions_accounts_all_archived, emptyAccountsText(archived, BANK))
+        assertEquals(R.string.institutions_cards_empty, emptyCardsText(none, BANK))
+        assertEquals(R.string.institutions_cards_all_archived, emptyCardsText(archived, BANK))
+        assertEquals(R.string.institutions_no_accounts_to_link, noAccountToLinkText(none, BANK))
+        assertEquals(R.string.institutions_no_active_account_to_link, noAccountToLinkText(archived, BANK))
+    }
+
+    @Test
+    fun listRowsCarryTheFirstLineOfTheNotes() {
+        val catalog = FinanceCatalog().addInstitution(BANK, "Example Bank", "\n  Joint  \nsecond")
+        assertEquals("Joint", institutionRows(catalog, "", false).single().note)
+        assertNull(firstLine(null))
+    }
+
+    @Test
+    fun accountsAreToldApartOnlyWhenTheyLookTheSame() {
+        val alias = AccountId.random()
+        val notes = AccountId.random()
+        val catalog = sample()
+            .addAccount(alias, BANK, AccountDetails("Twin", TOKENS, listOf("*1111", "*2"), "ignored"))
+            .addAccount(notes, BANK, AccountDetails("Twin", TOKENS, notes = "Holiday\nmore"))
+        val offered = catalog.accountsOf(BANK)
+        fun hint(id: AccountId) = accountChoiceHint(catalog.accounts.getValue(id), offered)
+        assertEquals("*1111", hint(alias))
+        assertEquals("Holiday", hint(notes))
+        assertNull(hint(MAIN))
+    }
+
+    @Test
+    fun shownNotesStayExpandedAfterRestore() {
+        val saved = SavedStateHandle()
+        InstitutionDetailViewModel(repository, FakeSettingsRepository(), saved, BANK).expandNotes(true)
+        val restored = InstitutionDetailViewModel(repository, FakeSettingsRepository(), saved.restored(), BANK)
+        assertTrue(restored.notesExpanded)
+    }
+}

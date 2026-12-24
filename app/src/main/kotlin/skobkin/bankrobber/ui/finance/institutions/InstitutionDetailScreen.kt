@@ -18,13 +18,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
@@ -44,6 +47,8 @@ import skobkin.bankrobber.ui.finance.describeAccount
 import skobkin.bankrobber.ui.finance.describeCard
 import skobkin.bankrobber.ui.finance.linkedAppCollection
 import skobkin.bankrobber.ui.finance.linkedAppNote
+
+private const val SHORT_NOTES_LINES = 4
 
 @Composable
 fun InstitutionDetailScreen(
@@ -151,7 +156,7 @@ private fun InstitutionBody(
 
     Text(institution.name, inset, style = MaterialTheme.typography.headlineSmall)
     if (institution.archived) Text(stringResource(R.string.institutions_is_archived), inset)
-    institution.notes?.let { Text(it, inset) }
+    institution.notes?.let { Notes(it, model.notesExpanded, model::expandNotes, inset) }
     if (anyArchived) {
         Row(
             Modifier.fillMaxWidth()
@@ -167,7 +172,7 @@ private fun InstitutionBody(
 
     HorizontalDivider()
     SectionTitle(stringResource(R.string.institutions_accounts_title), inset)
-    if (accounts.isEmpty()) Text(stringResource(R.string.institutions_accounts_empty), inset)
+    if (accounts.isEmpty()) Text(stringResource(emptyAccountsText(catalog, institution.id)), inset)
     for (account in accounts) {
         val currency = catalog.currencies[account.currencyId]?.code
         EntityRow(account.name, marked(currency, account.archived), onClick = { onOpenAccount(account.id) })
@@ -178,7 +183,7 @@ private fun InstitutionBody(
 
     HorizontalDivider()
     SectionTitle(stringResource(R.string.institutions_cards_title), inset)
-    if (cards.isEmpty()) Text(stringResource(R.string.institutions_cards_empty), inset)
+    if (cards.isEmpty()) Text(stringResource(emptyCardsText(catalog, institution.id)), inset)
     for (card in cards) {
         val digits = card.lastFour?.let { stringResource(R.string.finance_card_ending, it) }
         EntityRow(card.name, marked(digits, card.archived), onClick = { onOpenCard(card.id) })
@@ -206,6 +211,24 @@ private fun InstitutionBody(
             onArchive = { if (institution.archived) model.setArchived(false) else model.askArchive(true) },
             onDelete = { model.askDelete(true) },
         )
+    }
+}
+
+/** A few lines of the notes, and all of them on request, so that they do not push the rest away. */
+@Composable
+private fun Notes(notes: String, expanded: Boolean, onExpand: (Boolean) -> Unit, modifier: Modifier) {
+    var cut by remember(notes) { mutableStateOf(false) }
+    Text(
+        notes,
+        modifier,
+        maxLines = if (expanded) Int.MAX_VALUE else SHORT_NOTES_LINES,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (!expanded) cut = it.hasVisualOverflow },
+    )
+    if (cut || expanded) {
+        TextButton(onClick = { onExpand(!expanded) }, modifier = modifier) {
+            Text(stringResource(if (expanded) R.string.institutions_show_less else R.string.institutions_show_more))
+        }
     }
 }
 

@@ -20,7 +20,7 @@ fun InstitutionFormScreen(model: InstitutionFormViewModel, onBack: () -> Unit, o
     FormScreen(
         title = stringResource(if (model.isNew) R.string.institutions_new else R.string.institutions_edit_title),
         model = model,
-        dirty = (state as? FinanceState.Ready)?.let { model.isDirty(it.catalog) } == true,
+        dirty = (state as? FinanceState.Ready)?.let { model.isDirty(it.catalog) } ?: model.hasDraft(),
         onSave = model::save,
         onBack = onBack,
     ) { ready ->
@@ -32,13 +32,13 @@ fun InstitutionFormScreen(model: InstitutionFormViewModel, onBack: () -> Unit, o
             value = form.name,
             onValueChange = model::setName,
             error = message.takeIf { field == FormField.NAME },
-            enabled = !model.busy,
+            enabled = model.canChange(ready),
         )
         NotesField(
             value = form.notes,
             onValueChange = model::setNotes,
             error = message.takeIf { field == FormField.NOTES },
-            enabled = !model.busy,
+            enabled = model.canChange(ready),
         )
     }
 }

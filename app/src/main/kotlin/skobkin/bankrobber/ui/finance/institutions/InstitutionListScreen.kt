@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -46,7 +48,6 @@ fun InstitutionListScreen(
         title = stringResource(R.string.institutions_title),
         onBack = onBack,
         actions = {
-            TextButton(onClick = onCurrencies) { Text(stringResource(R.string.institutions_currencies)) }
             IconButton(onClick = onAdd, enabled = canAdd) {
                 Icon(painterResource(R.drawable.ic_add), stringResource(R.string.institutions_add))
             }
@@ -64,10 +65,14 @@ fun InstitutionListScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     )
-                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                }
+                // Not in the top bar, where it would leave no room for the title on a narrow screen.
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!none) {
                         ArchiveChip(R.string.institutions_active, !model.showArchived) { model.showArchived(false) }
                         ArchiveChip(R.string.institutions_archived, model.showArchived) { model.showArchived(true) }
                     }
+                    TextButton(onClick = onCurrencies) { Text(stringResource(R.string.institutions_currencies)) }
                 }
                 if (rows.isEmpty()) {
                     val message = when {
@@ -76,7 +81,10 @@ fun InstitutionListScreen(
                         model.showArchived -> R.string.institutions_none_archived
                         else -> R.string.institutions_all_archived
                     }
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         Text(stringResource(message))
                         if (none) {
                             Button(onClick = onAdd, enabled = model.canChange(ready)) {
@@ -84,18 +92,20 @@ fun InstitutionListScreen(
                             }
                         }
                     }
-                }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.institution.id.value }) { row ->
-                        val accounts =
-                            pluralStringResource(R.plurals.institutions_accounts, row.accounts, row.accounts)
-                        val cards = pluralStringResource(R.plurals.institutions_cards, row.cards, row.cards)
-                        EntityRow(
-                            row.institution.name,
-                            stringResource(R.string.institutions_counts, accounts, cards),
-                            onClick = { onOpen(row.institution.id) },
-                        )
-                        HorizontalDivider()
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(rows, key = { it.institution.id.value }) { row ->
+                            val accounts =
+                                pluralStringResource(R.plurals.institutions_accounts, row.accounts, row.accounts)
+                            val cards = pluralStringResource(R.plurals.institutions_cards, row.cards, row.cards)
+                            EntityRow(
+                                row.institution.name,
+                                stringResource(R.string.institutions_counts, accounts, cards),
+                                onClick = { onOpen(row.institution.id) },
+                                note = row.note,
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
             }

@@ -55,10 +55,7 @@ internal fun <T : Any> SavedStateHandle.draft(key: String): ReadWriteProperty<An
     }
 
 /** Base of the screens about one entity: they end once, after a save or when the entity is gone. */
-abstract class EntityViewModel(
-    finance: FinanceRepository,
-    protected val saved: SavedStateHandle,
-) : FinanceViewModel(finance) {
+abstract class EntityViewModel(finance: FinanceRepository) : FinanceViewModel(finance) {
     var outcome: Outcome? by mutableStateOf(null)
         private set
     private var taken = false

@@ -17,6 +17,7 @@ import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.TextField
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.currencies.CurrencyField.CODE
@@ -247,5 +248,14 @@ class CurrencyFormViewModelTest {
         model.save()
         assertEquals(R.string.finance_failed_read_only, model.error)
         assertNull(model.takeSaved())
+    }
+
+    @Test
+    fun emptiedFieldIsADraftWithoutTheCatalogToo() {
+        repository.stored = FinanceState.Unavailable(StorageProblem.NOT_WRITABLE)
+        val model = model(points)
+        assertFalse(model.hasDraft())
+        model.edit(SYMBOL, "")
+        assertTrue(model.hasDraft())
     }
 }

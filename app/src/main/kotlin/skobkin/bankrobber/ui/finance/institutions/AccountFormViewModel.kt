@@ -15,6 +15,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.finance.refuse
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.ui.finance.CurrencyChoice
 
@@ -38,7 +39,7 @@ class AccountFormViewModel(
     finance: FinanceRepository,
     saved: SavedStateHandle,
     private val target: AccountTarget,
-) : EntityViewModel(finance, saved) {
+) : EntityViewModel(finance) {
     val isNew = target is AccountTarget.New
 
     /** Made once, so that a repeated save finds what the first one added. */
@@ -85,6 +86,10 @@ class AccountFormViewModel(
     }
 
     fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+
+    /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
+    fun hasDraft(): Boolean =
+        !ending && listOf(nameDraft, currencyDraft, aliasesDraft, notesDraft).any { it != null }
 
     private fun stored(catalog: FinanceCatalog): AccountForm = catalog.accounts[id]?.let {
         AccountForm(it.name, CurrencyChoice.Stored(it.currencyId), it.aliases, it.notes.orEmpty())
@@ -146,6 +151,7 @@ class AccountFormViewModel(
         val shown = currentCatalog()?.let(::form) ?: return
         currencyMissing = shown.currency == null
         if (currencyMissing) {
+            countRefusal()
             if (shown.name.isBlank()) refused(Violation.NameBlank)
             return
         }
@@ -154,6 +160,10 @@ class AccountFormViewModel(
 
     /** Stores a chosen ISO currency and the account in one change. */
     private fun applied(catalog: FinanceCatalog): FinanceCatalog {
+        // Without the account there is no stored currency to fall back on.
+        if (target is AccountTarget.Existing && id !in catalog.accounts) {
+            refuse(Violation.NotFound(EntityKind.ACCOUNT))
+        }
         val form = form(catalog)
         var next = catalog
         val currencyId = when (val picked = checkNotNull(form.currency)) {

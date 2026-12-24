@@ -18,8 +18,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
+import skobkin.bankrobber.ui.finance.refusal
 
 /** Calls [onOutcome] once, when the screen is done. */
 @Composable
@@ -29,7 +31,13 @@ internal fun LeaveEffect(model: EntityViewModel, onOutcome: (Outcome) -> Unit) {
 
 /** A row that opens something: a title and, below it, what tells it apart. */
 @Composable
-internal fun EntityRow(title: String, details: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun EntityRow(
+    title: String,
+    details: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+) {
     Column(
         modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -37,6 +45,9 @@ internal fun EntityRow(title: String, details: String?, onClick: () -> Unit, mod
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         if (details != null) Text(details, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (note != null) {
+            Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -79,5 +90,5 @@ internal fun EntityActions(
 /** A refusal that belongs to no field. */
 @Composable
 internal fun FormMessage(message: String?) {
-    if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
+    if (message != null) Text(message, Modifier.refusal(message), color = MaterialTheme.colorScheme.error)
 }

@@ -15,7 +15,7 @@ class InstitutionFormViewModel(
     finance: FinanceRepository,
     saved: SavedStateHandle,
     existing: InstitutionId?,
-) : EntityViewModel(finance, saved) {
+) : EntityViewModel(finance) {
     val isNew = existing == null
 
     /** Made once, so that a repeated save finds what the first one added. */
@@ -36,6 +36,9 @@ class InstitutionFormViewModel(
     }
 
     fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+
+    /** Whether something was typed, for when there is no catalog to compare it with. */
+    fun hasDraft(): Boolean = !ending && (nameDraft != null || notesDraft != null)
 
     private fun stored(catalog: FinanceCatalog): InstitutionForm =
         catalog.institutions[id]?.let { InstitutionForm(it.name, it.notes.orEmpty()) } ?: InstitutionForm()

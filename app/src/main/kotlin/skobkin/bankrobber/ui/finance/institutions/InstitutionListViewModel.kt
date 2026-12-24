@@ -2,8 +2,10 @@ package skobkin.bankrobber.ui.finance.institutions
 
 import androidx.lifecycle.SavedStateHandle
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
+import skobkin.bankrobber.ui.finance.capInput
 
 class InstitutionListViewModel(finance: FinanceRepository, saved: SavedStateHandle) : FinanceViewModel(finance) {
     private var queryDraft: String? by saved.draft("query")
@@ -13,7 +15,7 @@ class InstitutionListViewModel(finance: FinanceRepository, saved: SavedStateHand
     val showArchived: Boolean get() = archivedDraft == true
 
     fun search(text: String) {
-        queryDraft = text
+        queryDraft = capInput(text, query, Limits.NAME)
     }
 
     fun showArchived(archived: Boolean) {

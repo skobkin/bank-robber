@@ -1,5 +1,7 @@
 package skobkin.bankrobber.ui.finance.institutions
 
+import androidx.annotation.StringRes
+import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.Account
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.Card
@@ -7,8 +9,13 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
 
-/** An institution with the numbers of its accounts and cards that are not archived themselves. */
-data class InstitutionRow(val institution: Institution, val accounts: Int, val cards: Int)
+/**
+ * An institution with the numbers of its accounts and cards that are not archived themselves, and the
+ * first line of its notes.
+ */
+data class InstitutionRow(val institution: Institution, val accounts: Int, val cards: Int, val note: String?)
+
+fun firstLine(text: String?): String? = text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 
 internal fun <T> List<T>.sortedByName(name: (T) -> String, id: (T) -> String): List<T> =
     sortedWith(compareBy<T, String>(String.CASE_INSENSITIVE_ORDER) { name(it) }.thenBy { id(it) })
@@ -24,6 +31,7 @@ fun institutionRows(catalog: FinanceCatalog, query: String, archived: Boolean): 
                 institution,
                 catalog.accountsOf(institution.id).count { !it.archived },
                 catalog.cardsOf(institution.id).count { !it.archived },
+                firstLine(institution.notes),
             )
         }
 }
@@ -52,3 +60,37 @@ fun accountsOffered(
  * cut, so that no part of a full card number is taken over.
  */
 fun isLastFourInput(input: String): Boolean = input.length <= 4 && input.all { it in '0'..'9' }
+
+/**
+ * What tells [account] apart from the other [offered] ones, null unless one of them has the same name
+ * and currency.
+ */
+fun accountChoiceHint(account: Account, offered: List<Account>): String? {
+    val twin = offered.any {
+        it.id != account.id && it.name == account.name && it.currencyId == account.currencyId
+    }
+    return if (twin) account.aliases.firstOrNull() ?: firstLine(account.notes) else null
+}
+
+/** Why the detail screen lists no accounts. */
+@StringRes
+fun emptyAccountsText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.accountsOf(id).isEmpty()) {
+    R.string.institutions_accounts_empty
+} else {
+    R.string.institutions_accounts_all_archived
+}
+
+@StringRes
+fun emptyCardsText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.cardsOf(id).isEmpty()) {
+    R.string.institutions_cards_empty
+} else {
+    R.string.institutions_cards_all_archived
+}
+
+/** Why a card form offers no account. */
+@StringRes
+fun noAccountToLinkText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.accountsOf(id).isEmpty()) {
+    R.string.institutions_no_accounts_to_link
+} else {
+    R.string.institutions_no_active_account_to_link
+}

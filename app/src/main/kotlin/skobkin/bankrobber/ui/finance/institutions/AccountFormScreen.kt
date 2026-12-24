@@ -58,7 +58,7 @@ fun AccountFormScreen(
             if (model.isNew) R.string.institutions_new_account else R.string.institutions_account,
         ),
         model = model,
-        dirty = ready != null && model.isDirty(ready.catalog),
+        dirty = ready?.let { model.isDirty(it.catalog) } ?: model.hasDraft(),
         onSave = model::save,
         onBack = onBack,
     ) { current ->
@@ -87,7 +87,7 @@ fun AccountFormScreen(
 private fun AccountFields(model: AccountFormViewModel, ready: FinanceState.Ready, onPickCurrency: () -> Unit) {
     val catalog = ready.catalog
     val form = model.form(catalog)
-    val enabled = !model.busy
+    val enabled = model.canChange(ready)
     val violation = model.violation
     val message = violation?.let { violationText(it) }
     val field = violation?.let(::fieldOf)
@@ -104,8 +104,7 @@ private fun AccountFields(model: AccountFormViewModel, ready: FinanceState.Ready
     CurrencyField(
         label = currencyLabel(form.currency, catalog),
         error = currencyError(model, form.currency, catalog) ?: message.takeIf { field == FormField.CURRENCY },
-        // The picker is not shown while nothing can be changed.
-        enabled = model.canChange(ready),
+        enabled = enabled,
         onClick = onPickCurrency,
     )
     OptionalDetails(model.detailsExpanded, model::expandDetails) {

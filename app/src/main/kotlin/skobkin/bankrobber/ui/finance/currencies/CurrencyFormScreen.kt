@@ -35,7 +35,7 @@ fun CurrencyFormScreen(model: CurrencyFormViewModel, onBack: () -> Unit, onSaved
     LaunchedEffect(ready) {
         if (ready != null && model.takeGone(ready)) onBack()
     }
-    val dirty = model.dirty(ready?.catalog ?: FinanceCatalog())
+    val dirty = ready?.let { model.dirty(it.catalog) } ?: model.hasDraft()
     LaunchedEffect(model.savedId) {
         model.takeSaved()?.let(onSaved)
     }

@@ -13,14 +13,19 @@ class InstitutionDetailViewModel(
     settings: SettingsRepository,
     saved: SavedStateHandle,
     val institutionId: InstitutionId,
-) : EntityViewModel(finance, saved) {
+) : EntityViewModel(finance) {
     val settings = settings.settings
 
     private var archivedDraft: Boolean? by saved.draft("showArchived")
     private var archiveDraft: Boolean? by saved.draft("archiveAsked")
     private var deleteDraft: Boolean? by saved.draft("deleteAsked")
 
+    private var notesExpandedDraft: Boolean? by saved.draft("notesExpanded")
+
     val showArchived: Boolean get() = archivedDraft == true
+
+    /** Long notes are shown in full. */
+    val notesExpanded: Boolean get() = notesExpandedDraft == true
 
     /** The confirmation for archiving is open. */
     val archiveAsked: Boolean get() = archiveDraft == true
@@ -34,6 +39,10 @@ class InstitutionDetailViewModel(
 
     fun showArchived(show: Boolean) {
         archivedDraft = show
+    }
+
+    fun expandNotes(expand: Boolean) {
+        notesExpandedDraft = expand
     }
 
     fun askArchive(ask: Boolean) {

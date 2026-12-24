@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,18 +29,25 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -224,7 +233,7 @@ fun FormScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                content(ready)
+                CompositionLocalProvider(LocalRefusals provides model.refusals) { content(ready) }
             }
         }
     }
@@ -270,9 +279,33 @@ fun BlockedDialog(title: String, reason: String, names: List<String>, onDismiss:
 /** The supporting text of a field with an [error], null without one. */
 fun errorText(error: String?): (@Composable () -> Unit)? = error?.let { { Text(it) } }
 
-/** Lets screen readers say what is wrong with a field. */
+/** [FinanceViewModel.refusals] of the surrounding form. */
+private val LocalRefusals = compositionLocalOf { 0 }
+
+/**
+ * For what shows the [message] of a refusal: brings it into view when it appears and at every further
+ * refused save, and has screen readers announce it.
+ */
+fun Modifier.refusal(message: String?): Modifier = if (message == null) {
+    this
+} else {
+    composed {
+        val requester = remember { BringIntoViewRequester() }
+        val refusals = LocalRefusals.current
+        LaunchedEffect(message, refusals) {
+            // It may only just have appeared, as in details opened for it, and is not laid out yet.
+            withFrameNanos {}
+            requester.bringIntoView()
+        }
+        bringIntoViewRequester(requester).semantics { liveRegion = LiveRegionMode.Polite }
+    }
+}
+
+/** Lets screen readers say what is wrong with a field, and brings it into view. */
 fun Modifier.fieldError(error: String?): Modifier =
-    if (error == null) this else semantics { error(error) }
+    if (error == null) this else refusal(error).semantics { error(error) }
+
+internal fun canAddAlias(aliases: List<String>): Boolean = aliases.size < Limits.ALIASES
 
 /**
  * Cuts a huge paste, which would not fit into saved state. What is left is still over [limit], so
@@ -391,9 +424,9 @@ fun AliasEditor(
             }
         }
         if (message != null && !isAboutOneAlias(error)) {
-            Text(message, color = MaterialTheme.colorScheme.error)
+            Text(message, Modifier.refusal(message), color = MaterialTheme.colorScheme.error)
         }
-        TextButton(onClick = { onChange(aliases + "") }, enabled = enabled) {
+        TextButton(onClick = { onChange(aliases + "") }, enabled = enabled && canAddAlias(aliases)) {
             Text(stringResource(R.string.finance_alias_add))
         }
     }

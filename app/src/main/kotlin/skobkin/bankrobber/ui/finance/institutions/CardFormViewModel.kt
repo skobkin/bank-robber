@@ -34,7 +34,7 @@ class CardFormViewModel(
     finance: FinanceRepository,
     saved: SavedStateHandle,
     private val target: CardTarget,
-) : EntityViewModel(finance, saved) {
+) : EntityViewModel(finance) {
     val isNew = target is CardTarget.New
 
     /** Made once, so that a repeated save finds what the first one added. */
@@ -81,6 +81,10 @@ class CardFormViewModel(
     }
 
     fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+
+    /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
+    fun hasDraft(): Boolean =
+        !ending && listOf(nameDraft, lastFourDraft, accountsDraft, aliasesDraft, notesDraft).any { it != null }
 
     private fun stored(catalog: FinanceCatalog): CardForm = catalog.cards[id]?.let {
         CardForm(it.name, it.lastFour.orEmpty(), it.accountIds, it.aliases, it.notes.orEmpty())

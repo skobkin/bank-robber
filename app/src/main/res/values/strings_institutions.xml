@@ -24,13 +24,17 @@
     <string name="institutions_edit_title">Edit institution</string>
     <string name="institutions_detail_title">Institution</string>
     <string name="institutions_edit">Edit</string>
-    <string name="institutions_is_archived">This institution is archived. Its accounts and cards are hidden with it.</string>
+    <string name="institutions_is_archived">This institution is archived, so it is hidden from the active list. Restore it to add accounts or cards.</string>
+    <string name="institutions_show_more">Show more</string>
+    <string name="institutions_show_less">Show less</string>
     <string name="institutions_show_archived">Show archived</string>
     <string name="institutions_accounts_title">Accounts</string>
     <string name="institutions_accounts_empty">No accounts. An account is money in one currency.</string>
+    <string name="institutions_accounts_all_archived">All accounts are archived. Turn on Show archived to see them.</string>
     <string name="institutions_add_account">Add account</string>
     <string name="institutions_cards_title">Cards</string>
     <string name="institutions_cards_empty">No cards. Add one only if you want to record which accounts it can use.</string>
+    <string name="institutions_cards_all_archived">All cards are archived. Turn on Show archived to see them.</string>
     <string name="institutions_add_card">Add card</string>
     <string name="institutions_apps_title">Notification apps</string>
     <string name="institutions_apps_empty">No apps. Choose the apps that notify you about this institution.</string>
@@ -71,5 +75,7 @@
     <string name="institutions_last_four_refused">Not taken over. Enter only the last four digits, never the full card number.</string>
     <string name="institutions_linked_accounts">Linked accounts</string>
     <string name="institutions_no_accounts_to_link">No account to link yet. A card can be saved without one.</string>
+    <string name="institutions_no_active_account_to_link">No active account to link. A card can be saved without one.</string>
+    <string name="institutions_account_archived_named">%1$s is archived, itself or with its institution, so it cannot be newly linked</string>
     <string name="institutions_card_is_archived">This card is archived.</string>
 </resources>

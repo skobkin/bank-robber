@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.institutions
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,11 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.Account
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.AliasEditor
@@ -42,7 +45,7 @@ fun CardFormScreen(model: CardFormViewModel, onBack: () -> Unit, onDone: () -> U
     FormScreen(
         title = stringResource(if (model.isNew) R.string.institutions_new_card else R.string.institutions_card),
         model = model,
-        dirty = ready != null && model.isDirty(ready.catalog),
+        dirty = ready?.let { model.isDirty(it.catalog) } ?: model.hasDraft(),
         onSave = model::save,
         onBack = onBack,
     ) { current ->
@@ -65,9 +68,18 @@ fun CardFormScreen(model: CardFormViewModel, onBack: () -> Unit, onDone: () -> U
 private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     val catalog = ready.catalog
     val form = model.form(catalog)
-    val enabled = !model.busy
+    val enabled = model.canChange(ready)
     val violation = model.violation
-    val message = violation?.let { violationText(it) }
+    val archivedAccount = (violation as? Violation.AccountArchived)?.let { catalog.accounts[it.account] }
+    val offered = model.offeredAccounts(catalog)
+    val message = if (archivedAccount != null) {
+        stringResource(
+            R.string.institutions_account_archived_named,
+            accountName(archivedAccount, offered, catalog),
+        )
+    } else {
+        violation?.let { violationText(it) }
+    }
     val field = violation?.let(::fieldOf)
     val institution = model.institutionId(catalog)?.let { catalog.institutions[it] }
 
@@ -91,11 +103,14 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     )
 
     SectionTitle(stringResource(R.string.institutions_linked_accounts))
-    val offered = model.offeredAccounts(catalog)
-    if (offered.isEmpty()) Text(stringResource(R.string.institutions_no_accounts_to_link))
+    val institutionId = model.institutionId(catalog)
+    if (offered.isEmpty() && institutionId != null) {
+        Text(stringResource(noAccountToLinkText(catalog, institutionId)))
+    }
     for (account in offered) {
         AccountCheckRow(
             label = accountChoiceLabel(account, catalog),
+            hint = accountChoiceHint(account, offered),
             checked = account.id in form.accountIds,
             enabled = enabled,
             onChange = { model.setLinked(account.id, it) },
@@ -132,6 +147,13 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     )
 }
 
+/** The account within a sentence: name, currency and what tells it apart. */
+private fun accountName(account: Account, offered: List<Account>, catalog: FinanceCatalog): String = listOfNotNull(
+    account.name,
+    catalog.currencies[account.currencyId]?.code,
+    accountChoiceHint(account, offered),
+).joinToString(" \u00b7 ")
+
 @Composable
 private fun accountChoiceLabel(account: Account, catalog: FinanceCatalog): String {
     val label = listOfNotNull(account.name, catalog.currencies[account.currencyId]?.code).joinToString(" \u00b7 ")
@@ -155,7 +177,13 @@ private fun LastFourField(value: String, onValueChange: (String) -> Unit, error:
 }
 
 @Composable
-private fun AccountCheckRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun AccountCheckRow(
+    label: String,
+    hint: String?,
+    checked: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -166,6 +194,16 @@ private fun AccountCheckRow(label: String, checked: Boolean, enabled: Boolean, o
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Spacer(Modifier.width(12.dp))
-        Text(label, Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            if (hint != null) {
+                Text(
+                    hint,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

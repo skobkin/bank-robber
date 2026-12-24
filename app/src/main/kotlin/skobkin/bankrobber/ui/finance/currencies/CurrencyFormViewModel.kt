@@ -79,6 +79,9 @@ class CurrencyFormViewModel(
     fun dirty(catalog: FinanceCatalog): Boolean =
         !finished && drafts.any { (field, text) -> text != storedText(field, catalog.currencies[id]) }
 
+    /** Whether something was typed, for when there is no catalog to compare it with. */
+    fun hasDraft(): Boolean = !finished && drafts.isNotEmpty()
+
     fun save() {
         if (busy || finished) return
         violation = null
