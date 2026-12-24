@@ -105,6 +105,9 @@ class FinanceLifecycleTest : FinanceUiTest() {
         awaitText("Delete this account?")
         tapInDialog("Delete")
         awaitThat { catalog.accounts.isEmpty() }
+        // The account form also has a Delete, and may still be leaving.
+        awaitGone(field("Name"))
+        awaitText("Add account")
 
         tap("Delete")
         awaitText("Delete this institution?")
@@ -115,7 +118,7 @@ class FinanceLifecycleTest : FinanceUiTest() {
     }
 
     @Test
-    fun sameNamesCanBeToldApart() {
+    fun namesakesDifferByTheirCountsAndSameNamedAccountsByCurrency() {
         val namesake = InstitutionId.random()
         val dollars = AccountId.random()
         seed {

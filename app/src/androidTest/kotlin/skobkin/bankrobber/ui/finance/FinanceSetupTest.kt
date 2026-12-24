@@ -1,6 +1,7 @@
 package skobkin.bankrobber.ui.finance
 
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -67,6 +68,29 @@ class FinanceSetupTest : FinanceUiTest() {
     }
 
     @Test
+    fun appThatIsNotInstalledIsLinkedByItsPackageNameAndStaysListed() {
+        val institution = InstitutionId.random()
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        val row = hasText(MISSING_APP) and isToggleable()
+
+        openInstitution("Example Bank")
+        tap("Choose apps")
+        tapIcon("Add package name")
+        type("Package name", MISSING_APP)
+        tapInDialog("Add")
+        await(row and isOn())
+        assertEquals(setOf(MISSING_APP), catalog.institutions.getValue(institution).packages)
+        tapIcon("Back")
+        awaitText(MISSING_APP)
+
+        tap("Choose apps")
+        await(row and isOn())
+        tap(row)
+        await(row and isOff())
+        assertEquals(emptySet<String>(), catalog.institutions.getValue(institution).packages)
+    }
+
+    @Test
     fun catalogSurvivesRecreationAndRereading() {
         val institution = InstitutionId.random()
         val account = AccountId.random()
@@ -105,5 +129,6 @@ class FinanceSetupTest : FinanceUiTest() {
 
     private companion object {
         const val SETTINGS_APP = "com.android.settings"
+        const val MISSING_APP = "com.example.bank.missing"
     }
 }
