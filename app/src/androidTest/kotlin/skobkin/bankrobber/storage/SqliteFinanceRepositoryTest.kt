@@ -41,6 +41,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import javax.crypto.AEADBadTagException
+import javax.crypto.SecretKey
 
 @RunWith(AndroidJUnit4::class)
 class SqliteFinanceRepositoryTest {
@@ -627,6 +628,156 @@ class SqliteFinanceRepositoryTest {
             override fun find() = javax.crypto.spec.SecretKeySpec(ByteArray(7), "AES")
         }
         assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, opened(unusable).problem)
+    }
+
+    /** Nothing is stored, so a key that does not work is replaced by the first save. */
+    private suspend fun assertSaveReplacesTheKey(source: FlakyKeySource) {
+        val repository = opened(source)
+        assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+        assertEquals("opening creates no key", 0, source.created)
+        repository.update(::sample)
+        assertEquals(1, source.created)
+        val expected = FinanceState.Ready(sample(FinanceCatalog()))
+        assertEquals(expected, repository.state.value)
+        repository.close()
+        assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun anUnusableKeyIsReplacedWhileNothingIsStored() = test {
+        keys.create()
+        assertSaveReplacesTheKey(FlakyKeySource(keys).apply { unusable = true })
+    }
+
+    @Test
+    fun aKeyThatCannotBeLookedUpIsReplacedWhileNothingIsStored() = test {
+        keys.create()
+        assertSaveReplacesTheKey(FlakyKeySource(keys).apply { failing = Int.MAX_VALUE })
+    }
+
+    @Test
+    fun aKeyThatFailsHalfwayThroughASaveLeavesNothingSealedWithIt() = test {
+        val probe = BreakableKey()
+        RecordCipher(probe).encrypt(ByteArray(1), RecordPurpose.CARD, "")
+        // Good for one record of the several.
+        val old = BreakableKey().apply { readsLeft = probe.reads }
+        var created = 0
+        val source = object : KeySource by keys {
+            override fun find(): SecretKey = if (created == 0) old else keys.find()!!
+
+            override fun create(): SecretKey = keys.create().also { created++ }
+        }
+        val repository = opened(source)
+        repository.update(::sample)
+        assertEquals(1, created)
+        repository.close()
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), opened().state.value)
+    }
+
+    @Test
+    fun anUnusableKeyWithRecordsIsNeverReplaced() = test {
+        val all = stored()
+        val before = rows()
+        val flaky = FlakyKeySource(keys).apply { unusable = true }
+        val repository = opened(flaky)
+        assertEquals(StorageProblem.KEYSTORE_UNAVAILABLE, repository.problem)
+        val error = runCatching { repository.update { FinanceCatalog() } }.exceptionOrNull()
+        assertTrue("$error", error is KeystoreUnavailableException)
+        assertEquals(0, flaky.created)
+        assertEquals(before, rows())
+
+        flaky.unusable = false
+        repository.retry()
+        assertEquals(FinanceState.Ready(all), repository.state.value)
+    }
+
+    @Test
+    fun aReplacementThatFailsStoresNothing() = test {
+        keys.create()
+        val flaky = FlakyKeySource(keys).apply {
+            unusable = true
+            createFails = true
+        }
+        val repository = opened(flaky)
+        suspend fun assertSaveFails() {
+            val error = runCatching { repository.update(::sample) }.exceptionOrNull()
+            assertTrue("$error", error is KeystoreUnavailableException)
+            assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+            assertEquals(emptyList<String>(), rows())
+        }
+        assertSaveFails()
+
+        flaky.createFails = false
+        flaky.createsUnusable = true
+        flaky.created = 0
+        assertSaveFails()
+        assertEquals("replaced once per save", 1, flaky.created)
+
+        flaky.createsUnusable = false
+        repository.update(::sample)
+        repository.close()
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), opened().state.value)
+    }
+
+    @Test
+    fun aKeyThatStartsFailingAfterOpeningIsNotReplaced() = test {
+        // Held by the repository once it is open, so it is the key itself that has to stop working.
+        val key = BreakableKey()
+        var created = 0
+        val source = object : KeySource by keys {
+            override fun find(): SecretKey = key
+
+            override fun create(): SecretKey = keys.create().also { created++ }
+        }
+        val first = open(source)
+        first.update(::sample)
+        first.close()
+        val repository = opened(source)
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+        val before = rows()
+
+        key.readsLeft = 0
+        val error = runCatching {
+            repository.update { it.editInstitution(institutionA, "Renamed", null) }
+        }.exceptionOrNull()
+        assertTrue("$error", error is KeystoreUnavailableException)
+        assertEquals(0, created)
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aDatabaseThatCannotBeOpenedIsReportedAsUnreadable() = test {
+        val all = stored()
+        val repository = open()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { other ->
+            // Exclusive: nobody else can even read the file.
+            other.beginTransaction()
+            try {
+                repository.open()
+                assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
+                assertTrue(runCatching { repository.update { it } }.isFailure)
+            } finally {
+                other.endTransaction()
+            }
+        }
+        repository.retry()
+        assertEquals(FinanceState.Ready(all), repository.state.value)
+    }
+
+    /** A software key that stops working after [readsLeft] uses of its bytes. */
+    private class BreakableKey : SecretKey {
+        var readsLeft = Int.MAX_VALUE
+        var reads = 0
+        private val bytes = ByteArray(32) { it.toByte() }
+
+        override fun getAlgorithm() = "AES"
+
+        override fun getFormat() = "RAW"
+
+        override fun getEncoded(): ByteArray {
+            reads++
+            return if (readsLeft-- > 0) bytes.clone() else ByteArray(7)
+        }
     }
 
     @Test

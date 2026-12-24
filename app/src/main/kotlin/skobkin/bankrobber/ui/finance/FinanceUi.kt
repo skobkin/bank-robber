@@ -73,7 +73,7 @@ import skobkin.bankrobber.ui.clearingNeedsTick
 internal fun canErase(state: FinanceState): Boolean = when (state) {
     FinanceState.Loading -> false
     is FinanceState.Unavailable ->
-        state.problem == StorageProblem.KEY_LOST || state.problem == StorageProblem.DATABASE_UNAVAILABLE
+        state.problem != StorageProblem.NOT_WRITABLE
     is FinanceState.Ready -> state.readOnly
 }
 

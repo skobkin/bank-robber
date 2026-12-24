@@ -18,7 +18,7 @@
     <string name="finance_key_lost_title">Key for financial data not found</string>
     <string name="finance_key_lost_body">The financial data cannot be decrypted without its key. Restart the phone and retry first. If the key stays missing, the only way to start over is to erase the financial data. Recorded notifications are not affected.</string>
     <string name="finance_keystore_title">Financial data cannot be unlocked</string>
-    <string name="finance_keystore_body">The Android Keystore could not be used. Nothing was deleted. Unlock the phone or restart it, then retry. Recorded notifications are not affected.</string>
+    <string name="finance_keystore_body">The Android Keystore could not be used. Nothing was deleted. Unlock the phone or restart it, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
     <string name="finance_database_title">Financial data cannot be read</string>
     <string name="finance_database_body">The file with the financial data could not be opened or read. It has been left untouched. Free some storage space or restart the phone, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
     <string name="finance_not_writable_title">Financial data cannot be saved</string>

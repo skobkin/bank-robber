@@ -112,7 +112,7 @@ class SqliteFinanceRepository(
     /** Never throws. */
     private suspend fun load() {
         mutableState.value = try {
-            read(writing { helper.writableDatabase }).also { failure = null }
+            read(helper.writableDatabase).also { failure = null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -253,12 +253,6 @@ class SqliteFinanceRepository(
         }
     }
 
-    /** Creates the key when there is nothing it could orphan. */
-    private suspend fun writingCipher(db: SQLiteDatabase): RecordCipher {
-        if (Table.entries.any { DatabaseUtils.queryNumEntries(db, it.sqlName) > 0 }) return existingCipher()
-        return lookUpCipher() ?: RecordCipher(keystore { keys.create() }).also { cipher = it }
-    }
-
     /** An entity to insert or update: its row without the payload, which is not yet encrypted. */
     private class Change(
         val table: Table,
@@ -315,13 +309,7 @@ class SqliteFinanceRepository(
             listOf(it.institutionId.value)
         }
         val changes = currencies + institutions + accounts + cards
-        if (changes.isNotEmpty()) {
-            val cipher = writingCipher(db)
-            for (change in changes) {
-                val json = change.json.toByteArray(Charsets.UTF_8)
-                change.values.put("payload", keystore { cipher.encrypt(json, change.table.purpose, change.id) })
-            }
-        }
+        if (changes.isNotEmpty()) encrypt(db, changes)
         writing {
             db.beginTransaction()
             try {
@@ -332,6 +320,31 @@ class SqliteFinanceRepository(
             }
         }
     }
+
+    /**
+     * Adds the payload to every change. While nothing is stored there is nothing a key could orphan:
+     * a missing one is created, and one that does not work is replaced, once.
+     */
+    private suspend fun encrypt(db: SQLiteDatabase, changes: List<Change>) {
+        if (Table.entries.any { DatabaseUtils.queryNumEntries(db, it.sqlName) > 0 }) {
+            return encrypt(existingCipher(), changes)
+        }
+        try {
+            encrypt(lookUpCipher() ?: createCipher(), changes)
+        } catch (_: KeystoreUnavailableException) {
+            // All of them again: nothing sealed with the old key may be stored.
+            encrypt(createCipher(), changes)
+        }
+    }
+
+    private fun encrypt(cipher: RecordCipher, changes: List<Change>) {
+        for (change in changes) {
+            val json = change.json.toByteArray(Charsets.UTF_8)
+            change.values.put("payload", keystore { cipher.encrypt(json, change.table.purpose, change.id) })
+        }
+    }
+
+    private fun createCipher(): RecordCipher = RecordCipher(keystore { keys.create() }).also { cipher = it }
 
     /** Never replaces a row, and fails unless every row it expects is there. */
     private fun write(db: SQLiteDatabase, old: FinanceCatalog, new: FinanceCatalog, changes: List<Change>) {

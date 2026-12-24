@@ -248,8 +248,9 @@ Export anything you want to keep first.
   Device tests uninstall only `in.skobk.bankrobber.devicetest`, not the collecting app.
 - **Losing the Keystore key** makes the stored events unreadable for good. The app reports this,
   stops recording and does not create a new key over old data. "Clear all" deletes the old records
-  and lets collection start again. The catalog has its own key: if that is lost, the app offers to erase
-  the financial data, which leaves the events alone.
+  and lets collection start again. The catalog has its own key: if that is lost or cannot be used, or
+  the catalog cannot be opened or read, the app offers to try again or to erase the financial data,
+  which leaves the events alone.
 - **Damaged records in the catalog** make it read-only. The app says how many records it cannot read
   and changes nothing. The only ways on are to try again or to erase the financial data.
 - **Changing the debug signing key** (another computer, or a deleted `~/.android/debug.keystore`)

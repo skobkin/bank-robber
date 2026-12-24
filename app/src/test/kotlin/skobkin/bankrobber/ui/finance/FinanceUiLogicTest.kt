@@ -40,13 +40,15 @@ class FinanceUiLogicTest {
         assertFalse(canErase(FinanceState.Ready(FinanceCatalog())))
         assertTrue(canErase(FinanceState.Ready(FinanceCatalog(), unreadable = 1)))
         val offered = StorageProblem.entries.filter { canErase(FinanceState.Unavailable(it)) }
-        assertEquals(listOf(StorageProblem.KEY_LOST, StorageProblem.DATABASE_UNAVAILABLE), offered)
+        // Everything but a database that can be read and not written.
+        assertEquals(StorageProblem.entries - StorageProblem.NOT_WRITABLE, offered)
     }
 
     @Test
     fun erasingDataThatMayBeIntactNeedsATick() {
         assertTrue(eraseNeedsTick(null, 36))
         assertTrue(eraseNeedsTick(StorageProblem.DATABASE_UNAVAILABLE, 36))
+        assertTrue(eraseNeedsTick(StorageProblem.KEYSTORE_UNAVAILABLE, 36))
         assertTrue(eraseNeedsTick(StorageProblem.KEY_LOST, 30))
         assertFalse(eraseNeedsTick(StorageProblem.KEY_LOST, 31))
     }
