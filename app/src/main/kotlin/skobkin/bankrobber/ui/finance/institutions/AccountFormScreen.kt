@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
@@ -28,7 +30,7 @@ import skobkin.bankrobber.ui.finance.FormScreen
 import skobkin.bankrobber.ui.finance.NameField
 import skobkin.bankrobber.ui.finance.NotesField
 import skobkin.bankrobber.ui.finance.describeCard
-import skobkin.bankrobber.ui.finance.fieldError
+import skobkin.bankrobber.ui.finance.refusal
 import skobkin.bankrobber.ui.finance.violationText
 
 /**
@@ -158,7 +160,8 @@ private fun CurrencyField(label: String?, error: String?, enabled: Boolean, onCl
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).fieldError(error),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).refusal(error)
+                .semantics { if (error != null) error(error) },
         ) {
             Text(
                 if (label == null) {

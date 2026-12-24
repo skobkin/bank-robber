@@ -41,6 +41,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -217,6 +220,8 @@ fun FormScreen(
         }
     }
     BackHandler(enabled = dirty || model.busy, onBack = leave)
+    val refusalFocus = remember { RefusalFocus(model.refusals) }
+    val focusManager = LocalFocusManager.current
 
     Screen(
         title = title,
@@ -233,8 +238,20 @@ fun FormScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Ahead of the fields, so that its effect starts before theirs.
+                LaunchedEffect(model.refusals) {
+                    if (model.refusals == refusalFocus.handled) return@LaunchedEffect
+                    refusalFocus.handled = model.refusals
+                    refusalFocus.due = true
+                    // The field at fault takes the focus in the first frame.
+                    repeat(2) { withFrameNanos {} }
+                    // There is none. A focused field would be scrolled back into view as the keyboard opens.
+                    if (refusalFocus.due) focusManager.clearFocus()
+                    refusalFocus.due = false
+                }
                 CompositionLocalProvider(
                     LocalRefusals provides model.refusals,
+                    LocalRefusalFocus provides refusalFocus,
                     LocalReadOnly provides ready.readOnly,
                 ) { content(ready) }
             }
@@ -291,28 +308,50 @@ internal val LocalReadOnly = compositionLocalOf { false }
 /** [FinanceViewModel.refusals] of the surrounding form. */
 private val LocalRefusals = compositionLocalOf { 0 }
 
+/** Who gets the focus after a refused save. [handled] counts the refusals that were acted on. */
+private class RefusalFocus(var handled: Int) {
+    /** Set until a field at fault has taken the focus. */
+    var due = false
+}
+
+private val LocalRefusalFocus = compositionLocalOf<RefusalFocus?> { null }
+
 /**
  * For what shows the [message] of a refusal: brings it into view when it appears and at every further
  * refused save, and has screen readers announce it.
  */
-fun Modifier.refusal(message: String?): Modifier = if (message == null) {
+fun Modifier.refusal(message: String?): Modifier = refusal(message, focus = false)
+
+/** [focus] is true for a text field, which then takes the focus at a refused save. */
+private fun Modifier.refusal(message: String?, focus: Boolean): Modifier = if (message == null) {
     this
 } else {
     composed {
         val requester = remember { BringIntoViewRequester() }
+        val focusRequester = remember { FocusRequester() }
         val refusals = LocalRefusals.current
+        val refusalFocus = LocalRefusalFocus.current
         LaunchedEffect(message, refusals) {
             // It may only just have appeared, as in details opened for it, and is not laid out yet.
             withFrameNanos {}
+            // Only the first field at fault, and not when the message moves while something is edited.
+            if (focus && refusalFocus?.due == true) {
+                refusalFocus.due = false
+                focusRequester.requestFocus()
+            }
             requester.bringIntoView()
         }
-        bringIntoViewRequester(requester).semantics { liveRegion = LiveRegionMode.Polite }
+        val shown = bringIntoViewRequester(requester).semantics { liveRegion = LiveRegionMode.Polite }
+        if (focus) shown.focusRequester(focusRequester) else shown
     }
 }
 
-/** Lets screen readers say what is wrong with a field, and brings it into view. */
+/**
+ * For a text field: lets screen readers say what is wrong with it, brings it into view and, at a
+ * refused save, focuses it, so that it stays in view when the keyboard opens.
+ */
 fun Modifier.fieldError(error: String?): Modifier =
-    if (error == null) this else refusal(error).semantics { error(error) }
+    if (error == null) this else refusal(error, focus = true).semantics { error(error) }
 
 internal fun canAddAlias(aliases: List<String>): Boolean = aliases.size < Limits.ALIASES
 

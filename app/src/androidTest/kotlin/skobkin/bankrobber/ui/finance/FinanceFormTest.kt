@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
@@ -92,6 +93,7 @@ class FinanceFormTest : FinanceUiTest() {
 
         await(field("Name") and hasError("Enter a name"))
         awaitThat { rule.onNode(field("Name")).isDisplayed() }
+        await(field("Name") and isFocused())
     }
 
     @Test
