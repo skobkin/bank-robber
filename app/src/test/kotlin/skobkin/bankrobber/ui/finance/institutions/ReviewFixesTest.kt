@@ -159,12 +159,48 @@ class ReviewFixesTest {
         val none = FinanceCatalog().addInstitution(BANK, "Example Bank", null)
         val archived = sample().setAccountArchived(MAIN, true).setAccountArchived(SAVINGS, true)
             .setCardArchived(DEBIT, true)
-        assertEquals(R.string.institutions_accounts_empty, emptyAccountsText(none, BANK))
-        assertEquals(R.string.institutions_accounts_all_archived, emptyAccountsText(archived, BANK))
-        assertEquals(R.string.institutions_cards_empty, emptyCardsText(none, BANK))
-        assertEquals(R.string.institutions_cards_all_archived, emptyCardsText(archived, BANK))
+        assertEquals(R.string.institutions_accounts_empty, emptyAccountsText(none, BANK, readOnly = false))
+        assertEquals(R.string.institutions_accounts_all_archived, emptyAccountsText(archived, BANK, readOnly = false))
+        assertEquals(R.string.institutions_cards_empty, emptyCardsText(none, BANK, readOnly = false))
+        assertEquals(R.string.institutions_cards_all_archived, emptyCardsText(archived, BANK, readOnly = false))
         assertEquals(R.string.institutions_no_accounts_to_link, noAccountToLinkText(none, BANK))
         assertEquals(R.string.institutions_no_active_account_to_link, noAccountToLinkText(archived, BANK))
+    }
+
+    @Test
+    fun emptyListsOfAReadOnlyCatalogCoverOnlyWhatCanBeRead() {
+        val none = FinanceCatalog().addInstitution(BANK, "Example Bank", null)
+        val archived = sample().setAccountArchived(MAIN, true).setAccountArchived(SAVINGS, true)
+            .setCardArchived(DEBIT, true)
+        assertEquals(R.string.institutions_accounts_none_readable, emptyAccountsText(none, BANK, readOnly = true))
+        assertEquals(
+            R.string.institutions_accounts_readable_archived,
+            emptyAccountsText(archived, BANK, readOnly = true),
+        )
+        assertEquals(R.string.institutions_cards_none_readable, emptyCardsText(none, BANK, readOnly = true))
+        assertEquals(R.string.institutions_cards_readable_archived, emptyCardsText(archived, BANK, readOnly = true))
+    }
+
+    @Test
+    fun missingEntityOfAReadOnlyCatalogKeepsItsScreen() {
+        val institution = InstitutionDetailViewModel(repository, FakeSettingsRepository(), SavedStateHandle(), BANK)
+        val form = InstitutionFormViewModel(repository, SavedStateHandle(), BANK)
+        val account = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.Existing(MAIN))
+        val card = CardFormViewModel(repository, SavedStateHandle(), CardTarget.Existing(DEBIT))
+
+        repository.stored = FinanceState.Ready(FinanceCatalog(), unreadable = 1)
+        institution.retry()
+
+        assertNull(institution.outcome)
+        assertNull(form.outcome)
+        assertNull(account.outcome)
+        assertNull(card.outcome)
+
+        repository.replace(FinanceCatalog())
+        assertEquals(Outcome.CLOSED, institution.outcome)
+        assertEquals(Outcome.CLOSED, form.outcome)
+        assertEquals(Outcome.CLOSED, account.outcome)
+        assertEquals(Outcome.CLOSED, card.outcome)
     }
 
     @Test

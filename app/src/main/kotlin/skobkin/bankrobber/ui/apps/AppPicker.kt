@@ -80,10 +80,12 @@ fun AppPicker(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             val visible = remember(apps, query) { searchApps(apps, query) }
-            if (visible.isEmpty()) Text(stringResource(R.string.apps_empty), Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 // No package name has a space, so the key cannot meet that of an app.
                 if (header != null) item(key = "list header") { header() }
+                if (visible.isEmpty()) {
+                    item(key = "no match") { Text(stringResource(R.string.apps_empty), Modifier.padding(16.dp)) }
+                }
                 items(visible, key = { it.packageName }) { app ->
                     AppRow(app, app.packageName in selected, icons, onToggle, enabled, note(app))
                 }

@@ -100,7 +100,15 @@ fun InstitutionListScreen(
                             val cards = pluralStringResource(R.plurals.institutions_cards, row.cards, row.cards)
                             EntityRow(
                                 row.institution.name,
-                                stringResource(R.string.institutions_counts, accounts, cards),
+                                stringResource(
+                                    if (ready.readOnly) {
+                                        R.string.institutions_counts_readable
+                                    } else {
+                                        R.string.institutions_counts
+                                    },
+                                    accounts,
+                                    cards,
+                                ),
                                 onClick = { onOpen(row.institution.id) },
                                 note = row.note,
                             )

@@ -31,6 +31,7 @@ import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.AliasEditor
 import skobkin.bankrobber.ui.finance.FormScreen
+import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.NameField
 import skobkin.bankrobber.ui.finance.NotesField
 import skobkin.bankrobber.ui.finance.fieldError
@@ -162,13 +163,15 @@ private fun accountChoiceLabel(account: Account, catalog: FinanceCatalog): Strin
 
 @Composable
 private fun LastFourField(value: String, onValueChange: (String) -> Unit, error: String?, enabled: Boolean) {
+    val locked = LocalReadOnly.current
     OutlinedTextField(
         value = value,
         // No length limit here: the view model has to see a longer paste to refuse all of it.
         onValueChange = onValueChange,
         label = { Text(stringResource(R.string.institutions_last_four)) },
         singleLine = true,
-        enabled = enabled,
+        enabled = enabled || locked,
+        readOnly = locked,
         isError = error != null,
         supportingText = { Text(error ?: stringResource(R.string.institutions_last_four_hint)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false),

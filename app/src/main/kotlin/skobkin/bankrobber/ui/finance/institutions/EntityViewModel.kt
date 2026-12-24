@@ -73,10 +73,13 @@ abstract class EntityViewModel(finance: FinanceRepository) : FinanceViewModel(fi
         if (outcome == null) outcome = result
     }
 
-    /** Closes the screen as soon as [gone] is true of the catalog. */
+    /**
+     * Closes the screen as soon as [gone] is true of the catalog. In a read-only catalog the entity may
+     * only be unreadable.
+     */
     protected fun closeWhen(gone: (FinanceCatalog) -> Boolean) {
         viewModelScope.launch {
-            finance.state.collect { if (it is FinanceState.Ready && gone(it.catalog)) finish(Outcome.CLOSED) }
+            finance.state.collect { if (it is FinanceState.Ready && !it.readOnly && gone(it.catalog)) finish(Outcome.CLOSED) }
         }
     }
 

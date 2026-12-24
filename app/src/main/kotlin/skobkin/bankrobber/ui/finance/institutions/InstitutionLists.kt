@@ -72,19 +72,27 @@ fun accountChoiceHint(account: Account, offered: List<Account>): String? {
     return if (twin) account.aliases.firstOrNull() ?: firstLine(account.notes) else null
 }
 
-/** Why the detail screen lists no accounts. */
+/** Why the detail screen lists no accounts. A [readOnly] catalog may lack some that cannot be read. */
 @StringRes
-fun emptyAccountsText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.accountsOf(id).isEmpty()) {
-    R.string.institutions_accounts_empty
-} else {
-    R.string.institutions_accounts_all_archived
+fun emptyAccountsText(catalog: FinanceCatalog, id: InstitutionId, readOnly: Boolean): Int {
+    val none = catalog.accountsOf(id).isEmpty()
+    return when {
+        readOnly && none -> R.string.institutions_accounts_none_readable
+        readOnly -> R.string.institutions_accounts_readable_archived
+        none -> R.string.institutions_accounts_empty
+        else -> R.string.institutions_accounts_all_archived
+    }
 }
 
 @StringRes
-fun emptyCardsText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.cardsOf(id).isEmpty()) {
-    R.string.institutions_cards_empty
-} else {
-    R.string.institutions_cards_all_archived
+fun emptyCardsText(catalog: FinanceCatalog, id: InstitutionId, readOnly: Boolean): Int {
+    val none = catalog.cardsOf(id).isEmpty()
+    return when {
+        readOnly && none -> R.string.institutions_cards_none_readable
+        readOnly -> R.string.institutions_cards_readable_archived
+        none -> R.string.institutions_cards_empty
+        else -> R.string.institutions_cards_all_archived
+    }
 }
 
 /** Why a card form offers no account. */

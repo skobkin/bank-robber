@@ -172,7 +172,7 @@ private fun InstitutionBody(
 
     HorizontalDivider()
     SectionTitle(stringResource(R.string.institutions_accounts_title), inset)
-    if (accounts.isEmpty()) Text(stringResource(emptyAccountsText(catalog, institution.id)), inset)
+    if (accounts.isEmpty()) Text(stringResource(emptyAccountsText(catalog, institution.id, ready.readOnly)), inset)
     for (account in accounts) {
         val currency = catalog.currencies[account.currencyId]?.code
         EntityRow(account.name, marked(currency, account.archived), onClick = { onOpenAccount(account.id) })
@@ -183,7 +183,7 @@ private fun InstitutionBody(
 
     HorizontalDivider()
     SectionTitle(stringResource(R.string.institutions_cards_title), inset)
-    if (cards.isEmpty()) Text(stringResource(emptyCardsText(catalog, institution.id)), inset)
+    if (cards.isEmpty()) Text(stringResource(emptyCardsText(catalog, institution.id, ready.readOnly)), inset)
     for (card in cards) {
         val digits = card.lastFour?.let { stringResource(R.string.finance_card_ending, it) }
         EntityRow(card.name, marked(digits, card.archived), onClick = { onOpenCard(card.id) })

@@ -233,7 +233,10 @@ fun FormScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CompositionLocalProvider(LocalRefusals provides model.refusals) { content(ready) }
+                CompositionLocalProvider(
+                    LocalRefusals provides model.refusals,
+                    LocalReadOnly provides ready.readOnly,
+                ) { content(ready) }
             }
         }
     }
@@ -278,6 +281,12 @@ fun BlockedDialog(title: String, reason: String, names: List<String>, onDismiss:
 
 /** The supporting text of a field with an [error], null without one. */
 fun errorText(error: String?): (@Composable () -> Unit)? = error?.let { { Text(it) } }
+
+/**
+ * Whether the surrounding form shows a read-only catalog. Its text fields then stay enabled but cannot
+ * be edited: the text of a disabled field is faint and cannot be scrolled.
+ */
+internal val LocalReadOnly = compositionLocalOf { false }
 
 /** [FinanceViewModel.refusals] of the surrounding form. */
 private val LocalRefusals = compositionLocalOf { 0 }
@@ -326,12 +335,14 @@ fun NameField(
     enabled: Boolean = true,
     label: String = stringResource(R.string.finance_name),
 ) {
+    val readOnly = LocalReadOnly.current
     OutlinedTextField(
         value = value,
         onValueChange = { onValueChange(capInput(it, value, Limits.NAME)) },
         label = { Text(label) },
         singleLine = true,
-        enabled = enabled,
+        enabled = enabled || readOnly,
+        readOnly = readOnly,
         isError = error != null,
         supportingText = errorText(error),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -347,13 +358,15 @@ fun NotesField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val readOnly = LocalReadOnly.current
     OutlinedTextField(
         value = value,
         onValueChange = { onValueChange(capInput(it, value, Limits.NOTES)) },
         label = { Text(stringResource(R.string.finance_notes)) },
         minLines = 3,
         maxLines = 10,
-        enabled = enabled,
+        enabled = enabled || readOnly,
+        readOnly = readOnly,
         isError = error != null,
         supportingText = errorText(error),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -389,6 +402,7 @@ fun AliasEditor(
     enabled: Boolean = true,
 ) {
     val message = error?.let { violationText(it) }
+    val readOnly = LocalReadOnly.current
     val faulty = faultyAlias(aliases, error)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.finance_aliases_hint))
@@ -402,7 +416,8 @@ fun AliasEditor(
                     },
                     label = { Text(stringResource(R.string.finance_alias, index + 1)) },
                     singleLine = true,
-                    enabled = enabled,
+                    enabled = enabled || readOnly,
+                    readOnly = readOnly,
                     isError = fieldMessage != null,
                     supportingText = errorText(fieldMessage),
                     // The keyboard must not change what is typed.

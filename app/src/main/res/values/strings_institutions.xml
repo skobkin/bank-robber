@@ -19,6 +19,7 @@
         <item quantity="other">%1$d cards</item>
     </plurals>
     <string name="institutions_counts">%1$s, %2$s</string>
+    <string name="institutions_counts_readable">Readable: %1$s, %2$s</string>
 
     <string name="institutions_new">New institution</string>
     <string name="institutions_edit_title">Edit institution</string>
@@ -31,10 +32,14 @@
     <string name="institutions_accounts_title">Accounts</string>
     <string name="institutions_accounts_empty">No accounts. An account is money in one currency.</string>
     <string name="institutions_accounts_all_archived">All accounts are archived. Turn on Show archived to see them.</string>
+    <string name="institutions_accounts_none_readable">No readable accounts.</string>
+    <string name="institutions_accounts_readable_archived">All readable accounts are archived. Turn on Show archived to see them.</string>
     <string name="institutions_add_account">Add account</string>
     <string name="institutions_cards_title">Cards</string>
     <string name="institutions_cards_empty">No cards. Add one only if you want to record which accounts it can use.</string>
     <string name="institutions_cards_all_archived">All cards are archived. Turn on Show archived to see them.</string>
+    <string name="institutions_cards_none_readable">No readable cards.</string>
+    <string name="institutions_cards_readable_archived">All readable cards are archived. Turn on Show archived to see them.</string>
     <string name="institutions_add_card">Add card</string>
     <string name="institutions_apps_title">Notification apps</string>
     <string name="institutions_apps_empty">No apps. Choose the apps that notify you about this institution.</string>

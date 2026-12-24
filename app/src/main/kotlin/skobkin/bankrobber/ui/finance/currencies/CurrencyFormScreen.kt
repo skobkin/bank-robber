@@ -18,6 +18,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.finance.FormScreen
+import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.NameField
 import skobkin.bankrobber.ui.finance.capInput
 import skobkin.bankrobber.ui.finance.errorText
@@ -87,13 +88,14 @@ private fun CurrencyTextField(
 ) {
     val value = model.text(field, catalog)
     val error = model.error(field)?.let { violationText(it) }
+    val locked = LocalReadOnly.current
     OutlinedTextField(
         value = value,
         onValueChange = { model.edit(field, capInput(it, value, limit)) },
         label = { Text(label) },
         singleLine = true,
-        readOnly = readOnly,
-        enabled = enabled,
+        readOnly = readOnly || locked,
+        enabled = enabled || locked,
         isError = error != null,
         supportingText = errorText(error ?: hint),
         keyboardOptions = keyboard,

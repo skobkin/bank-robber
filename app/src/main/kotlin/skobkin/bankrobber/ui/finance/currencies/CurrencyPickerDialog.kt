@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.currencies
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +44,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.ui.finance.CurrencyChoice
@@ -70,6 +75,7 @@ fun CurrencyPickerDialog(
         val title = stringResource(R.string.currency_picker_title)
         // The keyboard of the dialog's own window.
         val keyboard = LocalSoftwareKeyboardController.current
+        SystemBarIcons()
         Surface(Modifier.fillMaxSize().semantics { paneTitle = title }) {
             Column(Modifier.safeDrawingPadding()) {
                 // Only this row stays in place: in landscape with the keyboard there is room for little more.
@@ -96,11 +102,14 @@ fun CurrencyPickerDialog(
                     )
                 }
                 LazyColumn(Modifier.fillMaxSize(), state = list) {
-                    item(key = "new") {
+                    // While searching, the results come first: there may be room for one row only.
+                    val searching = query.isNotBlank()
+                    fun newCurrency() = item(key = "new") {
                         TextButton(onClick = onNewCurrency, modifier = Modifier.padding(horizontal = 8.dp)) {
                             Text(stringResource(R.string.currencies_add))
                         }
                     }
+                    if (!searching) newCurrency()
                     if (options.isEmpty()) {
                         item(key = "empty") {
                             Text(stringResource(R.string.currency_picker_empty), Modifier.padding(16.dp))
@@ -115,8 +124,23 @@ fun CurrencyPickerDialog(
                         // No ISO code is among the stored ones, so the codes are unique keys.
                         items(iso, key = { it.code }) { OptionRow(it, it.choice == selected, onPick) }
                     }
+                    if (searching) newCurrency()
                 }
             }
+        }
+    }
+}
+
+/** A dialog window does not take over the icon colors of the activity's system bars. */
+@Composable
+private fun SystemBarIcons() {
+    val view = LocalView.current
+    val dark = isSystemInDarkTheme()
+    SideEffect {
+        val window = (view.parent as DialogWindowProvider).window
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
 }
