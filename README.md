@@ -46,8 +46,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 **Updating from 0.1.0** with this command keeps all events, comments and settings. Nothing has to be
 exported or cleared first, although an export beforehand is a sensible precaution. The export format
-is unchanged. Do not uninstall the old version: that deletes its data. Going back to 0.1.0 is not
-possible without uninstalling.
+is unchanged. Do not uninstall the old version: that deletes its data. To go back, install the APK of
+0.1.0 with `adb install -r -d`; without `-d` an older version is refused. That keeps the data as well,
+and 0.1.0 ignores the catalog.
 
 Application ID: `in.skobk.bankrobber`. Launcher activity: `skobkin.bankrobber.MainActivity`.
 Notification listener: `skobkin.bankrobber.capture.NotificationCollectorService`.
