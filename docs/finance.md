@@ -117,7 +117,8 @@ belong together, but no name, code, digit or package.
   to another row or table does not decrypt. The payload repeats the references, and a row whose clear
   columns disagree with it counts as unreadable.
 - **Integrity.** Foreign keys are switched on at every open and all of them restrict. Links carry the
-  institution, which makes a link across institutions impossible in the database as well.
+  institution, which makes a link across institutions impossible in the database as well. Loading
+  also counts cards that are named by links but not stored, as unreadable records.
 - **Changes.** `FinanceRepository.update` runs one change at a time against the last committed
   catalog and writes only the affected rows, in one transaction. The new state is published after the
   commit. A form changes only the details it shows: saving the name of an institution does not undo an

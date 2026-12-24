@@ -110,6 +110,17 @@ class SqliteFinanceRepositoryTest {
     private fun <T> database(block: (SQLiteDatabase) -> T): T =
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
 
+    /** Changes the database as the app never could: without foreign keys, so that one is violated. */
+    private fun violate(vararg statements: String) = database { db ->
+        db.setForeignKeyConstraintsEnabled(false)
+        statements.forEach(db::execSQL)
+        db.rawQuery("PRAGMA foreign_key_check", null).use { assertTrue("nothing is violated", it.count > 0) }
+    }
+
+    private fun link(card: CardId, account: AccountId, institution: InstitutionId) =
+        "INSERT INTO card_accounts (card_id, account_id, institution_id) " +
+            "VALUES ('${card.value}', '${account.value}', '${institution.value}')"
+
     /** Every row of every table, in a comparable form. */
     private fun rows(): List<String> = database { db ->
         listOf("institutions", "currencies", "accounts", "cards", "card_accounts").flatMap { table ->
@@ -438,6 +449,85 @@ class SqliteFinanceRepositoryTest {
         val all = stored()
         database { it.execSQL("DELETE FROM card_accounts") }
         assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun aLinkedCardRemovedBehindTheAppsBackIsMissed() = test {
+        val all = stored()
+        violate("DELETE FROM cards WHERE id = '${cardA.value}'")
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun linksOfACardThatIsNotStoredCountOnce() = test {
+        val all = stored()
+        val missing = CardId.random()
+        violate(link(missing, accountA, institutionA), link(missing, accountB, institutionB))
+        assertReadOnly(all, 1)
+        violate(link(CardId.random(), accountA, institutionA))
+        assertReadOnly(all, 2)
+    }
+
+    @Test
+    fun anAccountWithoutItsInstitutionIsUnreadable() = test {
+        stored()
+        val repository = opened()
+        repository.update { it.deleteCard(cardB) }
+        val all = repository.ready.catalog
+        repository.close()
+        violate("DELETE FROM institutions WHERE id = '${institutionB.value}'")
+        val expected = all.copy(
+            institutions = all.institutions - institutionB,
+            accounts = all.accounts - accountB,
+        )
+        assertReadOnly(expected, 1)
+    }
+
+    @Test
+    fun aCardWithoutItsInstitutionIsUnreadable() = test {
+        stored()
+        val repository = opened()
+        repository.update { it.deleteAccount(accountB) }
+        val all = repository.ready.catalog
+        repository.close()
+        violate("DELETE FROM institutions WHERE id = '${institutionB.value}'")
+        val expected = all.copy(institutions = all.institutions - institutionB, cards = all.cards - cardB)
+        assertReadOnly(expected, 1)
+    }
+
+    @Test
+    fun anAccountWithoutItsCurrencyIsUnreadable() = test {
+        val all = stored()
+        violate("DELETE FROM currencies WHERE id = '${currencyY.value}'")
+        val expected = all.copy(currencies = all.currencies - currencyY, accounts = all.accounts - accountB)
+        assertReadOnly(expected, 1)
+    }
+
+    @Test
+    fun aLinkToAnAccountThatIsNotStoredMakesOnlyItsCardUnreadable() = test {
+        val all = stored()
+        violate(link(cardB, AccountId.random(), institutionB))
+        assertReadOnly(all.copy(cards = all.cards - cardB), 1)
+    }
+
+    @Test
+    fun linksWithoutAnyEntityMakeAnEmptyCatalogReadOnlyUntilReset() = test {
+        stored()
+        keys.delete()
+        violate(
+            "DELETE FROM cards",
+            "DELETE FROM accounts",
+            "DELETE FROM institutions",
+            "DELETE FROM currencies",
+        )
+        assertReadOnly(FinanceCatalog(), 1)
+        assertNull(keys.find())
+
+        val repository = opened()
+        repository.reset()
+        assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+        repository.update(::sample)
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
     }
 
     @Test

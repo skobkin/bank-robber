@@ -14,7 +14,8 @@ sealed interface FinanceState {
         val catalog: FinanceCatalog,
         /**
          * Stored records missing from [catalog] because they, or records they refer to, cannot be
-         * read. They are kept, and the catalog cannot be changed while there are any.
+         * read, plus cards that only their links still name. All that is stored is kept, and the
+         * catalog cannot be changed while there are any.
          */
         val unreadable: Int = 0,
     ) : FinanceState {

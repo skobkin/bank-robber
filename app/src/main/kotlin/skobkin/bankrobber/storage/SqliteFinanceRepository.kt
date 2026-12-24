@@ -155,7 +155,15 @@ class SqliteFinanceRepository(
 
         val catalog = FinanceCatalog(institutions, accounts, cards, currencies)
         val readable = institutions.size + accounts.size + cards.size + currencies.size
-        return FinanceState.Ready(catalog, unreadable = rows.values.sumOf { it.size } - readable)
+        val unreadable = rows.values.sumOf { it.size } - readable + missingCards(db)
+        return FinanceState.Ready(catalog, unreadable)
+    }
+
+    /** Cards that have links but no row. No record leads to such a link, so it is looked for on its own. */
+    private fun missingCards(db: SQLiteDatabase): Int {
+        val query = "SELECT COUNT(DISTINCT card_id) FROM $LINKS AS link " +
+            "WHERE NOT EXISTS (SELECT 1 FROM cards WHERE id = link.card_id)"
+        return DatabaseUtils.longForQuery(db, query, null).toInt()
     }
 
     /** By SQLite's own row number, which can be read even where a column cannot. */
