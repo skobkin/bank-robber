@@ -10,8 +10,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// The public JSONL schema, documented in README.md. Deliberately separate from the storage model:
-// names and order here change only together with JsonlExporter.SCHEMA_VERSION.
+// The public JSONL schema, documented in docs/export.md. Deliberately separate from the storage
+// model: names and order here change only together with JsonlExporter.SCHEMA_VERSION.
 
 @Serializable
 internal data class ExportRecord(
