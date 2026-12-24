@@ -110,11 +110,16 @@ class SqliteFinanceRepositoryTest {
     private fun <T> database(block: (SQLiteDatabase) -> T): T =
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
 
-    /** Changes the database as the app never could: without foreign keys, so that one is violated. */
-    private fun violate(vararg statements: String) = database { db ->
+    /**
+     * Changes the database as the app never could: without foreign keys, so that one is violated.
+     * Returns the table that each violated key refers to.
+     */
+    private fun violate(vararg statements: String): List<String> = database { db ->
         db.setForeignKeyConstraintsEnabled(false)
         statements.forEach(db::execSQL)
-        db.rawQuery("PRAGMA foreign_key_check", null).use { assertTrue("nothing is violated", it.count > 0) }
+        db.rawQuery("PRAGMA foreign_key_check", null).use {
+            buildList { while (it.moveToNext()) add(it.getString(2)) }.sorted()
+        }.also { assertTrue("nothing is violated", it.isNotEmpty()) }
     }
 
     private fun link(card: CardId, account: AccountId, institution: InstitutionId) =
@@ -452,7 +457,7 @@ class SqliteFinanceRepositoryTest {
     }
 
     @Test
-    fun aLinkedCardRemovedBehindTheAppsBackIsMissed() = test {
+    fun aLinkedCardRemovedBehindTheAppsBackIsReported() = test {
         val all = stored()
         violate("DELETE FROM cards WHERE id = '${cardA.value}'")
         assertReadOnly(all.copy(cards = all.cards - cardA), 1)
@@ -508,6 +513,29 @@ class SqliteFinanceRepositoryTest {
         val all = stored()
         violate(link(cardB, AccountId.random(), institutionB))
         assertReadOnly(all.copy(cards = all.cards - cardB), 1)
+    }
+
+    @Test
+    fun aLinkNamingAnotherInstitutionThanBothEndsMakesItsCardUnreadable() = test {
+        val all = stored()
+        // Card and account share an institution, so both keys of the link break at once.
+        val broken = violate("UPDATE card_accounts SET institution_id = '${institutionB.value}'")
+        assertEquals(listOf("accounts", "cards"), broken)
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun aLinkAtOddsWithItsCardOnlyMakesTheCardUnreadable() = test {
+        val all = stored()
+        assertEquals(listOf("cards"), violate(link(cardA, accountB, institutionB)))
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
+    }
+
+    @Test
+    fun aLinkAtOddsWithItsAccountOnlyMakesTheCardUnreadable() = test {
+        val all = stored()
+        assertEquals(listOf("accounts"), violate(link(cardA, accountB, institutionA)))
+        assertReadOnly(all.copy(cards = all.cards - cardA), 1)
     }
 
     @Test
