@@ -1,11 +1,11 @@
 package skobkin.bankrobber.ui.finance
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -49,19 +49,10 @@ class FinanceDeepLinkTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .setData(Uri.parse("android-app://androidx.navigation/$route"))
 
-        // Not ActivityScenario: it knows its activity by the intent, whose extras the activity drops.
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val started = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-        var activity: Activity? = null
-        try {
-            app.startActivity(link)
-            activity = checkNotNull(instrumentation.waitForMonitorWithTimeout(started, 15_000))
+        ActivityScenario.launch<MainActivity>(link).use {
             rule.waitUntilAtLeastOneExists(hasText("Institutions and accounts"), 15_000)
             rule.waitForIdle()
             rule.onNode(hasText("Example Bank")).assertDoesNotExist()
-        } finally {
-            activity?.finish()
-            instrumentation.removeMonitor(started)
         }
     }
 }

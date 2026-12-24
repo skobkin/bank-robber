@@ -90,14 +90,16 @@ fun StorageProblemCard(
 }
 
 /** Unless the key is known to be gone, unreadable records may be intact, so clearing needs an extra step. */
+internal fun clearingNeedsTick(problem: StorageProblem, sdk: Int): Boolean = when (problem) {
+    StorageProblem.NOT_WRITABLE -> false
+    // Android 11 and older also report a failing key store as a missing key.
+    StorageProblem.KEY_LOST -> sdk < Build.VERSION_CODES.S
+    StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
+}
+
 @Composable
 fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val risky = when (problem) {
-        null, StorageProblem.NOT_WRITABLE -> false
-        // Android 11 and older also report a failing key store as a missing key.
-        StorageProblem.KEY_LOST -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-        StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
-    }
+    val risky = problem != null && clearingNeedsTick(problem, Build.VERSION.SDK_INT)
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,

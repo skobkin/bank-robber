@@ -59,6 +59,7 @@ import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.finance.TextField
 import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.finance.showsNothing
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.ui.AcknowledgementRow
@@ -66,6 +67,7 @@ import skobkin.bankrobber.ui.AttentionCard
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
+import skobkin.bankrobber.ui.clearingNeedsTick
 
 /** Erasing is offered for these, and while records are unreadable. */
 internal fun canErase(state: FinanceState): Boolean = when (state) {
@@ -75,14 +77,9 @@ internal fun canErase(state: FinanceState): Boolean = when (state) {
     is FinanceState.Ready -> state.readOnly
 }
 
-/** As for the history: unless the key is known to be gone, the data may be intact. [problem] is null
- * for unreadable records, next to which there are readable ones. */
-internal fun eraseNeedsTick(problem: StorageProblem?, sdk: Int): Boolean = when (problem) {
-    StorageProblem.NOT_WRITABLE -> false
-    // Android 11 and older also report a failing key store as a missing key.
-    StorageProblem.KEY_LOST -> sdk < Build.VERSION_CODES.S
-    null, StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
-}
+/** As [clearingNeedsTick]. [problem] is null for unreadable records, next to which there are readable ones. */
+internal fun eraseNeedsTick(problem: StorageProblem?, sdk: Int): Boolean =
+    problem == null || clearingNeedsTick(problem, sdk)
 
 /**
  * The body of a finance screen: progress, the storage problem, or [content] below a warning while the
@@ -420,7 +417,7 @@ internal fun isAboutOneAlias(violation: Violation): Boolean = violation == Viola
 
 /** The field at fault, or null if no field (any longer) matches [violation]. */
 internal fun faultyAlias(aliases: List<String>, violation: Violation?): Int? = when (violation) {
-    Violation.AliasBlank -> aliases.indexOfFirst { it.isBlank() }
+    Violation.AliasBlank -> aliases.indexOfFirst(::showsNothing)
     is Violation.AliasRepeated ->
         if (aliases.count { it == violation.alias } > 1) aliases.lastIndexOf(violation.alias) else -1
     is Violation.TooLong ->
@@ -443,6 +440,7 @@ fun AliasEditor(
     val message = error?.let { violationText(it) }
     val readOnly = LocalReadOnly.current
     val faulty = faultyAlias(aliases, error)
+    val focusManager = LocalFocusManager.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.finance_aliases_hint))
         aliases.forEachIndexed { index, alias ->
@@ -467,7 +465,11 @@ fun AliasEditor(
                     modifier = Modifier.weight(1f).fieldError(fieldMessage),
                 )
                 IconButton(
-                    onClick = { onChange(aliases.filterIndexed { other, _ -> other != index }) },
+                    onClick = {
+                        // The cursor would stay in this place, where another alias moves up.
+                        focusManager.clearFocus()
+                        onChange(aliases.filterIndexed { other, _ -> other != index })
+                    },
                     enabled = enabled,
                 ) {
                     Icon(

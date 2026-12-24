@@ -69,6 +69,28 @@ class ReviewFixesTest {
     }
 
     @Test
+    fun savedFormsAreNotDirtyAlthoughOtherTextWasTyped() {
+        val institution = InstitutionFormViewModel(repository, SavedStateHandle(), BANK)
+        institution.setName("Example Bank ")
+        institution.save()
+        assertFalse(institution.isDirty(repository.catalog))
+
+        // Chosen from the ISO list, stored as a currency of the catalog.
+        val account = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.New(BANK))
+        account.setName("Everyday")
+        account.pickCurrency(CurrencyChoice.Template(EUR))
+        account.save()
+        assertFalse(account.isDirty(repository.catalog))
+
+        val card = CardFormViewModel(repository, SavedStateHandle(), CardTarget.Existing(DEBIT))
+        card.setNotes(" ")
+        card.save()
+        assertFalse(card.isDirty(repository.catalog))
+
+        assertEquals(List(3) { Outcome.SAVED }, listOf(institution.outcome, account.outcome, card.outcome))
+    }
+
+    @Test
     fun everyRefusedSaveIsCounted() {
         val model = AccountFormViewModel(repository, SavedStateHandle(), AccountTarget.New(BANK))
         model.setName("Everyday")
@@ -94,7 +116,7 @@ class ReviewFixesTest {
         repository.replace(sample().deleteAccount(SAVINGS))
         gate.complete(Unit)
         assertNull(model.error)
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
     }
 
     @Test
@@ -163,8 +185,11 @@ class ReviewFixesTest {
         assertEquals(R.string.institutions_accounts_all_archived, emptyAccountsText(archived, BANK, readOnly = false))
         assertEquals(R.string.institutions_cards_empty, emptyCardsText(none, BANK, readOnly = false))
         assertEquals(R.string.institutions_cards_all_archived, emptyCardsText(archived, BANK, readOnly = false))
-        assertEquals(R.string.institutions_no_accounts_to_link, noAccountToLinkText(none, BANK))
-        assertEquals(R.string.institutions_no_active_account_to_link, noAccountToLinkText(archived, BANK))
+        assertEquals(R.string.institutions_no_accounts_to_link, noAccountToLinkText(none, BANK, readOnly = false))
+        assertEquals(
+            R.string.institutions_no_active_account_to_link,
+            noAccountToLinkText(archived, BANK, readOnly = false),
+        )
     }
 
     @Test
@@ -179,6 +204,38 @@ class ReviewFixesTest {
         )
         assertEquals(R.string.institutions_cards_none_readable, emptyCardsText(none, BANK, readOnly = true))
         assertEquals(R.string.institutions_cards_readable_archived, emptyCardsText(archived, BANK, readOnly = true))
+        assertEquals(
+            R.string.institutions_no_readable_account_to_link,
+            noAccountToLinkText(none, BANK, readOnly = true),
+        )
+        assertEquals(
+            R.string.institutions_no_readable_active_account_to_link,
+            noAccountToLinkText(archived, BANK, readOnly = true),
+        )
+    }
+
+    @Test
+    fun emptyInstitutionListSaysWhyAndWhetherSomeCannotBeRead() {
+        fun texts(readOnly: Boolean) = listOf(
+            emptyInstitutionsText(none = true, searching = false, archived = false, readOnly),
+            emptyInstitutionsText(none = false, searching = true, archived = true, readOnly),
+            emptyInstitutionsText(none = false, searching = false, archived = true, readOnly),
+            emptyInstitutionsText(none = false, searching = false, archived = false, readOnly),
+        )
+        val complete = listOf(
+            R.string.institutions_empty,
+            R.string.institutions_no_match,
+            R.string.institutions_none_archived,
+            R.string.institutions_all_archived,
+        )
+        val readable = listOf(
+            R.string.institutions_none_readable,
+            R.string.institutions_no_readable_match,
+            R.string.institutions_none_readable_archived,
+            R.string.institutions_readable_archived,
+        )
+        assertEquals(complete, texts(readOnly = false))
+        assertEquals(readable, texts(readOnly = true))
     }
 
     @Test

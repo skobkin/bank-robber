@@ -8,6 +8,7 @@ import skobkin.bankrobber.finance.Card
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
+import java.text.Collator
 
 /**
  * An institution with the numbers of its accounts and cards that are not archived themselves, and the
@@ -17,8 +18,11 @@ data class InstitutionRow(val institution: Institution, val accounts: Int, val c
 
 fun firstLine(text: String?): String? = text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 
-internal fun <T> List<T>.sortedByName(name: (T) -> String, id: (T) -> String): List<T> =
-    sortedWith(compareBy<T, String>(String.CASE_INSENSITIVE_ORDER) { name(it) }.thenBy { id(it) })
+/** In the alphabetical order of the user's language, ignoring case. */
+internal fun <T> List<T>.sortedByName(name: (T) -> String, id: (T) -> String): List<T> {
+    val alphabet = Collator.getInstance().apply { strength = Collator.SECONDARY }
+    return sortedWith(compareBy<T, String>(alphabet) { name(it) }.thenBy { id(it) })
+}
 
 fun institutionRows(catalog: FinanceCatalog, query: String, archived: Boolean): List<InstitutionRow> {
     val needle = query.trim()
@@ -72,6 +76,16 @@ fun accountChoiceHint(account: Account, offered: List<Account>): String? {
     return if (twin) account.aliases.firstOrNull() ?: firstLine(account.notes) else null
 }
 
+/** Why the list shows no institution. A [readOnly] catalog may lack some that cannot be read. */
+@StringRes
+fun emptyInstitutionsText(none: Boolean, searching: Boolean, archived: Boolean, readOnly: Boolean): Int = when {
+    none -> if (readOnly) R.string.institutions_none_readable else R.string.institutions_empty
+    searching -> if (readOnly) R.string.institutions_no_readable_match else R.string.institutions_no_match
+    archived -> if (readOnly) R.string.institutions_none_readable_archived else R.string.institutions_none_archived
+    readOnly -> R.string.institutions_readable_archived
+    else -> R.string.institutions_all_archived
+}
+
 /** Why the detail screen lists no accounts. A [readOnly] catalog may lack some that cannot be read. */
 @StringRes
 fun emptyAccountsText(catalog: FinanceCatalog, id: InstitutionId, readOnly: Boolean): Int {
@@ -97,8 +111,12 @@ fun emptyCardsText(catalog: FinanceCatalog, id: InstitutionId, readOnly: Boolean
 
 /** Why a card form offers no account. */
 @StringRes
-fun noAccountToLinkText(catalog: FinanceCatalog, id: InstitutionId): Int = if (catalog.accountsOf(id).isEmpty()) {
-    R.string.institutions_no_accounts_to_link
-} else {
-    R.string.institutions_no_active_account_to_link
+fun noAccountToLinkText(catalog: FinanceCatalog, id: InstitutionId, readOnly: Boolean): Int {
+    val none = catalog.accountsOf(id).isEmpty()
+    return when {
+        readOnly && none -> R.string.institutions_no_readable_account_to_link
+        readOnly -> R.string.institutions_no_readable_active_account_to_link
+        none -> R.string.institutions_no_accounts_to_link
+        else -> R.string.institutions_no_active_account_to_link
+    }
 }

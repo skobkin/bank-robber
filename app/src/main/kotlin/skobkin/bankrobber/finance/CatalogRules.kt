@@ -37,6 +37,9 @@ private fun isInvisible(codePoint: Int): Boolean = Character.isWhitespace(codePo
     Character.isSpaceChar(codePoint) ||
     Character.getType(codePoint).toByte().let { it == Character.CONTROL || it == Character.FORMAT }
 
+/** Whether [text] is blank or made only of characters that show nothing. */
+internal fun showsNothing(text: String): Boolean = text.codePoints().allMatch(::isInvisible)
+
 /** UNASSIGNED is not among them: it depends on the Unicode version of the device. */
 private val refusedInCodes = setOf(
     Character.CONTROL,
@@ -57,19 +60,19 @@ private fun checkLength(text: String, field: TextField, limit: Int) {
 
 internal fun checkedName(name: String): String {
     val trimmed = name.trim()
-    if (trimmed.codePoints().allMatch(::isInvisible)) refuse(Violation.NameBlank)
+    if (showsNothing(trimmed)) refuse(Violation.NameBlank)
     checkLength(trimmed, TextField.NAME, Limits.NAME)
     return trimmed
 }
 
 internal fun checkedNotes(notes: String?): String? =
-    notes?.takeUnless { it.isBlank() }?.also { checkLength(it, TextField.NOTES, Limits.NOTES) }
+    notes?.takeUnless(::showsNothing)?.also { checkLength(it, TextField.NOTES, Limits.NOTES) }
 
 internal fun checkedAliases(aliases: List<String>): List<String> {
     if (aliases.size > Limits.ALIASES) refuse(Violation.TooManyAliases(Limits.ALIASES))
     val seen = HashSet<String>()
     for (alias in aliases) {
-        if (alias.isBlank()) refuse(Violation.AliasBlank)
+        if (showsNothing(alias)) refuse(Violation.AliasBlank)
         checkLength(alias, TextField.ALIAS, Limits.ALIAS)
         if (!seen.add(alias)) refuse(Violation.AliasRepeated(alias))
     }
@@ -93,7 +96,7 @@ internal fun checkedCode(code: String): String {
 }
 
 internal fun checkedSymbol(symbol: String?): String? =
-    symbol?.trim()?.takeUnless { it.isEmpty() }?.also { checkLength(it, TextField.SYMBOL, Limits.SYMBOL) }
+    symbol?.trim()?.takeUnless(::showsNothing)?.also { checkLength(it, TextField.SYMBOL, Limits.SYMBOL) }
 
 internal fun checkedPrecision(precision: Int): Int {
     if (precision !in 0..Limits.PRECISION) refuse(Violation.PrecisionInvalid)

@@ -50,7 +50,7 @@ class AccountFormViewModelTest {
         assertEquals("EUR", currency.code)
         assertEquals(currency.id, accounts.single().currencyId)
         assertEquals(model.id, accounts.single().id)
-        assertEquals(Outcome.SAVED, model.takeOutcome())
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -89,8 +89,7 @@ class AccountFormViewModelTest {
         model.save()
         assertEquals(1, repository.updates)
         assertEquals(1, accounts.size)
-        assertEquals(Outcome.SAVED, model.takeOutcome())
-        assertNull(model.takeOutcome())
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -104,7 +103,7 @@ class AccountFormViewModelTest {
         assertEquals(1, accounts.size)
         assertEquals(1, repository.catalog.currencies.size)
         assertEquals(restored.id, again.id)
-        assertEquals(Outcome.SAVED, again.takeOutcome())
+        assertEquals(Outcome.SAVED, again.outcome)
     }
 
     @Test
@@ -157,7 +156,7 @@ class AccountFormViewModelTest {
         val model = create()
         model.fill()
         repository.replace(FinanceCatalog())
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
     }
 
     @Test
@@ -196,7 +195,7 @@ class AccountFormViewModelTest {
         repository.replace(sample())
         val model = edit()
         repository.replace(FinanceCatalog())
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
     }
 
     @Test
@@ -229,7 +228,7 @@ class AccountFormViewModelTest {
         val model = edit()
         model.delete()
         assertFalse(MAIN in repository.catalog.accounts)
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
         model.save()
         assertEquals(1, repository.updates)
     }

@@ -29,15 +29,14 @@ class InstitutionFormViewModelTest {
     private val institutions get() = repository.catalog.institutions.values.toList()
 
     @Test
-    fun createsWithNameAloneAndEndsOnce() {
+    fun createsWithNameAlone() {
         val model = model()
         model.setName(" Example Bank ")
         model.save()
         assertEquals(listOf("Example Bank"), institutions.map { it.name })
         assertEquals(model.id, institutions.single().id)
         assertNull(institutions.single().notes)
-        assertEquals(Outcome.SAVED, model.takeOutcome())
-        assertNull(model.takeOutcome())
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -52,8 +51,7 @@ class InstitutionFormViewModelTest {
         model.save()
         assertEquals(1, repository.updates)
         assertEquals(1, institutions.size)
-        assertEquals(Outcome.SAVED, model.takeOutcome())
-        assertNull(model.takeOutcome())
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -66,7 +64,7 @@ class InstitutionFormViewModelTest {
         restored.setName("Example Bank Two")
         restored.save()
         assertEquals(listOf("Example Bank Two"), institutions.map { it.name })
-        assertEquals(Outcome.SAVED, restored.takeOutcome())
+        assertEquals(Outcome.SAVED, restored.outcome)
     }
 
     @Test
@@ -86,7 +84,7 @@ class InstitutionFormViewModelTest {
         model.save()
         assertEquals(Violation.NameBlank, model.violation)
         assertEquals(FormField.NAME, fieldOf(model.violation!!))
-        assertNull(model.takeOutcome())
+        assertNull(model.outcome)
         model.setNotes("x")
         assertEquals(Violation.NameBlank, model.violation)
         model.setName("E")
@@ -133,7 +131,7 @@ class InstitutionFormViewModelTest {
         val model = model(existing = BANK)
         model.setName("Other")
         repository.replace(FinanceCatalog())
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
         model.save()
         assertEquals(0, repository.updates)
     }

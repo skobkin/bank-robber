@@ -35,7 +35,7 @@ class CardFormViewModelTest {
         model.save()
         assertNull(card(model).lastFour)
         assertTrue(card(model).accountIds.isEmpty())
-        assertEquals(Outcome.SAVED, model.takeOutcome())
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -153,7 +153,7 @@ class CardFormViewModelTest {
         model.delete()
         assertFalse(DEBIT in repository.catalog.cards)
         assertEquals(2, repository.catalog.accounts.size)
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
     }
 
     @Test
@@ -161,7 +161,7 @@ class CardFormViewModelTest {
         val existing = edit()
         val new = create(SavedStateHandle())
         repository.replace(FinanceCatalog())
-        assertEquals(Outcome.CLOSED, existing.takeOutcome())
-        assertEquals(Outcome.CLOSED, new.takeOutcome())
+        assertEquals(Outcome.CLOSED, existing.outcome)
+        assertEquals(Outcome.CLOSED, new.outcome)
     }
 }

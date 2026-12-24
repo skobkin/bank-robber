@@ -3,6 +3,7 @@
     <string name="currencies_title">Currencies</string>
     <string name="currencies_add">Add custom currency</string>
     <string name="currencies_empty">No currencies yet. Currencies appear here when an account uses them. You can also add a currency that is not on the ISO list.</string>
+    <string name="currencies_none_readable">No readable currencies.</string>
     <string name="currencies_delete">Delete %1$s</string>
     <string name="currencies_delete_title">Delete currency?</string>
     <string name="currencies_delete_body">%1$s (%2$s) will be deleted. No account uses it.</string>

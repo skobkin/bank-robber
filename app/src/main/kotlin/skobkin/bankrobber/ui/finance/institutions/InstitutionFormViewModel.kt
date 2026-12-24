@@ -35,7 +35,8 @@ class InstitutionFormViewModel(
         return InstitutionForm(nameDraft ?: stored.name, notesDraft ?: stored.notes)
     }
 
-    fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+    // What is stored may differ from what was typed, for example by a trimmed name.
+    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
 
     /** Whether something was typed, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean = !ending && (nameDraft != null || notesDraft != null)

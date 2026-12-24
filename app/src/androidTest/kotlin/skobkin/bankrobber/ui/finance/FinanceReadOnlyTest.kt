@@ -9,14 +9,12 @@ import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.InstitutionId
-import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.SqliteFinanceRepository
 import java.io.File
 
@@ -32,7 +30,7 @@ class FinanceReadOnlyTest : FinanceUiTest() {
                 .addCard(CardId.random(), institution, CardDetails("Travel", aliases = listOf("*0042"), notes = "Card notes"))
         }
         val file = File(app.noBackupFilesDir, "finance.db")
-        damage(file, account)
+        damage(file, "accounts", account.value)
         val bytes = file.readBytes()
 
         openFinance()
@@ -49,6 +47,7 @@ class FinanceReadOnlyTest : FinanceUiTest() {
         }
 
         tap("Travel")
+        awaitText("No readable account to link.")
         // Legible, so not disabled, while nothing can be saved.
         for (label in listOf("Name", "Last four digits (optional)", "Alias 1", "Notes (optional)")) {
             node(hasText(label)).assertIsEnabled()
@@ -62,20 +61,38 @@ class FinanceReadOnlyTest : FinanceUiTest() {
         assertArrayEquals(bytes, file.readBytes())
     }
 
-    /** Changes the last byte of the account's payload, so that it no longer authenticates. */
-    private fun damage(file: File, account: AccountId) = runBlocking {
+    @Test
+    fun listsWithoutAnythingReadableAreNotCalledEmpty() {
+        val institution = InstitutionId.random()
+        seed {
+            it.addInstitution(institution, "Example Bank", null)
+                .account(AccountId.random(), institution, "Everyday", "EUR")
+        }
+        val currency = catalog.currencies.keys.single()
+        val file = File(app.noBackupFilesDir, "finance.db")
+        damage(file, "institutions", institution.value)
+        damage(file, "currencies", currency.value)
+
+        openFinance()
+        awaitText("3 financial records cannot be read.")
+        awaitText("No readable institutions.")
+
+        tap("Currencies")
+        awaitText("No readable currencies.")
+    }
+
+    /** Changes the last byte of the payload of [id], so that it no longer authenticates. */
+    private fun damage(file: File, table: String, id: String) = runBlocking {
         val finance = container.finance as SqliteFinanceRepository
         finance.close()
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            val arguments = arrayOf(account.value)
-            val payload = db.rawQuery("SELECT payload FROM accounts WHERE id = ?", arguments).use {
+            val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
                 check(it.moveToFirst())
                 it.getBlob(0)
             }
             payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
-            db.execSQL("UPDATE accounts SET payload = ? WHERE id = ?", arrayOf<Any>(payload, account.value))
+            db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
         }
         finance.retry()
-        assertEquals(1, (finance.state.value as FinanceState.Ready).unreadable)
     }
 }

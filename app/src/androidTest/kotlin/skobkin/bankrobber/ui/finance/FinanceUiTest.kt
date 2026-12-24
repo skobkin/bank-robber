@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance
 
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -121,6 +122,18 @@ abstract class FinanceUiTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
     }
+
+    /** A back gesture as of Android 16: the screen below shows before it is known whether this one goes. */
+    protected fun systemBackGesture() {
+        val back = rule.activity.onBackPressedDispatcher
+        rule.runOnUiThread { back.dispatchOnBackStarted(backEvent(0f)) }
+        rule.waitForIdle()
+        rule.runOnUiThread { back.dispatchOnBackProgressed(backEvent(0.5f)) }
+        rule.waitForIdle()
+        systemBack()
+    }
+
+    private fun backEvent(progress: Float) = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
 
     protected fun openFinance() = tap(FINANCE)
 

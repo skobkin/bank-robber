@@ -38,6 +38,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
 
+/** More than any package name has. A huge paste would not fit into saved state. */
+private const val MAX_INPUT = 500
+
 private val packageKeyboard = KeyboardOptions(
     capitalization = KeyboardCapitalization.None,
     autoCorrectEnabled = false,
@@ -70,7 +73,7 @@ fun AppPicker(
     Column(modifier) {
         OutlinedTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = { query = it.take(MAX_INPUT) },
             label = { Text(stringResource(R.string.apps_search)) },
             singleLine = true,
             keyboardOptions = packageKeyboard,
@@ -151,7 +154,7 @@ private fun AddPackageDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = {
-                    name = it
+                    name = it.take(MAX_INPUT)
                     invalid = false
                 },
                 label = { Text(stringResource(R.string.apps_add_label)) },

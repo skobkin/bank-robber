@@ -69,6 +69,16 @@ class FinanceCatalogValidationTest {
     }
 
     @Test
+    fun otherTextWithoutAVisibleCharacterIsBlankToo() {
+        for (invisible in listOf("\u200B", "\uFEFF\u200D", " \u202E \u0007 ")) {
+            val currency = catalog.addCustomCurrency(custom, tether(symbol = invisible))
+            assertNull(currency.currencies.getValue(custom).symbol)
+            assertNull(catalog.editInstitution(bank, "Name", invisible).institutions.getValue(bank).notes)
+            assertRefused(Violation.AliasBlank, aliasSavers(listOf("a", invisible)))
+        }
+    }
+
+    @Test
     fun invisibleCharactersBesideVisibleOnesStayInNames() {
         val family = "\uD83D\uDC68\u200D\uD83D\uDC69 bank"
         for (name in listOf(family, "a\u200Bb", "a\u0000b")) {

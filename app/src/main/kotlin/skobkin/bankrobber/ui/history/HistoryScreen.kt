@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +43,7 @@ import skobkin.bankrobber.ui.ClearAllDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.StorageProblemCard
+import skobkin.bankrobber.ui.selectedMark
 
 @Composable
 fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onExport: () -> Unit) {
@@ -172,14 +170,6 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
     }
     MessageDialog(model.error, model::clearError)
 }
-
-// Selection must not be shown by colour alone.
-private fun selectedMark(selected: Boolean): (@Composable () -> Unit)? =
-    if (selected) {
-        { Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(18.dp)) }
-    } else {
-        null
-    }
 
 @Composable
 fun AppCheckRow(name: String, packageName: String, checked: Boolean, onChange: (Boolean) -> Unit) {

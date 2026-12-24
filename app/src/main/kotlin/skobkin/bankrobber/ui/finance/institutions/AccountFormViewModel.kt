@@ -16,6 +16,7 @@ import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.finance.refuse
+import skobkin.bankrobber.finance.showsNothing
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.ui.finance.CurrencyChoice
 
@@ -85,7 +86,7 @@ class AccountFormViewModel(
         )
     }
 
-    fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
 
     /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean =
@@ -152,7 +153,7 @@ class AccountFormViewModel(
         currencyMissing = shown.currency == null
         if (currencyMissing) {
             countRefusal()
-            if (shown.name.isBlank()) refused(Violation.NameBlank)
+            if (showsNothing(shown.name)) refused(Violation.NameBlank)
             return
         }
         change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }, ::applied)

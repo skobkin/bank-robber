@@ -106,7 +106,7 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     SectionTitle(stringResource(R.string.institutions_linked_accounts))
     val institutionId = model.institutionId(catalog)
     if (offered.isEmpty() && institutionId != null) {
-        Text(stringResource(noAccountToLinkText(catalog, institutionId)))
+        Text(stringResource(noAccountToLinkText(catalog, institutionId, ready.readOnly)))
     }
     for (account in offered) {
         AccountCheckRow(

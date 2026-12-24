@@ -217,15 +217,15 @@ private fun InstitutionBody(
 /** A few lines of the notes, and all of them on request, so that they do not push the rest away. */
 @Composable
 private fun Notes(notes: String, expanded: Boolean, onExpand: (Boolean) -> Unit, modifier: Modifier) {
-    var cut by remember(notes) { mutableStateOf(false) }
+    var foldable by remember(notes) { mutableStateOf(expanded) }
     Text(
         notes,
         modifier,
         maxLines = if (expanded) Int.MAX_VALUE else SHORT_NOTES_LINES,
         overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!expanded) cut = it.hasVisualOverflow },
+        onTextLayout = { foldable = if (expanded) it.lineCount > SHORT_NOTES_LINES else it.hasVisualOverflow },
     )
-    if (cut || expanded) {
+    if (foldable) {
         TextButton(onClick = { onExpand(!expanded) }, modifier = modifier) {
             Text(stringResource(if (expanded) R.string.institutions_show_less else R.string.institutions_show_more))
         }

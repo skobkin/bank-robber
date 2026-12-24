@@ -54,20 +54,16 @@ internal fun <T : Any> SavedStateHandle.draft(key: String): ReadWriteProperty<An
         }
     }
 
-/** Base of the screens about one entity: they end once, after a save or when the entity is gone. */
+/** Base of the screens about one entity: they end after a save or when the entity is gone. */
 abstract class EntityViewModel(finance: FinanceRepository) : FinanceViewModel(finance) {
     var outcome: Outcome? by mutableStateOf(null)
         private set
-    private var taken = false
 
     /** Set once the screen is about to be left. Nothing is changed after that. */
     protected val ending: Boolean get() = outcome != null
 
     var violation: Violation? by mutableStateOf(null)
         private set
-
-    /** Returns [outcome] once, so that the screen is left only once. */
-    fun takeOutcome(): Outcome? = outcome.takeUnless { taken }?.also { taken = true }
 
     protected fun finish(result: Outcome) {
         if (outcome == null) outcome = result

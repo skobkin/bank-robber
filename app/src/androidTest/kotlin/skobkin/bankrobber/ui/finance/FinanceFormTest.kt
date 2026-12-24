@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -120,6 +121,64 @@ class FinanceFormTest : FinanceUiTest() {
         }
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
+    }
+
+    @Test
+    fun removingAnAliasLeavesTheTextFields() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add account")
+        tap("Optional details")
+        repeat(3) { tap("Add alias") }
+        type("Alias 1", "*1234")
+        type("Alias 3", "Main")
+        type("Alias 2", "Salary")
+        await(field("Alias 2") and isFocused())
+
+        tapIcon("Remove alias 1")
+
+        // What is typed next must not end up in the alias that moved up.
+        await(field("Alias 2") and hasText("Main"))
+        rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
+    }
+
+    @Test
+    fun shortenedNotesAreNoLongerOfferedToCollapse() {
+        seed { it.addInstitution(institution, "Example Bank", List(8) { line -> "Line $line" }.joinToString("\n")) }
+        openInstitution("Example Bank")
+        tap("Show more")
+        awaitText("Show less")
+
+        tap("Edit")
+        type("Notes (optional)", "Short")
+        tap("Save")
+
+        awaitGone(field("Notes (optional)"))
+        awaitText("Short")
+        awaitGone(hasText("Show less") or hasText("Show more"))
+    }
+
+    @Test
+    fun hugeTextsInTheSearchFieldsAreCut() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Choose apps")
+        assertCut("Search by name or package")
+        tapIcon("Add package name")
+        assertCut("Package name")
+        tapInDialog("Cancel")
+        tapIcon("Back")
+
+        tap("Add account")
+        tap("Choose currency")
+        assertCut("Search currency")
+    }
+
+    /** A text as long as this one would not fit into saved state many times over. */
+    private fun assertCut(label: String) {
+        type(label, "x".repeat(20_000))
+        val kept = rule.onNode(field(label)).fetchSemanticsNode().config[SemanticsProperties.EditableText].length
+        assertTrue("$label keeps $kept characters", kept in 1..1_000)
     }
 
     @Test

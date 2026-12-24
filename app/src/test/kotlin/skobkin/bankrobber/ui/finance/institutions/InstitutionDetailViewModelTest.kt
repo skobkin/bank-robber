@@ -53,9 +53,8 @@ class InstitutionDetailViewModelTest {
         val model = model()
         model.delete()
         assertTrue(repository.catalog.institutions.isEmpty())
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
         model.delete()
-        assertNull(model.takeOutcome())
         assertEquals(1, repository.updates)
     }
 
@@ -72,7 +71,7 @@ class InstitutionDetailViewModelTest {
         val model = model()
         assertNull(model.outcome)
         repository.replace(FinanceCatalog())
-        assertEquals(Outcome.CLOSED, model.takeOutcome())
+        assertEquals(Outcome.CLOSED, model.outcome)
     }
 
     @Test

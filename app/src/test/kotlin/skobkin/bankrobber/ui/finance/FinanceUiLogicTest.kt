@@ -55,6 +55,7 @@ class FinanceUiLogicTest {
     fun aliasErrorGoesToTheFieldAtFault() {
         val aliases = listOf("*1234", " ", "*1234", "x".repeat(201))
         assertEquals(1, faultyAlias(aliases, Violation.AliasBlank))
+        assertEquals(1, faultyAlias(listOf("*1234", "\u200B"), Violation.AliasBlank))
         assertEquals(2, faultyAlias(aliases, Violation.AliasRepeated("*1234")))
         assertEquals(3, faultyAlias(aliases, Violation.TooLong(TextField.ALIAS, 200)))
         assertNull(faultyAlias(aliases, Violation.TooManyAliases(100)))

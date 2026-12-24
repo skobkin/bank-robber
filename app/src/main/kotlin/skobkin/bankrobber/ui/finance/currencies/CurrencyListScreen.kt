@@ -34,7 +34,9 @@ import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.BlockedDialog
 import skobkin.bankrobber.ui.finance.FinanceContent
+import skobkin.bankrobber.ui.finance.accountLabel
 import skobkin.bankrobber.ui.finance.describeAccount
+import skobkin.bankrobber.ui.finance.institutions.sortedByName
 
 @Composable
 fun CurrencyListScreen(
@@ -59,7 +61,9 @@ fun CurrencyListScreen(
             val currencies = remember(content.catalog) { content.catalog.currencies.values.sortedBy { it.code } }
             if (currencies.isEmpty()) {
                 Text(
-                    stringResource(R.string.currencies_empty),
+                    stringResource(
+                        if (content.readOnly) R.string.currencies_none_readable else R.string.currencies_empty,
+                    ),
                     Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 )
             } else {
@@ -126,7 +130,9 @@ private fun DeletionDialog(model: CurrencyListViewModel, ready: FinanceState.Rea
             BlockedDialog(
                 title = stringResource(R.string.currencies_blocked_title, it.code),
                 reason = stringResource(R.string.finance_currency_in_use),
-                names = catalog.accountsIn(deletion.id).map { account -> describeAccount(account, catalog) }.sorted(),
+                names = catalog.accountsIn(deletion.id)
+                    .sortedByName({ account -> accountLabel(account, catalog) }, { account -> account.id.value })
+                    .map { account -> describeAccount(account, catalog) },
                 onDismiss = model::dismiss,
             )
         }

@@ -111,6 +111,27 @@ class FinanceAppScreensTest : FinanceUiTest() {
         }
     }
 
+    @Test
+    fun coveredScreensOfAnErasedInstitutionLeaveAfterABackGesture() {
+        val institution = InstitutionId.random()
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add account")
+        tap("Choose currency")
+        tapInDialog("Add custom currency")
+        await(field("Code"))
+
+        breakStorage()
+        erase()
+        // A new currency depends on nothing that was erased, so its form stays.
+        await(field("Code"))
+
+        systemBackGesture()
+
+        awaitText("Add institution")
+        awaitText("Institutions")
+    }
+
     /** Makes the open storage unreadable, as far as the screens can tell. */
     private fun breakStorage() {
         runBlocking {

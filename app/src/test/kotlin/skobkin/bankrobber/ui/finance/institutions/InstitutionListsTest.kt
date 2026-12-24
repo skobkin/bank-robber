@@ -31,6 +31,14 @@ class InstitutionListsTest {
     }
 
     @Test
+    fun sortsLettersWithMarksNextToTheirBaseLetters() {
+        val marked = FinanceCatalog()
+            .addInstitution(first, "Zuno", null)
+            .addInstitution(second, "\u010cesk\u00e1", null)
+        assertEquals(listOf("\u010cesk\u00e1", "Zuno"), names(of = marked))
+    }
+
+    @Test
     fun searchesNamesAndNotesIgnoringCase() {
         assertEquals(listOf("Beta", "beta"), names(" BET "))
         assertEquals(listOf("alpha"), names("salary"))

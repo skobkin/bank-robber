@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -20,13 +21,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import skobkin.bankrobber.R
 import skobkin.bankrobber.ui.finance.refusal
 
-/** Calls [onOutcome] once, when the screen is done. */
+/**
+ * Calls [onOutcome] when the screen is done, and again whenever its lifecycle state changes. Navigation
+ * ignores the call while another screen is on top: this one also shows during a back gesture from there
+ * and while it fades out.
+ */
 @Composable
 internal fun LeaveEffect(model: EntityViewModel, onOutcome: (Outcome) -> Unit) {
-    LaunchedEffect(model.outcome) { model.takeOutcome()?.let(onOutcome) }
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    LaunchedEffect(model.outcome, state) { model.outcome?.let(onOutcome) }
 }
 
 /** A row that opens something: a title and, below it, what tells it apart. */

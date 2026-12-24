@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +31,7 @@ import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.FinanceContent
+import skobkin.bankrobber.ui.selectedMark
 
 @Composable
 fun InstitutionListScreen(
@@ -75,12 +75,8 @@ fun InstitutionListScreen(
                     TextButton(onClick = onCurrencies) { Text(stringResource(R.string.institutions_currencies)) }
                 }
                 if (rows.isEmpty()) {
-                    val message = when {
-                        none -> R.string.institutions_empty
-                        model.query.isNotBlank() -> R.string.institutions_no_match
-                        model.showArchived -> R.string.institutions_none_archived
-                        else -> R.string.institutions_all_archived
-                    }
+                    val message =
+                        emptyInstitutionsText(none, model.query.isNotBlank(), model.showArchived, ready.readOnly)
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -127,11 +123,6 @@ private fun ArchiveChip(label: Int, selected: Boolean, onClick: () -> Unit) {
         selected = selected,
         onClick = onClick,
         label = { Text(stringResource(label)) },
-        // Selection must not be shown by colour alone.
-        leadingIcon = if (selected) {
-            { Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(18.dp)) }
-        } else {
-            null
-        },
+        leadingIcon = selectedMark(selected),
     )
 }

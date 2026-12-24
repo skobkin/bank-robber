@@ -80,7 +80,7 @@ class CardFormViewModel(
         )
     }
 
-    fun isDirty(catalog: FinanceCatalog): Boolean = form(catalog) != stored(catalog)
+    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
 
     /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean =
