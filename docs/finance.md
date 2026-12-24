@@ -35,6 +35,9 @@ Institution ── 0..n package names
   currency or from a card.
 - Aliases are kept exactly as typed. Blank aliases and exact duplicates within one entity are
   rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
+- Accounts with the same institution name, name and currency, and cards with the same institution
+  name, name and digits, are shown with an alias or a first line of notes the others do not have, or
+  else with the beginning of their ID. Nothing is stored for this.
 - Of a card number only the last four digits can be stored, as text, so `0042` stays `0042`. There is
   no field for the full number, expiry date, PIN or CVV.
 - An institution and a card need only a name, an account a name and a currency, and a currency a code,

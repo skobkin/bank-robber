@@ -48,6 +48,7 @@
 
     <string name="finance_archived_mark">%1$s (archived)</string>
     <string name="finance_card_ending">ends in %1$s</string>
+    <string name="finance_id_part">ID %1$s</string>
 
     <string name="finance_name_blank">Enter a name</string>
     <plurals name="finance_name_too_long">

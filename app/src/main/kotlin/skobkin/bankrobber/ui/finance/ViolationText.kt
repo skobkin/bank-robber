@@ -6,11 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import skobkin.bankrobber.R
-import skobkin.bankrobber.finance.Account
-import skobkin.bankrobber.finance.Card
 import skobkin.bankrobber.finance.EntityKind
-import skobkin.bankrobber.finance.FinanceCatalog
-import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.TextField
 import skobkin.bankrobber.finance.Violation
 
@@ -66,33 +62,3 @@ fun violationText(violation: Violation): String = when (val message = violationM
         if (message.argument == null) stringResource(message.id) else stringResource(message.id, message.argument)
     is ViolationMessage.Counted -> pluralStringResource(message.id, message.count, message.count)
 }
-
-private const val SEPARATOR = " \u00b7 "
-
-/** Institution, name and currency code, to tell apart accounts of the same name. */
-internal fun accountLabel(account: Account, catalog: FinanceCatalog): String = listOfNotNull(
-    catalog.institutions[account.institutionId]?.name,
-    account.name,
-    catalog.currencies[account.currencyId]?.code,
-).joinToString(SEPARATOR)
-
-/** [lastFour] is the card's digits already worded, null for a card without them. */
-internal fun cardLabel(card: Card, catalog: FinanceCatalog, lastFour: String?): String =
-    listOfNotNull(catalog.institutions[card.institutionId]?.name, card.name, lastFour).joinToString(SEPARATOR)
-
-@Composable
-fun describeAccount(account: Account, catalog: FinanceCatalog): String =
-    markArchived(accountLabel(account, catalog), catalog.isArchived(account))
-
-@Composable
-fun describeCard(card: Card, catalog: FinanceCatalog): String {
-    val lastFour = card.lastFour?.let { stringResource(R.string.finance_card_ending, it) }
-    return markArchived(cardLabel(card, catalog, lastFour), catalog.isArchived(card))
-}
-
-@Composable
-fun describeInstitution(institution: Institution): String = markArchived(institution.name, institution.archived)
-
-@Composable
-private fun markArchived(label: String, archived: Boolean): String =
-    if (archived) stringResource(R.string.finance_archived_mark, label) else label

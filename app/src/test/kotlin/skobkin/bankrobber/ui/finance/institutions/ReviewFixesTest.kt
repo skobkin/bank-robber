@@ -17,9 +17,11 @@ import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.ui.finance.CurrencyChoice
+import skobkin.bankrobber.ui.finance.Distinction
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.canAddAlias
+import skobkin.bankrobber.ui.finance.distinction
 
 class ReviewFixesTest {
     @get:Rule
@@ -274,10 +276,9 @@ class ReviewFixesTest {
         val catalog = sample()
             .addAccount(alias, BANK, AccountDetails("Twin", TOKENS, listOf("*1111", "*2"), "ignored"))
             .addAccount(notes, BANK, AccountDetails("Twin", TOKENS, notes = "Holiday\nmore"))
-        val offered = catalog.accountsOf(BANK)
-        fun hint(id: AccountId) = accountChoiceHint(catalog.accounts.getValue(id), offered)
-        assertEquals("*1111", hint(alias))
-        assertEquals("Holiday", hint(notes))
+        fun hint(id: AccountId) = distinction(catalog.accounts.getValue(id), catalog)
+        assertEquals(Distinction.Detail("*1111"), hint(alias))
+        assertEquals(Distinction.Detail("Holiday"), hint(notes))
         assertNull(hint(MAIN))
     }
 

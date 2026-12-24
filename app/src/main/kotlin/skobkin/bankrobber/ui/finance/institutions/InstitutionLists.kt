@@ -65,17 +65,6 @@ fun accountsOffered(
  */
 fun isLastFourInput(input: String): Boolean = input.length <= 4 && input.all { it in '0'..'9' }
 
-/**
- * What tells [account] apart from the other [offered] ones, null unless one of them has the same name
- * and currency.
- */
-fun accountChoiceHint(account: Account, offered: List<Account>): String? {
-    val twin = offered.any {
-        it.id != account.id && it.name == account.name && it.currencyId == account.currencyId
-    }
-    return if (twin) account.aliases.firstOrNull() ?: firstLine(account.notes) else null
-}
-
 /** Why the list shows no institution. A [readOnly] catalog may lack some that cannot be read. */
 @StringRes
 fun emptyInstitutionsText(none: Boolean, searching: Boolean, archived: Boolean, readOnly: Boolean): Int = when {

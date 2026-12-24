@@ -45,6 +45,8 @@ import skobkin.bankrobber.ui.finance.BlockedDialog
 import skobkin.bankrobber.ui.finance.FinanceContent
 import skobkin.bankrobber.ui.finance.describeAccount
 import skobkin.bankrobber.ui.finance.describeCard
+import skobkin.bankrobber.ui.finance.distinction
+import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.linkedAppCollection
 import skobkin.bankrobber.ui.finance.linkedAppNote
 
@@ -175,7 +177,8 @@ private fun InstitutionBody(
     if (accounts.isEmpty()) Text(stringResource(emptyAccountsText(catalog, institution.id, ready.readOnly)), inset)
     for (account in accounts) {
         val currency = catalog.currencies[account.currencyId]?.code
-        EntityRow(account.name, marked(currency, account.archived), onClick = { onOpenAccount(account.id) })
+        val details = joined(currency, distinctionText(distinction(account, catalog)))
+        EntityRow(account.name, marked(details, account.archived), onClick = { onOpenAccount(account.id) })
     }
     OutlinedButton(onClick = onAddAccount, enabled = canChange && !institution.archived, modifier = inset) {
         Text(stringResource(R.string.institutions_add_account))
@@ -186,7 +189,8 @@ private fun InstitutionBody(
     if (cards.isEmpty()) Text(stringResource(emptyCardsText(catalog, institution.id, ready.readOnly)), inset)
     for (card in cards) {
         val digits = card.lastFour?.let { stringResource(R.string.finance_card_ending, it) }
-        EntityRow(card.name, marked(digits, card.archived), onClick = { onOpenCard(card.id) })
+        val details = joined(digits, distinctionText(distinction(card, catalog)))
+        EntityRow(card.name, marked(details, card.archived), onClick = { onOpenCard(card.id) })
     }
     OutlinedButton(onClick = onAddCard, enabled = canChange && !institution.archived, modifier = inset) {
         Text(stringResource(R.string.institutions_add_card))
@@ -231,6 +235,9 @@ private fun Notes(notes: String, expanded: Boolean, onExpand: (Boolean) -> Unit,
         }
     }
 }
+
+private fun joined(vararg parts: String?): String? =
+    parts.filterNotNull().takeIf { it.isNotEmpty() }?.joinToString(" \u00b7 ")
 
 /** [text] with the archived mark, or the mark alone. */
 @Composable

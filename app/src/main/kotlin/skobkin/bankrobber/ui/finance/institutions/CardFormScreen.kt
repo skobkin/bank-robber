@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
@@ -34,6 +33,8 @@ import skobkin.bankrobber.ui.finance.FormScreen
 import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.NameField
 import skobkin.bankrobber.ui.finance.NotesField
+import skobkin.bankrobber.ui.finance.distinction
+import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.fieldError
 import skobkin.bankrobber.ui.finance.violationText
 
@@ -74,10 +75,7 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     val archivedAccount = (violation as? Violation.AccountArchived)?.let { catalog.accounts[it.account] }
     val offered = model.offeredAccounts(catalog)
     val message = if (archivedAccount != null) {
-        stringResource(
-            R.string.institutions_account_archived_named,
-            accountName(archivedAccount, offered, catalog),
-        )
+        stringResource(R.string.institutions_account_archived_named, accountName(archivedAccount, catalog))
     } else {
         violation?.let { violationText(it) }
     }
@@ -111,7 +109,7 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
     for (account in offered) {
         AccountCheckRow(
             label = accountChoiceLabel(account, catalog),
-            hint = accountChoiceHint(account, offered),
+            hint = distinctionText(distinction(account, catalog)),
             checked = account.id in form.accountIds,
             enabled = enabled,
             onChange = { model.setLinked(account.id, it) },
@@ -149,10 +147,11 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
 }
 
 /** The account within a sentence: name, currency and what tells it apart. */
-private fun accountName(account: Account, offered: List<Account>, catalog: FinanceCatalog): String = listOfNotNull(
+@Composable
+private fun accountName(account: Account, catalog: FinanceCatalog): String = listOfNotNull(
     account.name,
     catalog.currencies[account.currencyId]?.code,
-    accountChoiceHint(account, offered),
+    distinctionText(distinction(account, catalog)),
 ).joinToString(" \u00b7 ")
 
 @Composable
@@ -200,12 +199,7 @@ private fun AccountCheckRow(
         Column(Modifier.weight(1f)) {
             Text(label)
             if (hint != null) {
-                Text(
-                    hint,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
