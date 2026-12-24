@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isFocused
@@ -94,6 +95,31 @@ class FinanceFormTest : FinanceUiTest() {
         await(field("Name") and hasError("Enter a name"))
         awaitThat { rule.onNode(field("Name")).isDisplayed() }
         await(field("Name") and isFocused())
+        rule.waitForIdle()
+        rule.onNode(field("Name")).assertIsDisplayed()
+    }
+
+    @Test
+    fun refusedSaveWithoutAFieldAtFaultLeavesTheTextFields() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add account")
+        type("Name", "Everyday")
+        tap("Optional details")
+        repeat(6) { tap("Add alias") }
+        repeat(6) { type("Alias ${it + 1}", "*000$it") }
+        type("Notes (optional)", "Synthetic notes")
+        val currency = hasText("Choose currency") and hasError("Choose a currency")
+
+        tap("Save")
+
+        await(currency)
+        // Waited for, because waitForIdle may return while the closing keyboard still resizes the form.
+        awaitThat {
+            rule.onNode(currency).isDisplayed() && rule.onNode(hasText("Choose a currency")).isDisplayed()
+        }
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
     }
 
     @Test
