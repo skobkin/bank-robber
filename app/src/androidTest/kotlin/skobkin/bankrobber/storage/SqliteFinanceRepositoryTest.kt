@@ -719,8 +719,11 @@ class SqliteFinanceRepositoryTest {
         assertEquals(FinanceState.Ready(sample(FinanceCatalog())), opened().state.value)
     }
 
-    @Test
-    fun aKeyThatStartsFailingAfterOpeningIsNotReplaced() = test {
+    /** Stores [content], then lets the key stop working in a repository that is open: [change] must fail. */
+    private suspend fun assertKeptWhenItStartsFailing(
+        content: (FinanceCatalog) -> FinanceCatalog,
+        change: (FinanceCatalog) -> FinanceCatalog,
+    ) {
         // Held by the repository once it is open, so it is the key itself that has to stop working.
         val key = BreakableKey()
         var created = 0
@@ -730,19 +733,39 @@ class SqliteFinanceRepositoryTest {
             override fun create(): SecretKey = keys.create().also { created++ }
         }
         val first = open(source)
-        first.update(::sample)
+        first.update(content)
         first.close()
         val repository = opened(source)
-        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+        assertEquals(FinanceState.Ready(content(FinanceCatalog())), repository.state.value)
         val before = rows()
 
         key.readsLeft = 0
-        val error = runCatching {
-            repository.update { it.editInstitution(institutionA, "Renamed", null) }
-        }.exceptionOrNull()
+        val error = runCatching { repository.update(change) }.exceptionOrNull()
         assertTrue("$error", error is KeystoreUnavailableException)
         assertEquals(0, created)
         assertEquals(before, rows())
+        repository.close()
+    }
+
+    @Test
+    fun aKeyThatStartsFailingAfterOpeningIsNotReplaced() = test {
+        assertKeptWhenItStartsFailing(::sample) { it.editInstitution(institutionA, "Renamed", null) }
+    }
+
+    @Test
+    fun aSingleStoredCurrencyKeepsItsKey() = test {
+        assertKeptWhenItStartsFailing(
+            { it.addCustomCurrency(currencyX, CurrencyDetails("POINTS", "Bonus points", "pts", 0)) },
+            { it.addInstitution(institutionA, "Example Bank", null) },
+        )
+    }
+
+    @Test
+    fun aSingleStoredInstitutionKeepsItsKey() = test {
+        assertKeptWhenItStartsFailing(
+            { it.addInstitution(institutionA, "Example Bank", null) },
+            { it.editInstitution(institutionA, "Renamed", null) },
+        )
     }
 
     @Test
