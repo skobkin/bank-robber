@@ -1,0 +1,195 @@
+package skobkin.bankrobber.ui.finance
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.InstitutionId
+
+@RunWith(AndroidJUnit4::class)
+class FinanceFormTest : FinanceUiTest() {
+    private val institution = InstitutionId.random()
+    private val everyday = AccountId.random()
+    private val savings = AccountId.random()
+
+    @Test
+    fun cardKeepsDigitsAliasesAndLinksToTwoCurrencies() {
+        seed {
+            it.addInstitution(institution, "Example Bank", null)
+                .account(everyday, institution, "Everyday", "EUR")
+                .account(savings, institution, "Savings", "USD")
+        }
+        openInstitution("Example Bank")
+        tap("Add card")
+        type("Name", "Travel")
+        type("Last four digits (optional)", "0042")
+        val everydayBox = hasText("Everyday \u00b7 EUR") and isToggleable()
+        val savingsBox = hasText("Savings \u00b7 USD") and isToggleable()
+        tap(everydayBox)
+        tap(savingsBox)
+        tap("Optional details")
+        tap("Add alias")
+
+        tap("Save")
+        await(field("Alias 1") and hasError("An alias cannot be empty. Fill it in or remove it."))
+
+        type("Alias 1", "*0042")
+        tap("Add alias")
+        type("Alias 2", "*0042")
+        tap("Save")
+        await(field("Alias 2") and hasError("\u201c*0042\u201d is entered twice"))
+
+        type("Alias 2", "Travel card")
+        awaitGone(anyError)
+        tap("Save")
+        awaitText("ends in 0042")
+        val card = catalog.cards.values.single()
+        assertEquals("0042", card.lastFour)
+        assertEquals(setOf(everyday, savings), card.accountIds)
+        assertEquals(listOf("*0042", "Travel card"), card.aliases)
+
+        tap("Travel")
+        await(everydayBox and isOn())
+        tap(savingsBox)
+        await(savingsBox and isOff())
+        tapIcon("Remove alias 1")
+        tap("Add alias")
+        type("Alias 2", "Virtual")
+        tap("Save")
+        awaitText("Accounts")
+
+        val edited = catalog.cards.values.single()
+        assertEquals(setOf(everyday), edited.accountIds)
+        assertEquals(listOf("Travel card", "Virtual"), edited.aliases)
+        assertEquals("0042", edited.lastFour)
+        assertEquals(2, catalog.accounts.size)
+    }
+
+    @Test
+    fun refusedSaveScrollsToTheFieldAtFault() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add card")
+        tap("Optional details")
+        repeat(6) { tap("Add alias") }
+        repeat(6) { type("Alias ${it + 1}", "*000$it") }
+        type("Notes (optional)", "Synthetic notes")
+        rule.onNode(field("Name")).assertIsNotDisplayed()
+
+        // The save action is in the top bar, so tapping it scrolls nothing by itself.
+        tap("Save")
+
+        await(field("Name") and hasError("Enter a name"))
+        awaitThat { rule.onNode(field("Name")).isDisplayed() }
+    }
+
+    @Test
+    fun customCurrencyIsMadeFromTheAccountFormAndSelectedThere() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add account")
+        type("Name", "Tokens")
+        tap("Choose currency")
+        tapInDialog("Add custom currency")
+        type("Code", "eur")
+        type("Name", "Test coin")
+        type("Decimal places", "8")
+        tap("Save")
+        await(field("Code") and hasError("EUR is on the ISO list. Choose it as the currency of an account instead."))
+
+        type("Code", "tst")
+        rule.activityRule.scenario.recreate()
+        await(field("Name") and hasText("Test coin"))
+        tap("Save")
+
+        awaitText("Currency: TST \u00b7 Test coin")
+        node(field("Name") and hasText("Tokens")).assertIsDisplayed()
+        tap("Save")
+        awaitText("Accounts")
+
+        val currency = catalog.currencies.values.single()
+        assertEquals("TST", currency.code)
+        val account = catalog.accounts.values.single()
+        assertEquals("Tokens", account.name)
+        assertEquals(currency.id, account.currencyId)
+    }
+
+    @Test
+    fun currencyMadeFromTheListReturnsThere() {
+        openFinance()
+        tap("Currencies")
+        tapIcon("Add custom currency")
+        type("Code", "tst")
+        type("Name", "Test coin")
+        type("Decimal places", "2")
+        tap("Save")
+
+        await(hasContentDescription("Delete TST"))
+        tapIcon("Back")
+        awaitText("Add institution")
+    }
+
+    @Test
+    fun invalidInputIsReportedAtItsField() {
+        openFinance()
+        tap("Add institution")
+        tap("Save")
+        await(field("Name") and hasError("Enter a name"))
+        type("Name", "Example Bank")
+        awaitGone(anyError)
+        tap("Save")
+
+        tap("Add account")
+        type("Name", "Everyday")
+        tap("Save")
+        await(hasText("Choose currency") and hasError("Choose a currency"))
+        tap("Choose currency")
+        type("Search currency", "EUR")
+        tap(hasText("EUR") and isSelectable())
+        awaitGone(anyError)
+        tapIcon("Back")
+        tapInDialog("Discard")
+
+        tap("Add card")
+        type("Name", "Travel")
+        type("Last four digits (optional)", "123")
+        tap("Save")
+        await(
+            field("Last four digits (optional)") and
+                hasError("Enter exactly four digits, or leave the field empty"),
+        )
+        assertTrue(catalog.accounts.isEmpty())
+        assertTrue(catalog.cards.isEmpty())
+    }
+
+    @Test
+    fun leavingWithUnsavedChangesAsksFirst() {
+        openFinance()
+        tap("Add institution")
+        type("Name", "Draft Bank")
+
+        rule.activityRule.scenario.recreate()
+        await(field("Name") and hasText("Draft Bank"))
+
+        systemBack()
+        awaitText("Discard changes?")
+        tapInDialog("Cancel")
+        await(field("Name") and hasText("Draft Bank"))
+
+        tapIcon("Back")
+        tapInDialog("Discard")
+        awaitText("Add institution")
+        assertTrue(catalog.institutions.isEmpty())
+    }
+}

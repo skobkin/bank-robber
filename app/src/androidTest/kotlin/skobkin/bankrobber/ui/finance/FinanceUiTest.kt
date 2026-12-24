@@ -1,0 +1,137 @@
+package skobkin.bankrobber.ui.finance
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import skobkin.bankrobber.BankRobberApp
+import skobkin.bankrobber.MainActivity
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.settings.AppSettings
+import skobkin.bankrobber.storage.FinanceState
+
+/** Drives the real activity of the device test build, starting from an empty finance storage. */
+@OptIn(ExperimentalTestApi::class)
+abstract class FinanceUiTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    protected val app =
+        InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BankRobberApp
+    protected val container get() = app.container
+
+    init {
+        // Never erase the data of a collecting install.
+        check(app.packageName.endsWith(".devicetest")) { "Not the device test build" }
+    }
+
+    @Before
+    fun emptyStorage() = clear()
+
+    @After
+    fun removeData() = clear()
+
+    private fun clear() = runBlocking {
+        container.finance.reset()
+        assertTrue(container.settings.update { AppSettings() })
+    }
+
+    protected val catalog: FinanceCatalog
+        get() = (container.finance.state.value as FinanceState.Ready).catalog
+
+    protected fun seed(transform: (FinanceCatalog) -> FinanceCatalog) = runBlocking {
+        container.finance.update(transform)
+    }
+
+    protected fun FinanceCatalog.account(
+        id: AccountId,
+        institution: InstitutionId,
+        name: String,
+        code: String,
+    ): FinanceCatalog {
+        val next = useTemplate(checkNotNull(IsoCurrencies.find(code)), CurrencyId.random())
+        return next.addAccount(id, institution, AccountDetails(name, checkNotNull(next.currencyByCode(code)).id))
+    }
+
+    protected fun await(matcher: SemanticsMatcher) = rule.waitUntilAtLeastOneExists(matcher, TIMEOUT)
+
+    protected fun awaitText(text: String) = await(hasText(text))
+
+    protected fun awaitGone(matcher: SemanticsMatcher) = rule.waitUntilDoesNotExist(matcher, TIMEOUT)
+
+    protected fun awaitThat(condition: () -> Boolean) = rule.waitUntil(TIMEOUT) { condition() }
+
+    /** The only node that matches, scrolled into view where something can scroll. */
+    protected fun node(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        await(matcher)
+        val found = rule.onNode(matcher)
+        if (rule.onAllNodes(matcher and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) {
+            found.performScrollTo()
+        }
+        return found
+    }
+
+    protected fun tap(matcher: SemanticsMatcher) {
+        node(matcher).performClick()
+        rule.waitForIdle()
+    }
+
+    /** A button or row, outside of dialogs. */
+    protected fun tap(text: String) = tap(hasText(text) and hasClickAction() and !hasAnyAncestor(isDialog()))
+
+    protected fun tapInDialog(text: String) =
+        tap(hasText(text) and hasClickAction() and hasAnyAncestor(isDialog()))
+
+    protected fun tapIcon(description: String) = tap(hasContentDescription(description))
+
+    protected fun field(label: String) = hasText(label) and hasSetTextAction()
+
+    protected fun type(label: String, text: String) {
+        node(field(label)).performTextReplacement(text)
+        rule.waitForIdle()
+    }
+
+    protected val anyError = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+
+    protected fun hasError(message: String) = SemanticsMatcher.expectValue(SemanticsProperties.Error, message)
+
+    protected fun systemBack() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    protected fun openFinance() = tap(FINANCE)
+
+    protected fun openInstitution(name: String) {
+        openFinance()
+        tap(name)
+        awaitText("Accounts")
+    }
+
+    protected companion object {
+        const val FINANCE = "Institutions and accounts"
+        const val TIMEOUT = 15_000L
+    }
+}
