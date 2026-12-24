@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -140,6 +142,27 @@ class FinanceFormTest : FinanceUiTest() {
         // What is typed next must not end up in the alias that moved up.
         await(field("Alias 2") and hasText("Main"))
         rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFieldOfOneLineShowsAllOfAPastedText() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add card")
+        type("Name", "Travel\ncard\n")
+        await(field("Name") and hasText("Travel card"))
+        tap("Optional details")
+        tap("Add alias")
+        type("Alias 1", "*0042\n")
+        await(field("Alias 1") and hasText("*0042"))
+        type("Notes (optional)", "One\nTwo")
+        tap("Save")
+        awaitText("Accounts")
+
+        val card = catalog.cards.values.single()
+        assertEquals("Travel card", card.name)
+        assertEquals(listOf("*0042"), card.aliases)
+        assertEquals("One\nTwo", card.notes)
     }
 
     @Test
@@ -278,5 +301,26 @@ class FinanceFormTest : FinanceUiTest() {
         tapInDialog("Discard")
         awaitText("Add institution")
         assertTrue(catalog.institutions.isEmpty())
+    }
+
+    @Test
+    fun aDiscardedFormIsNotSavedWhileItFadesOut() {
+        openFinance()
+        tap("Add institution")
+        type("Name", "Draft Bank")
+        tapIcon("Back")
+        awaitText("Discard changes?")
+
+        rule.mainClock.autoAdvance = false
+        rule.onNode(hasText("Discard") and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(200)
+        // The form is still there and lies above the list.
+        rule.onNode(hasText("Save") and hasClickAction()).performClick()
+        rule.mainClock.autoAdvance = true
+
+        awaitGone(field("Name"))
+        // Waits for a change that may still be on its way.
+        seed { it }
+        assertEquals(emptyList<String>(), catalog.institutions.values.map { it.name })
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.finance.TextField
@@ -77,7 +78,7 @@ internal fun canErase(state: FinanceState): Boolean = when (state) {
     is FinanceState.Ready -> state.readOnly
 }
 
-/** As [clearingNeedsTick]. [problem] is null for unreadable records, next to which there are readable ones. */
+/** As [clearingNeedsTick]. [problem] is null for unreadable records, next to which there may be readable ones. */
 internal fun eraseNeedsTick(problem: StorageProblem?, sdk: Int): Boolean =
     problem == null || clearingNeedsTick(problem, sdk)
 
@@ -225,7 +226,11 @@ fun FormScreen(
         onBack = leave,
         actions = {
             val ready = state as? FinanceState.Ready
-            TextButton(onClick = onSave, enabled = ready != null && model.canChange(ready)) {
+            // The form still takes taps while it fades out, when what was typed may have been discarded.
+            TextButton(
+                onClick = dropUnlessStarted(block = onSave),
+                enabled = ready != null && model.canChange(ready),
+            ) {
                 Text(stringResource(R.string.finance_save))
             }
         },
@@ -362,6 +367,18 @@ internal fun capInput(new: String, old: String, limit: Int): String {
     return new.take(if (new[cap - 1].isHighSurrogate()) cap - 1 else cap)
 }
 
+private val LINE_BREAK = Regex("\r\n|[\n\u000B\u000C\r\u0085\u2028\u2029]")
+
+/**
+ * [capInput] for a field of one line. It would show only the first line of a pasted text but hand on
+ * all of it, so line breaks inside become spaces and those at the ends are dropped: what is stored
+ * is what is shown. The cut comes last, so that what it leaves is still over [limit].
+ */
+internal fun lineInput(new: String, old: String, limit: Int): String {
+    val lines = new.split(LINE_BREAK).dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
+    return capInput(lines.joinToString(" "), old, limit)
+}
+
 @Composable
 fun NameField(
     value: String,
@@ -374,7 +391,7 @@ fun NameField(
     val readOnly = LocalReadOnly.current
     OutlinedTextField(
         value = value,
-        onValueChange = { onValueChange(capInput(it, value, Limits.NAME)) },
+        onValueChange = { onValueChange(lineInput(it, value, Limits.NAME)) },
         label = { Text(label) },
         singleLine = true,
         enabled = enabled || readOnly,
@@ -449,7 +466,7 @@ fun AliasEditor(
                 OutlinedTextField(
                     value = alias,
                     onValueChange = { typed ->
-                        onChange(aliases.toMutableList().also { it[index] = capInput(typed, alias, Limits.ALIAS) })
+                        onChange(aliases.toMutableList().also { it[index] = lineInput(typed, alias, Limits.ALIAS) })
                     },
                     label = { Text(stringResource(R.string.finance_alias, index + 1)) },
                     singleLine = true,

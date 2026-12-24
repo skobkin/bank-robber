@@ -33,8 +33,9 @@ Institution ── 0..n package names
   own institution.
 - A card link means "this card may use this account". The app does not deduce an account from a
   currency or from a card.
-- Aliases are kept exactly as typed. Blank aliases and exact duplicates within one entity are
-  rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
+- Aliases are kept exactly as typed. Only line breaks in a pasted text become spaces, or are dropped
+  at its ends, because the field has one line. Blank aliases and exact duplicates within one entity
+  are rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
 - Accounts with the same institution name, name and currency, and cards with the same institution
   name, name and digits, are shown with an alias or a first line of notes the others do not have, or
   else with the beginning of their ID. Nothing is stored for this.

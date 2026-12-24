@@ -82,6 +82,25 @@ class FinanceUiLogicTest {
     }
 
     @Test
+    fun aFieldOfOneLineHandsOnWhatItShows() {
+        val inputs = mapOf(
+            "" to "",
+            // What can be typed stays as it is, spaces included.
+            " *1234  " to " *1234  ",
+            "*1234\n" to "*1234",
+            "*1234\nPurchase 250.00" to "*1234 Purchase 250.00",
+            "\r\n*1234\r\nPurchase 250.00\r\n" to "*1234 Purchase 250.00",
+            "\n a\n\nb \n" to " a  b ",
+            "a\rb\u000Bc\u000Cd\u0085e\u2028f\u2029g" to "a b c d e f g",
+            "\n\r\n\u2029" to "",
+        )
+        for ((input, expected) in inputs) assertEquals(expected, lineInput(input, "", 200))
+        // The cut comes last, so that a huge paste is still too long.
+        val cut = lineInput("x".repeat(200) + "\n".repeat(250) + "x", "", 200)
+        assertEquals("x".repeat(200) + " ".repeat(200), cut)
+    }
+
+    @Test
     fun entitiesOfTheSameNameAreToldApart() {
         val bank = InstitutionId.random()
         val euro = CurrencyId.random()

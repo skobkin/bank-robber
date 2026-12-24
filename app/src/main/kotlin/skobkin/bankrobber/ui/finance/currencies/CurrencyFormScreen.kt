@@ -20,9 +20,9 @@ import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.finance.FormScreen
 import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.NameField
-import skobkin.bankrobber.ui.finance.capInput
 import skobkin.bankrobber.ui.finance.errorText
 import skobkin.bankrobber.ui.finance.fieldError
+import skobkin.bankrobber.ui.finance.lineInput
 import skobkin.bankrobber.ui.finance.violationText
 
 /** More digits than any accepted precision has, and few enough for saved state. */
@@ -91,7 +91,7 @@ private fun CurrencyTextField(
     val locked = LocalReadOnly.current
     OutlinedTextField(
         value = value,
-        onValueChange = { model.edit(field, capInput(it, value, limit)) },
+        onValueChange = { model.edit(field, lineInput(it, value, limit)) },
         label = { Text(label) },
         singleLine = true,
         readOnly = readOnly || locked,
