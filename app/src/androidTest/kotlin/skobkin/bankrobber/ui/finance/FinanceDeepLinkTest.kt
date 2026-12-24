@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -51,12 +52,15 @@ class FinanceDeepLinkTest {
         // Not ActivityScenario: it knows its activity by the intent, whose extras the activity drops.
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val started = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-        app.startActivity(link)
-        val activity = checkNotNull(instrumentation.waitForMonitorWithTimeout(started, 15_000))
+        var activity: Activity? = null
         try {
+            app.startActivity(link)
+            activity = checkNotNull(instrumentation.waitForMonitorWithTimeout(started, 15_000))
             rule.waitUntilAtLeastOneExists(hasText("Institutions and accounts"), 15_000)
+            rule.waitForIdle()
+            rule.onNode(hasText("Example Bank")).assertDoesNotExist()
         } finally {
-            activity.finish()
+            activity?.finish()
             instrumentation.removeMonitor(started)
         }
     }

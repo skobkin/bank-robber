@@ -137,7 +137,7 @@ private fun SystemBarIcons() {
     val view = LocalView.current
     val dark = isSystemInDarkTheme()
     SideEffect {
-        val window = (view.parent as DialogWindowProvider).window
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).run {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

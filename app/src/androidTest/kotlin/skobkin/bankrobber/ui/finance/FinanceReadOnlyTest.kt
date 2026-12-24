@@ -29,7 +29,7 @@ class FinanceReadOnlyTest : FinanceUiTest() {
         seed {
             it.addInstitution(institution, "Example Bank", "Synthetic notes")
                 .account(account, institution, "Everyday", "EUR")
-                .addCard(CardId.random(), institution, CardDetails("Travel"))
+                .addCard(CardId.random(), institution, CardDetails("Travel", aliases = listOf("*0042"), notes = "Card notes"))
         }
         val file = File(app.noBackupFilesDir, "finance.db")
         damage(file, account)
@@ -50,7 +50,11 @@ class FinanceReadOnlyTest : FinanceUiTest() {
 
         tap("Travel")
         // Legible, so not disabled, while nothing can be saved.
-        node(hasText("Name") and hasText("Travel")).assertIsEnabled()
+        for (label in listOf("Name", "Last four digits (optional)", "Alias 1", "Notes (optional)")) {
+            node(hasText(label)).assertIsEnabled()
+            // Without a text action it cannot be edited.
+            rule.onNode(field(label)).assertDoesNotExist()
+        }
         for (action in listOf("Save", "Archive", "Delete")) {
             node(hasText(action) and hasClickAction()).assertIsNotEnabled()
         }
