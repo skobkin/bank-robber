@@ -118,7 +118,8 @@ belong together, but no name, code, digit or package.
 - **Changes.** `FinanceRepository.update` runs one change at a time against the last committed
   catalog and writes only the affected rows, in one transaction. The new state is published after the
   commit. A form changes only the details it shows: saving the name of an institution does not undo an
-  app link or an archiving done elsewhere.
+  app link or an archiving done elsewhere. A card form applies only the account links ticked or
+  cleared in it.
 - **Unreadable records.** If any record cannot be read, the whole catalog becomes read-only and says
   how many records are missing. Nothing is deleted or overwritten. Records that refer to an
   unreadable one are left out and counted too. A record with a field this version does not know is

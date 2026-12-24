@@ -9,6 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
@@ -163,5 +167,159 @@ class CardFormViewModelTest {
         repository.replace(FinanceCatalog())
         assertEquals(Outcome.CLOSED, existing.outcome)
         assertEquals(Outcome.CLOSED, new.outcome)
+    }
+
+    @Test
+    fun additionsHereAndElsewhereBothStay() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(SAVINGS, true)
+        changeElsewhere(add = setOf(THIRD))
+        model.save()
+        assertLinks(setOf(MAIN, SAVINGS, THIRD))
+    }
+
+    @Test
+    fun removalHereKeepsAnAdditionElsewhere() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(MAIN, false)
+        changeElsewhere(add = setOf(THIRD))
+        model.save()
+        assertLinks(setOf(THIRD))
+    }
+
+    @Test
+    fun additionHereDoesNotBringBackALinkRemovedElsewhere() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(SAVINGS, true)
+        changeElsewhere(remove = setOf(MAIN))
+        model.save()
+        assertLinks(setOf(SAVINGS))
+    }
+
+    @Test
+    fun mixedChangesOfBothSidesAreAllApplied() {
+        val model = editWithFour(setOf(MAIN, SAVINGS))
+        tickMixed(model)
+        changeMixedElsewhere()
+        assertEquals(setOf(THIRD, FOURTH), model.form(repository.catalog).accountIds)
+        model.save()
+        assertLinks(setOf(THIRD, FOURTH))
+    }
+
+    @Test
+    fun theSameChangeOnBothSidesSavesCleanly() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(SAVINGS, true)
+        model.setLinked(MAIN, false)
+        changeElsewhere(add = setOf(SAVINGS), remove = setOf(MAIN))
+        assertFalse(model.isDirty(repository.catalog))
+        model.save()
+        assertNull(model.violation)
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertLinks(setOf(SAVINGS))
+    }
+
+    @Test
+    fun restoredDraftIsAppliedToALaterChange() {
+        tickMixed(editWithFour(setOf(MAIN, SAVINGS)))
+        val restored = CardFormViewModel(repository, saved.restored(), CardTarget.Existing(DEBIT))
+        changeMixedElsewhere()
+        restored.save()
+        assertLinks(setOf(THIRD, FOURTH))
+    }
+
+    @Test
+    fun restoredDraftIsAppliedToAnEarlierChange() {
+        tickMixed(editWithFour(setOf(MAIN, SAVINGS)))
+        val handle = saved.restored()
+        changeMixedElsewhere()
+        CardFormViewModel(repository, handle, CardTarget.Existing(DEBIT)).save()
+        assertLinks(setOf(THIRD, FOURTH))
+    }
+
+    @Test
+    fun changeArrivingWhileTheSaveWaitsIsKept() {
+        val model = editWithFour(setOf(MAIN, SAVINGS))
+        tickMixed(model)
+        val gate = CompletableDeferred<Unit>()
+        repository.gate = gate
+        model.save()
+        changeMixedElsewhere()
+        gate.complete(Unit)
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertLinks(setOf(THIRD, FOURTH))
+    }
+
+    @Test
+    fun tickingAndClearingAgainLeavesNoDraft() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(SAVINGS, true)
+        model.setLinked(SAVINGS, false)
+        model.setLinked(MAIN, false)
+        model.setLinked(MAIN, true)
+        assertFalse(model.hasDraft())
+        assertFalse(model.isDirty(repository.catalog))
+        changeElsewhere(add = setOf(SAVINGS), remove = setOf(MAIN))
+        model.save()
+        assertLinks(setOf(SAVINGS))
+    }
+
+    @Test
+    fun tickedAccountDeletedElsewhereIsDroppedAndTheRestKept() {
+        val model = editWithFour(setOf(MAIN, SAVINGS))
+        tickMixed(model)
+        repository.replace(repository.catalog.deleteAccount(THIRD))
+        model.setLinked(FOURTH, true)
+        changeElsewhere(remove = setOf(SAVINGS))
+        model.save()
+        assertEquals(Violation.NotFound(EntityKind.ACCOUNT), model.violation)
+        assertEquals(FormField.ACCOUNTS, fieldOf(model.violation!!))
+        assertEquals(setOf(FOURTH), model.form(repository.catalog).accountIds)
+        model.save()
+        assertLinks(setOf(FOURTH))
+    }
+
+    @Test
+    fun tickedAccountLinkedAndArchivedElsewhereSaves() {
+        val model = editWithFour(setOf(MAIN))
+        model.setLinked(SAVINGS, true)
+        changeElsewhere(add = setOf(SAVINGS))
+        repository.replace(repository.catalog.setAccountArchived(SAVINGS, true))
+        model.save()
+        assertNull(model.violation)
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertLinks(setOf(MAIN, SAVINGS))
+    }
+
+    /** The form of the card with [linked], in a catalog of four accounts. */
+    private fun editWithFour(linked: Set<AccountId>): CardFormViewModel {
+        repository.replace(
+            sample()
+                .addAccount(THIRD, BANK, AccountDetails("Third", TOKENS))
+                .addAccount(FOURTH, BANK, AccountDetails("Fourth", TOKENS)),
+        )
+        changeElsewhere(add = linked)
+        return edit()
+    }
+
+    private fun changeElsewhere(add: Set<AccountId> = emptySet(), remove: Set<AccountId> = emptySet()) {
+        val card = repository.catalog.cards.getValue(DEBIT)
+        val details = CardDetails(card.name, card.lastFour, card.accountIds - remove + add)
+        repository.replace(repository.catalog.editCard(DEBIT, details))
+    }
+
+    private fun tickMixed(model: CardFormViewModel) {
+        model.setLinked(THIRD, true)
+        model.setLinked(MAIN, false)
+    }
+
+    private fun changeMixedElsewhere() = changeElsewhere(add = setOf(FOURTH), remove = setOf(SAVINGS))
+
+    private fun assertLinks(expected: Set<AccountId>) =
+        assertEquals(expected, repository.catalog.cards.getValue(DEBIT).accountIds)
+
+    private companion object {
+        val THIRD = AccountId.random()
+        val FOURTH = AccountId.random()
     }
 }

@@ -46,7 +46,9 @@ class CardFormViewModel(
     // Null while untouched. Only touched fields replace what is stored when saving.
     private var nameDraft: String? by saved.draft("name")
     private var lastFourDraft: String? by saved.draft("lastFour")
-    private var accountsDraft: ArrayList<String>? by saved.draft("accounts")
+    // Links are kept as what was ticked and cleared, so that saving leaves those of others alone.
+    private var addedDraft: ArrayList<String>? by saved.draft("accountsAdded")
+    private var removedDraft: ArrayList<String>? by saved.draft("accountsRemoved")
     private var aliasesDraft: ArrayList<String>? by saved.draft("aliases")
     private var notesDraft: String? by saved.draft("notes")
     private var expandedDraft: Boolean? by saved.draft("expanded")
@@ -74,7 +76,7 @@ class CardFormViewModel(
         return CardForm(
             nameDraft ?: stored.name,
             lastFourDraft ?: stored.lastFour,
-            accountsDraft?.mapTo(LinkedHashSet()) { AccountId(it) } ?: stored.accountIds,
+            stored.accountIds - ids(removedDraft) + ids(addedDraft),
             aliasesDraft ?: stored.aliases,
             notesDraft ?: stored.notes,
         )
@@ -84,7 +86,8 @@ class CardFormViewModel(
 
     /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean =
-        !ending && listOf(nameDraft, lastFourDraft, accountsDraft, aliasesDraft, notesDraft).any { it != null }
+        !ending &&
+            listOf(nameDraft, lastFourDraft, addedDraft, removedDraft, aliasesDraft, notesDraft).any { it != null }
 
     private fun stored(catalog: FinanceCatalog): CardForm = catalog.cards[id]?.let {
         CardForm(it.name, it.lastFour.orEmpty(), it.accountIds, it.aliases, it.notes.orEmpty())
@@ -116,9 +119,13 @@ class CardFormViewModel(
 
     fun setLinked(account: AccountId, linked: Boolean) {
         val catalog = currentCatalog() ?: return
-        val selected = form(catalog).accountIds
-        val next = if (linked) selected + account else selected - account
-        accountsDraft = ArrayList(next.map { it.value })
+        val stored = account in stored(catalog).accountIds
+        var added = ids(addedDraft) - account
+        var removed = ids(removedDraft) - account
+        if (linked && !stored) added = added + account
+        if (!linked && stored) removed = removed + account
+        addedDraft = draftOf(added)
+        removedDraft = draftOf(removed)
         edited(FormField.ACCOUNTS)
     }
 
@@ -192,8 +199,13 @@ class CardFormViewModel(
     /** A deleted account has no checkbox left to uncheck it with. */
     private fun dropMissingAccounts() {
         val catalog = currentCatalog() ?: return
-        accountsDraft = accountsDraft?.let { ids -> ArrayList(ids.filter { AccountId(it) in catalog.accounts }) }
+        addedDraft = draftOf(ids(addedDraft).filterTo(LinkedHashSet()) { it in catalog.accounts })
     }
+
+    private fun ids(draft: List<String>?): Set<AccountId> = draft.orEmpty().mapTo(LinkedHashSet()) { AccountId(it) }
+
+    private fun draftOf(ids: Set<AccountId>): ArrayList<String>? =
+        if (ids.isEmpty()) null else ArrayList(ids.map { it.value })
 
     private companion object {
         const val NEW_ID = "newId"
