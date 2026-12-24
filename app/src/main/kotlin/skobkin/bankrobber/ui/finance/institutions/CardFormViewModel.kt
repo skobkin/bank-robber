@@ -150,7 +150,6 @@ class CardFormViewModel(
     fun save() {
         if (ending || busy) return
         clearViolation()
-        lastFourRefused = false
         change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }) { catalog ->
             val form = form(catalog)
             val details = CardDetails(
@@ -191,6 +190,8 @@ class CardFormViewModel(
         report(violation)
         when (fieldOf(violation)) {
             FormField.ACCOUNTS -> if (violation is Violation.NotFound) dropMissingAccounts()
+            // Both are shown at that field, and the violation is the newer one.
+            FormField.LAST_FOUR -> lastFourRefused = false
             FormField.ALIASES, FormField.NOTES -> expandedDraft = true
             else -> Unit
         }

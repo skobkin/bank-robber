@@ -10,7 +10,10 @@ import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.ReadOnlyCatalogException
 
-/** In memory, with the contract of the real one: changes run one after another and all or nothing. */
+/**
+ * In memory. As in the real one, changes run one after another and all or nothing. Unlike there, a
+ * change runs on the caller's thread and can be cancelled, and a failed one leaves [state] as it is.
+ */
 class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : FinanceRepository {
     private val mutableState = MutableStateFlow<FinanceState>(FinanceState.Loading)
     override val state = mutableState.asStateFlow()
@@ -22,6 +25,9 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
     /** Thrown by [update] after the transform, so that nothing is changed. */
     var updateFailure: Exception? = null
     var resetFailure: Exception? = null
+
+    /** What [reset] ends with. */
+    var afterReset: FinanceState = FinanceState.Ready(FinanceCatalog())
 
     /** While set, [update] waits for it. */
     var gate: CompletableDeferred<Unit>? = null
@@ -66,6 +72,7 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
     override suspend fun reset() {
         resets++
         resetFailure?.let { throw it }
-        replace(FinanceCatalog())
+        stored = afterReset
+        mutableState.value = stored
     }
 }

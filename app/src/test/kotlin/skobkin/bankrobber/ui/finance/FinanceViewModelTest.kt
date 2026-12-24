@@ -140,7 +140,20 @@ class FinanceViewModelTest {
         model.reset()
         assertEquals(R.string.finance_failed_reset, model.error)
         repository.resetFailure = null
+        model.clearError()
         model.reset()
         assertEquals(emptyList<String>(), names)
+        assertNull(model.error)
+    }
+
+    @Test
+    fun resetReportsAStorageThatCannotBeSetUpAgain() {
+        repository.stored = FinanceState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
+        repository.afterReset = repository.stored
+        val model = Model(repository)
+        model.reset()
+        assertEquals(1, repository.resets)
+        assertEquals(R.string.finance_erased_not_opened, model.error)
+        assertFalse(model.busy)
     }
 }

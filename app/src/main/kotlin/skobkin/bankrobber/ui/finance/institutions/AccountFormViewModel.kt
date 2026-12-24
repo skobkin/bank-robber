@@ -80,7 +80,7 @@ class AccountFormViewModel(
         val stored = stored(catalog)
         return AccountForm(
             nameDraft ?: stored.name,
-            currencyDraft?.let(::choice) ?: stored.currency,
+            currencyDraft?.let { choice(it, catalog) } ?: stored.currency,
             aliasesDraft ?: stored.aliases,
             notesDraft ?: stored.notes,
         )
@@ -96,10 +96,14 @@ class AccountFormViewModel(
         AccountForm(it.name, CurrencyChoice.Stored(it.currencyId), it.aliases, it.notes.orEmpty())
     } ?: AccountForm()
 
-    private fun choice(text: String): CurrencyChoice? = if (text.startsWith(STORED)) {
+    /** An entry of the ISO list stands for the stored currency once its code is stored. */
+    private fun choice(text: String, catalog: FinanceCatalog): CurrencyChoice? = if (text.startsWith(STORED)) {
         CurrencyChoice.Stored(CurrencyId(text.removePrefix(STORED)))
     } else {
-        IsoCurrencies.find(text.removePrefix(TEMPLATE))?.let { CurrencyChoice.Template(it) }
+        IsoCurrencies.find(text.removePrefix(TEMPLATE))?.let { template ->
+            catalog.currencyByCode(template.code)?.let { CurrencyChoice.Stored(it.id) }
+                ?: CurrencyChoice.Template(template)
+        }
     }
 
     /** The institution of the account, null if either is not there. */

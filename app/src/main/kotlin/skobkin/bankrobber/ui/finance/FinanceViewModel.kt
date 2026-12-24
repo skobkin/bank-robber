@@ -44,7 +44,11 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
         check(now is FinanceState.Ready && !now.readOnly)
     }
 
-    fun reset() = exclusive(R.string.finance_failed_reset) { finance.reset() }
+    fun reset() = exclusive(R.string.finance_failed_reset) {
+        finance.reset()
+        // The data is gone by now, so this is not a failed erase.
+        if (finance.state.value !is FinanceState.Ready) error = R.string.finance_erased_not_opened
+    }
 
     /**
      * Applies [transform] to the committed catalog. A refusal by the catalog rules goes to

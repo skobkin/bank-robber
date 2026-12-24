@@ -52,8 +52,9 @@ The ISO 4217 list ships with the app as templates. Using one copies it into the 
 UUID, so a later version of the list never changes stored data. Custom currencies need no network.
 
 - Codes are compared after trimming and upper-casing with the root locale, and are stored in that
-  form. They have 1 to 20 characters without whitespace or invisible characters and are unique in the
-  catalog.
+  form. They have 1 to 20 characters and are unique in the catalog. Whitespace, invisible and
+  private-use characters, and non-spacing or enclosing marks are refused, because two codes could
+  look the same with them. So `É` is allowed as one character, but not as an `E` with a separate accent.
 - A custom currency cannot take a code from the ISO list; the list entry has to be used. If a later
   list adds a code that is already stored, the stored currency stays as it is. The code of a currency
   on the list cannot be edited, only its name, symbol and precision.

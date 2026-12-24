@@ -267,6 +267,8 @@ class ReviewFixesTest {
         val catalog = FinanceCatalog().addInstitution(BANK, "Example Bank", "\n  Joint  \nsecond")
         assertEquals("Joint", institutionRows(catalog, "", false).single().note)
         assertNull(firstLine(null))
+        assertEquals("Joint", firstLine("\u200B\n\uFEFF \nJoint"))
+        assertNull(firstLine("\u200B"))
     }
 
     @Test

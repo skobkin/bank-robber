@@ -8,6 +8,7 @@ import skobkin.bankrobber.finance.Card
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.showsNothing
 import java.text.Collator
 
 /**
@@ -16,7 +17,7 @@ import java.text.Collator
  */
 data class InstitutionRow(val institution: Institution, val accounts: Int, val cards: Int, val note: String?)
 
-fun firstLine(text: String?): String? = text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
+fun firstLine(text: String?): String? = text?.lineSequence()?.map { it.trim() }?.firstOrNull { !showsNothing(it) }
 
 /** In the alphabetical order of the user's language, ignoring case. */
 internal fun <T> List<T>.sortedByName(name: (T) -> String, id: (T) -> String): List<T> {

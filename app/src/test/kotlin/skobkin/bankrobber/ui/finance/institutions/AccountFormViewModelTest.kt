@@ -106,6 +106,19 @@ class AccountFormViewModelTest {
         assertEquals(Outcome.SAVED, again.outcome)
     }
 
+    /** The process may end after the state of the screen was written and before the form was left. */
+    @Test
+    fun formRestoredAfterItsSaveHasNothingToDiscard() {
+        val first = create()
+        first.fill()
+        val written = saved.restored()
+        first.save()
+        val restored = create(written)
+        val currency = repository.catalog.currencies.values.single()
+        assertEquals(AccountForm("Everyday", CurrencyChoice.Stored(currency.id)), restored.form(repository.catalog))
+        assertFalse(restored.isDirty(repository.catalog))
+    }
+
     @Test
     fun failedSaveStoresNothingAndCanBeRepeated() {
         val model = create()

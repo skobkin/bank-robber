@@ -211,7 +211,8 @@ class SqliteFinanceRepository(
         } catch (e: IllegalArgumentException) {
             return null
         }
-        // No key is involved from here on, so every failure is one of this record.
+        // No key is involved from here on, so every failure counts against this record alone. That goes
+        // for the query for its links as well: a damaged page there must not hide the other records.
         return try {
             // Unlike event payloads, strict: an unknown field would be dropped by the next change.
             val entity = Json.decodeFromString(serializer, plaintext.toString(Charsets.UTF_8))

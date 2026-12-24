@@ -68,6 +68,22 @@ class FinanceCatalogValidationTest {
         }
     }
 
+    /** Unicode calls them letters, marks or symbols, but nothing of them is seen. */
+    @Test
+    fun fillersAreInvisibleWhateverTheirCategory() {
+        val fillers = listOf(
+            "\u3164", "\uFFA0", "\u115F\u1160", "\u2800", "\u034F", "\u17B4", "\u17B5", "\u180B", "\uFE0F",
+            "\uDB40\uDD00",
+        )
+        for (filler in fillers) {
+            assertRefused(Violation.NameBlank, nameSavers(filler))
+            assertRefused(Violation.AliasBlank, aliasSavers(listOf("a", filler)))
+            assertEquals(Violation.CodeInvalid, violation { catalog.addCustomCurrency(custom, tether("USD$filler")) })
+        }
+        val heart = "\u2764\uFE0F"
+        assertEquals(heart, catalog.editInstitution(bank, heart, null).institutions.getValue(bank).name)
+    }
+
     @Test
     fun otherTextWithoutAVisibleCharacterIsBlankToo() {
         for (invisible in listOf("\u200B", "\uFEFF\u200D", " \u202E \u0007 ")) {

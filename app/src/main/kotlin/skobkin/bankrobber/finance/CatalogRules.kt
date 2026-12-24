@@ -35,7 +35,19 @@ internal fun refuse(violation: Violation): Nothing = throw RuleViolation(violati
 
 private fun isInvisible(codePoint: Int): Boolean = Character.isWhitespace(codePoint) ||
     Character.isSpaceChar(codePoint) ||
-    Character.getType(codePoint).toByte().let { it == Character.CONTROL || it == Character.FORMAT }
+    Character.getType(codePoint).toByte().let { it == Character.CONTROL || it == Character.FORMAT } ||
+    isFiller(codePoint)
+
+/**
+ * The empty Braille cell and what Unicode lists as Default_Ignorable_Code_Point outside of FORMAT:
+ * fillers of Hangul and Khmer, variation selectors, and numbers reserved for more of the kind.
+ */
+private fun isFiller(codePoint: Int): Boolean = when (codePoint) {
+    0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, in 0x180B..0x180F, 0x2065, 0x2800, 0x3164,
+    in 0xFE00..0xFE0F, 0xFFA0, in 0xFFF0..0xFFF8, in 0xE0000..0xE0FFF,
+    -> true
+    else -> false
+}
 
 /** Whether [text] is blank or made only of characters that show nothing. */
 internal fun showsNothing(text: String): Boolean = text.codePoints().allMatch(::isInvisible)
@@ -89,7 +101,7 @@ internal fun checkedLastFour(lastFour: String?): String? {
 internal fun checkedCode(code: String): String {
     val normalized = normalizeCurrencyCode(code)
     val unusable = normalized.codePoints().anyMatch {
-        Character.isWhitespace(it) || Character.getType(it).toByte() in refusedInCodes
+        isInvisible(it) || Character.getType(it).toByte() in refusedInCodes
     }
     if (normalized.length !in 1..Limits.CODE || unusable) refuse(Violation.CodeInvalid)
     return normalized

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -200,7 +201,8 @@ private fun InstitutionBody(
     SectionTitle(stringResource(R.string.institutions_apps_title), inset)
     if (institution.packages.isEmpty()) Text(stringResource(R.string.institutions_apps_empty), inset)
     for (packageName in institution.packages.sorted()) {
-        LinkedApp(packageName, settings, icons)
+        // Its label and icon belong to the app, not to the place in the list.
+        key(packageName) { LinkedApp(packageName, settings, icons) }
     }
     OutlinedButton(onClick = onApps, enabled = canChange, modifier = inset) {
         Text(stringResource(R.string.institutions_choose_apps))

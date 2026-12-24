@@ -101,8 +101,11 @@ class EntityLabelsTest {
         assertEquals(IdPart("1111"), spaced.of(one))
         // Stored records are not checked against the rules again, so a blank alias has to be passed over.
         val pair = base.main(one).main(two)
-        val blank = pair.accounts.getValue(one).copy(aliases = listOf(" \u00a0 ", " My \t card "))
+        val blank = pair.accounts.getValue(one).copy(aliases = listOf(" \u00a0 ", "\u3164", " My \t card "))
         assertEquals(Detail("My card"), pair.copy(accounts = pair.accounts + (one to blank)).of(one))
+        val unseen = base.main(one, notes = "\u200B\nHoliday").main(two, notes = "\uFEFF ")
+        assertEquals(Detail("Holiday"), unseen.of(one))
+        assertEquals(IdPart("2222"), unseen.of(two))
     }
 
     @Test

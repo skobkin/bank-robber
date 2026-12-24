@@ -49,14 +49,17 @@ class IsoCurrenciesTest {
     }
 
     @Test
-    fun knowsTheMinorUnitsOfCommonAndUnusualCurrencies() {
-        val expected = mapOf(
-            0 to "CLP ISK JPY KRW UGX VND XAF",
-            2 to "CHF CNY EUR GBP HUF MGA MRU RSD RUB USD VED XCG ZWG",
+    fun allButTheNamedCurrenciesHaveTwoMinorUnits() {
+        val others = mapOf(
+            0 to "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF",
             3 to "BHD IQD JOD KWD LYD OMR TND",
         )
-        for ((precision, codes) in expected) {
-            for (code in codes.split(" ")) assertEquals(code, precision, IsoCurrencies.find(code)?.precision)
+        for ((precision, codes) in others) {
+            assertEquals(codes, all.filter { it.precision == precision }.joinToString(" ") { it.code })
+        }
+        assertEquals(setOf(0, 2, 3), all.map { it.precision }.toSet())
+        for (code in "CHF CNY EUR GBP HUF MGA MRU RSD RUB USD VED XCG ZWG".split(" ")) {
+            assertEquals(code, 2, IsoCurrencies.find(code)?.precision)
         }
     }
 

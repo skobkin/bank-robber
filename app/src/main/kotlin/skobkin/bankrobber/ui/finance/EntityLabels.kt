@@ -7,6 +7,7 @@ import skobkin.bankrobber.finance.Account
 import skobkin.bankrobber.finance.Card
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
+import skobkin.bankrobber.finance.showsNothing
 import skobkin.bankrobber.ui.finance.institutions.firstLine
 
 private const val SEPARATOR = " \u00b7 "
@@ -74,7 +75,7 @@ private fun texts(aliases: List<String>, notes: String?): List<String> =
 private fun shortened(text: String): String? {
     val spaced = text.split(SPACES).filter { it.isNotEmpty() }.joinToString(" ")
     return when {
-        spaced.isEmpty() -> null
+        showsNothing(spaced) -> null
         spaced.codePointCount(0, spaced.length) <= DETAIL_CODE_POINTS -> spaced
         else -> spaced.substring(0, spaced.offsetByCodePoints(0, DETAIL_CODE_POINTS)) + "\u2026"
     }

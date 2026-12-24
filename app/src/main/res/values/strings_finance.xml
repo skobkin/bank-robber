@@ -40,6 +40,7 @@
     <string name="finance_failed_open">The financial data could not be opened.</string>
     <string name="finance_failed_retry">The problem with the financial data is still there.</string>
     <string name="finance_failed_reset">Erasing the financial data failed. Some of it may still be stored.</string>
+    <string name="finance_erased_not_opened">The financial data was erased, but its storage could not be set up again. Free some storage space or restart the phone, then retry.</string>
     <string name="finance_failed_not_writable">The change was not saved because the storage cannot be written. Free some storage space or restart the phone, then try again.</string>
     <string name="finance_failed_read_only">The change was not saved. Some financial records cannot be read, so nothing can be changed.</string>
 
@@ -78,7 +79,7 @@
     <string name="finance_alias_blank">An alias cannot be empty. Fill it in or remove it.</string>
     <string name="finance_alias_repeated">“%1$s” is entered twice</string>
     <string name="finance_last_four_invalid">Enter exactly four digits, or leave the field empty</string>
-    <string name="finance_code_invalid">Enter a code of 1 to 20 characters without spaces or invisible characters</string>
+    <string name="finance_code_invalid">Enter a code of 1 to 20 characters without spaces, invisible characters or combining marks (some accents and vowel signs)</string>
     <string name="finance_code_taken">Another currency already has this code</string>
     <string name="finance_code_reserved">%1$s is on the ISO list. Choose it as the currency of an account instead.</string>
     <string name="finance_code_fixed">The code of an ISO currency cannot be changed</string>

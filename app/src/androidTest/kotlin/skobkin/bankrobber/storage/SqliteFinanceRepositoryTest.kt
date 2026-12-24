@@ -741,7 +741,7 @@ class SqliteFinanceRepositoryTest {
     @Test
     fun aKeyThatFailsInUseIsNotCountedAsABadRecord() = test {
         stored()
-        // Found, but unusable: a key that may not be used for this cipher mode.
+        // Found, but unusable: no AES key has this length.
         val unusable = object : KeySource by keys {
             override fun find() = javax.crypto.spec.SecretKeySpec(ByteArray(7), "AES")
         }

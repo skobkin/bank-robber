@@ -71,6 +71,21 @@ class CardFormViewModelTest {
         assertNull(card(model).lastFour)
     }
 
+    /** The text field does not report the same input twice, so nothing would bring the message back. */
+    @Test
+    fun refusedDigitsStayReportedUnlessTheSaveRefusesTheFieldItself() {
+        val model = create()
+        model.setLastFour("42")
+        model.setLastFour("4111111111111111")
+        model.save()
+        assertEquals(Violation.NameBlank, model.violation)
+        assertTrue(model.lastFourRefused)
+        model.setName("Virtual")
+        model.save()
+        assertEquals(Violation.LastFourInvalid, model.violation)
+        assertFalse(model.lastFourRefused)
+    }
+
     @Test
     fun secondSaveAndRestoreMakeOneCard() {
         val model = create()

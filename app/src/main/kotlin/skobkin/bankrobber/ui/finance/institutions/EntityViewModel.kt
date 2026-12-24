@@ -59,7 +59,7 @@ abstract class EntityViewModel(finance: FinanceRepository) : FinanceViewModel(fi
     var outcome: Outcome? by mutableStateOf(null)
         private set
 
-    /** Set once the screen is about to be left. Nothing is changed after that. */
+    /** Set once a save is done or the entity is gone. Nothing is changed after that. */
     protected val ending: Boolean get() = outcome != null
 
     var violation: Violation? by mutableStateOf(null)
