@@ -30,8 +30,8 @@ You need JDK 17 or newer, the Android SDK with platform 37.2 and build-tools 36.
 adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, keeps the data
 ```
 
-- **Do not uninstall to update.** Uninstalling deletes all data. Export your events before an update to
-  be safe.
+- **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
+  deletes all data. Export your events before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
 - **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.1.0 keeps the data
   and ignores institutions and accounts.
@@ -86,8 +86,8 @@ Records that cannot be decrypted are left out and counted. The format is JSON Li
   [hides the content of notifications in which it detects a one-time code](https://developer.android.com/about/versions/15/behavior-changes-all).
   The app does not try to get around it.
 - Notifications are missed while the listener is disconnected, after a reboot until the first unlock,
-  while storage is full, and if the process is killed in the moment of saving. After a force stop, open
-  the app again and check the dashboard.
+  while storage is full, and if the process is killed in the moment of saving. An update kills it too.
+  After a force stop, open the app again and check the dashboard.
 - Some vendors' battery management stops background apps. If events go missing, set the app's battery
   usage to unrestricted.
 - It does not work [from a work profile](https://developer.android.com/reference/android/service/notification/NotificationListenerService),
