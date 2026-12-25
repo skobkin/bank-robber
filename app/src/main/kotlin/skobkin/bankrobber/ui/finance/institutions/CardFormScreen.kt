@@ -98,6 +98,7 @@ private fun CardFields(model: CardFormViewModel, ready: FinanceState.Ready) {
         } else {
             message.takeIf { field == FormField.LAST_FOUR }
         },
+        ofInput = model.lastFourRefused,
         enabled = enabled,
     )
 
@@ -161,7 +162,13 @@ private fun accountChoiceLabel(account: Account, catalog: FinanceCatalog): Strin
 }
 
 @Composable
-private fun LastFourField(value: String, onValueChange: (String) -> Unit, error: String?, enabled: Boolean) {
+private fun LastFourField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?,
+    ofInput: Boolean,
+    enabled: Boolean,
+) {
     val locked = LocalReadOnly.current
     OutlinedTextField(
         value = value,
@@ -174,7 +181,7 @@ private fun LastFourField(value: String, onValueChange: (String) -> Unit, error:
         isError = error != null,
         supportingText = { Text(error ?: stringResource(R.string.institutions_last_four_hint)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth().fieldError(error),
+        modifier = Modifier.fillMaxWidth().fieldError(error, ofInput),
     )
 }
 

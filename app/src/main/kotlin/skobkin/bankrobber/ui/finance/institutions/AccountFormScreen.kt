@@ -105,7 +105,7 @@ private fun AccountFields(model: AccountFormViewModel, ready: FinanceState.Ready
     )
     CurrencyField(
         label = currencyLabel(form.currency, catalog),
-        error = currencyError(model, form.currency, catalog) ?: message.takeIf { field == FormField.CURRENCY },
+        error = currencyError(model, form.currency, ready) ?: message.takeIf { field == FormField.CURRENCY },
         enabled = enabled,
         onClick = onPickCurrency,
     )
@@ -144,11 +144,11 @@ private fun currencyLabel(choice: CurrencyChoice?, catalog: FinanceCatalog): Str
     is CurrencyChoice.Template -> "${choice.template.code} \u00b7 ${choice.template.name}"
 }
 
-/** What is wrong with the chosen currency before saving is tried. */
+/** What is wrong with the chosen currency before saving is tried. If it is only unreadable, it is not gone. */
 @Composable
-private fun currencyError(model: AccountFormViewModel, choice: CurrencyChoice?, catalog: FinanceCatalog): String? =
+private fun currencyError(model: AccountFormViewModel, choice: CurrencyChoice?, ready: FinanceState.Ready): String? =
     when {
-        choice is CurrencyChoice.Stored && choice.id !in catalog.currencies ->
+        choice is CurrencyChoice.Stored && !ready.readOnly && choice.id !in ready.catalog.currencies ->
             violationText(Violation.NotFound(EntityKind.CURRENCY))
         model.currencyMissing -> stringResource(R.string.institutions_currency_missing)
         else -> null
@@ -156,11 +156,12 @@ private fun currencyError(model: AccountFormViewModel, choice: CurrencyChoice?, 
 
 @Composable
 private fun CurrencyField(label: String?, error: String?, enabled: Boolean, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+    // Around both: of two requests next to each other, the later one cancels the earlier.
+    Column(Modifier.fillMaxWidth().refusal(error)) {
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).refusal(error)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .semantics { if (error != null) error(error) },
         ) {
             Text(

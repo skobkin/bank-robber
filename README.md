@@ -76,9 +76,9 @@ matched against the catalog yet, and **it cannot be exported yet**. See
 ### Export
 
 Choose the events, untick what you do not want in the file and pick a destination. **The file is
-plaintext** and can contain financial data and one-time codes, so mind folders that sync to a cloud.
-Records that cannot be decrypted are left out and counted. The format is JSON Lines, described in
-[docs/export.md](docs/export.md).
+plaintext** and can contain financial data and one-time codes, so mind folders that sync to a cloud
+and delete copies you no longer need. Records that cannot be decrypted are left out and counted. The
+format is JSON Lines, described in [docs/export.md](docs/export.md).
 
 ## Limitations of notification access
 

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -79,6 +80,26 @@ class FinanceReadOnlyTest : FinanceUiTest() {
 
         tap("Currencies")
         awaitText("No readable currencies.")
+    }
+
+    @Test
+    fun aChosenCurrencyThatCannotBeReadIsNotCalledGone() {
+        val institution = InstitutionId.random()
+        seed {
+            it.addInstitution(institution, "Example Bank", null)
+                .account(AccountId.random(), institution, "Everyday", "EUR")
+        }
+        openInstitution("Example Bank")
+        tap("Add account")
+        tap("Choose currency")
+        tap(hasText("EUR") and isSelectable())
+        awaitText("Currency: EUR \u00b7 Euro")
+
+        damage(File(app.noBackupFilesDir, "finance.db"), "currencies", catalog.currencies.keys.single().value)
+
+        awaitText("Financial data is read-only")
+        awaitText("Choose currency")
+        rule.onNode(anyError).assertDoesNotExist()
     }
 
     /** Changes the last byte of the payload of [id], so that it no longer authenticates. */

@@ -85,6 +85,15 @@ class InstitutionListsTest {
     }
 
     @Test
+    fun aPastedTextIsSearchedForAsItIsShown() {
+        val model = InstitutionListViewModel(FakeFinanceRepository(catalog), SavedStateHandle())
+        model.search("alpha\nIBAN")
+        assertEquals("alpha IBAN", model.query)
+        model.search("\nalpha\n")
+        assertEquals("alpha", model.query)
+    }
+
+    @Test
     fun listKeepsSearchAndFilter() {
         val saved = SavedStateHandle()
         val model = InstitutionListViewModel(FakeFinanceRepository(catalog), saved)
@@ -96,5 +105,16 @@ class InstitutionListsTest {
         assertTrue(restored.rows(catalog).isEmpty())
         restored.showArchived(false)
         assertEquals(listOf("alpha"), restored.rows(catalog).map { it.institution.name })
+    }
+
+    @Test
+    fun clearingTheFilterShowsAllActiveInstitutions() {
+        val model = InstitutionListViewModel(FakeFinanceRepository(catalog), SavedStateHandle())
+        val all = model.rows(catalog)
+        assertTrue(all.size > 1)
+        model.search("alp")
+        model.showArchived(true)
+        model.clearFilter()
+        assertEquals(all, model.rows(catalog))
     }
 }

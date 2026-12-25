@@ -5,7 +5,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
-import skobkin.bankrobber.ui.finance.capInput
+import skobkin.bankrobber.ui.finance.lineInput
 
 class InstitutionListViewModel(finance: FinanceRepository, saved: SavedStateHandle) : FinanceViewModel(finance) {
     private var queryDraft: String? by saved.draft("query")
@@ -15,11 +15,16 @@ class InstitutionListViewModel(finance: FinanceRepository, saved: SavedStateHand
     val showArchived: Boolean get() = archivedDraft == true
 
     fun search(text: String) {
-        queryDraft = capInput(text, query, Limits.NAME)
+        queryDraft = lineInput(text, query, Limits.NAME)
     }
 
     fun showArchived(archived: Boolean) {
         archivedDraft = archived
+    }
+
+    fun clearFilter() {
+        queryDraft = null
+        archivedDraft = null
     }
 
     fun rows(catalog: FinanceCatalog): List<InstitutionRow> = institutionRows(catalog, query, showArchived)

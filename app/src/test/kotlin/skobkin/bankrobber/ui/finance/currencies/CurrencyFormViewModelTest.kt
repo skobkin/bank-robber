@@ -96,6 +96,8 @@ class CurrencyFormViewModelTest {
         }
         val restored = model()
         assertEquals("usdt", restored.text(CODE, repository.catalog))
+        // Stored in upper case, so there is nothing to discard.
+        assertFalse(restored.dirty(repository.catalog))
         restored.save()
         assertEquals(1, added.size)
         assertEquals(added.single().id, restored.takeSaved())

@@ -33,8 +33,8 @@ Institution ── 0..n package names
   own institution.
 - A card link means "this card may use this account". The app does not deduce an account from a
   currency or from a card.
-- Aliases are kept exactly as typed. Only line breaks in a pasted text become spaces, or are dropped
-  at its ends, because the field has one line. Blank aliases and exact duplicates within one entity
+- Aliases are kept exactly as typed. Only pasted line breaks become spaces, or are dropped at the
+  ends of the field, because it has one line. Blank aliases and exact duplicates within one entity
   are rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
 - Accounts with the same institution name, name and currency, and cards with the same institution
   name, name and digits, are shown with an alias or a first line of notes the others do not have, or
@@ -48,16 +48,17 @@ Institution ── 0..n package names
 
 ### Currencies
 
-The ISO 4217 list ships with the app as templates. Using one copies it into the catalog with its own
-UUID, so a later version of the list never changes stored data. Custom currencies need no network.
+The national currencies of ISO 4217 ship with the app as templates, without fund codes, metals and the
+like. Using one copies it into the catalog with its own UUID, so a later version of the list never
+changes stored data. Custom currencies need no network.
 
 - Codes are compared after trimming and upper-casing with the root locale, and are stored in that
   form. They have 1 to 20 characters and are unique in the catalog. Whitespace, invisible and
   private-use characters, and non-spacing or enclosing marks are refused, because two codes could
   look the same with them. So `É` is allowed as one character, but not as an `E` with a separate accent.
-- A custom currency cannot take a code from the ISO list; the list entry has to be used. If a later
-  list adds a code that is already stored, the stored currency stays as it is. The code of a currency
-  on the list cannot be edited, only its name, symbol and precision.
+- A custom currency cannot take a code from the bundled list; the list entry has to be used. If a
+  later list adds a code that is already stored, the stored currency stays as it is. The code of a
+  currency on the list cannot be edited, only its name, symbol and precision.
 - The display precision (0 to 30 digits) is a default for showing amounts. It never limits or rounds
   an amount.
 
@@ -95,7 +96,7 @@ would alter their meaning and has to be blocked.
 
 Linking an app to an institution and collecting its notifications are independent. Linking does not
 turn collection on, and removing either leaves the other and all recorded events alone. An
-institution shows when a linked app is not being collected.
+institution shows when a linked app is not selected or the collection switch is off.
 
 ## Storage
 

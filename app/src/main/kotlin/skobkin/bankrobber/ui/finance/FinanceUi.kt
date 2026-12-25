@@ -221,12 +221,12 @@ fun FormScreen(
     val refusalFocus = remember { RefusalFocus(model.refusals) }
     val focusManager = LocalFocusManager.current
 
+    // The form still takes taps while it fades out, when what was typed may have been discarded.
     Screen(
         title = title,
-        onBack = leave,
+        onBack = dropUnlessStarted(block = leave),
         actions = {
             val ready = state as? FinanceState.Ready
-            // The form still takes taps while it fades out, when what was typed may have been discarded.
             TextButton(
                 onClick = dropUnlessStarted(block = onSave),
                 enabled = ready != null && model.canChange(ready),
@@ -242,6 +242,7 @@ fun FormScreen(
             ) {
                 // Ahead of the fields, so that its effect starts before theirs.
                 LaunchedEffect(model.refusals) {
+                    refusalFocus.composed = true
                     if (model.refusals == refusalFocus.handled) return@LaunchedEffect
                     refusalFocus.handled = model.refusals
                     refusalFocus.due = true
@@ -314,26 +315,35 @@ private val LocalRefusals = compositionLocalOf { 0 }
 private class RefusalFocus(var handled: Int) {
     /** Set until a field at fault has taken the focus. */
     var due = false
+
+    /** False during the first composition. A message that is there by then is an old one of a restored form. */
+    var composed = false
 }
 
 private val LocalRefusalFocus = compositionLocalOf<RefusalFocus?> { null }
 
 /**
  * For what shows the [message] of a refusal: brings it into view when it appears and at every further
- * refused save, and has screen readers announce it.
+ * refused save, but not when the form is restored with it, and has screen readers announce it.
  */
-fun Modifier.refusal(message: String?): Modifier = refusal(message, focus = false)
+fun Modifier.refusal(message: String?): Modifier = refusal(message, ofSave = true, focus = false)
 
-/** [focus] is true for a text field, which then takes the focus at a refused save. */
-private fun Modifier.refusal(message: String?, focus: Boolean): Modifier = if (message == null) {
+/**
+ * [ofSave] is false for a message that later refused saves are not about. [focus] is true for a text
+ * field, which then takes the focus at a refused save.
+ */
+private fun Modifier.refusal(message: String?, ofSave: Boolean, focus: Boolean): Modifier = if (message == null) {
     this
 } else {
     composed {
         val requester = remember { BringIntoViewRequester() }
         val focusRequester = remember { FocusRequester() }
-        val refusals = LocalRefusals.current
         val refusalFocus = LocalRefusalFocus.current
-        LaunchedEffect(message, refusals) {
+        val refused = message to if (ofSave) LocalRefusals.current else 0
+        // A restored form keeps its scroll position, as after a rotation or on the way back from a new currency.
+        val restored = remember(refused) { refusalFocus?.composed == false }
+        LaunchedEffect(refused) {
+            if (restored) return@LaunchedEffect
             // It may only just have appeared, as in details opened for it, and is not laid out yet.
             withFrameNanos {}
             // Only the first field at fault, and not when the message moves while something is edited.
@@ -350,10 +360,11 @@ private fun Modifier.refusal(message: String?, focus: Boolean): Modifier = if (m
 
 /**
  * For a text field: lets screen readers say what is wrong with it, brings it into view and, at a
- * refused save, focuses it, so that it stays in view when the keyboard opens.
+ * refused save, focuses it, so that it stays in view when the keyboard opens. An error [ofInput] is
+ * about something typed that was not taken over; refused saves are not about it.
  */
-fun Modifier.fieldError(error: String?): Modifier =
-    if (error == null) this else refusal(error, focus = true).semantics { error(error) }
+fun Modifier.fieldError(error: String?, ofInput: Boolean = false): Modifier =
+    if (error == null) this else refusal(error, ofSave = !ofInput, focus = !ofInput).semantics { error(error) }
 
 internal fun canAddAlias(aliases: List<String>): Boolean = aliases.size < Limits.ALIASES
 

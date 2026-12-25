@@ -1,6 +1,8 @@
 package skobkin.bankrobber.storage
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteFullException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -666,6 +668,51 @@ class SqliteFinanceRepositoryTest {
         val expected = repository.state.value
         repository.close()
         assertEquals(expected, opened().state.value)
+    }
+
+    @Test
+    fun aFullDiskIsReportedAsNotWritable() = test {
+        stored()
+        val repository = opened()
+        val state = repository.state.value
+        val before = rows()
+        // With the highest number taken, AUTOINCREMENT fails like a full disk. That happens while links
+        // are deleted, where SQLite answers it by rolling back the whole transaction by itself.
+        database {
+            it.execSQL("CREATE TABLE used_up (n INTEGER PRIMARY KEY AUTOINCREMENT, x)")
+            it.execSQL("INSERT INTO used_up VALUES (${Long.MAX_VALUE}, 0)")
+            it.execSQL(
+                "CREATE TRIGGER no_space BEFORE DELETE ON card_accounts " +
+                    "BEGIN INSERT INTO used_up (x) VALUES (0); END",
+            )
+        }
+        val error = runCatching { repository.update { it.deleteCard(cardA) } }.exceptionOrNull()
+        assertTrue("$error", error is NotWritableException)
+        assertTrue("${error?.cause}", error?.cause is SQLiteFullException)
+        assertEquals(state, repository.state.value)
+        assertEquals(before, rows())
+
+        database { it.execSQL("DROP TRIGGER no_space") }
+        repository.update { it.deleteCard(cardA) }
+        assertTrue(cardA !in repository.ready.catalog.cards)
+    }
+
+    @Test
+    fun aFailedCommitIsReported() = test {
+        stored()
+        val repository = opened()
+        val state = repository.state.value
+        val before = rows()
+        // Every statement works; only the commit finds the row without its parent.
+        database {
+            it.execSQL("CREATE TABLE parents (id INTEGER PRIMARY KEY)")
+            it.execSQL("CREATE TABLE orphans (id REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)")
+            it.execSQL("CREATE TRIGGER late AFTER DELETE ON cards BEGIN INSERT INTO orphans VALUES (1); END")
+        }
+        val error = runCatching { repository.update { it.deleteCard(cardB) } }.exceptionOrNull()
+        assertTrue("$error", error is SQLiteConstraintException)
+        assertEquals(state, repository.state.value)
+        assertEquals(before, rows())
     }
 
     @Test

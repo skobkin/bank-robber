@@ -50,7 +50,7 @@ import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.ui.finance.CurrencyChoice
-import skobkin.bankrobber.ui.finance.capInput
+import skobkin.bankrobber.ui.finance.lineInput
 
 /**
  * Chooses a currency from the stored ones and the ISO list. Fills the screen, because a list with a
@@ -88,7 +88,7 @@ fun CurrencyPickerDialog(
                     OutlinedTextField(
                         value = query,
                         onValueChange = {
-                            query = capInput(it, query, Limits.NAME)
+                            query = lineInput(it, query, Limits.NAME)
                             list.requestScrollToItem(0)
                         },
                         label = { Text(stringResource(R.string.currency_picker_search)) },

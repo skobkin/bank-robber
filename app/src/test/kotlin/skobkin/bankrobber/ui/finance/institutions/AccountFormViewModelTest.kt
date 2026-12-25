@@ -111,12 +111,27 @@ class AccountFormViewModelTest {
     fun formRestoredAfterItsSaveHasNothingToDiscard() {
         val first = create()
         first.fill()
+        // Stored without the space.
+        first.setName("Everyday ")
         val written = saved.restored()
         first.save()
         val restored = create(written)
         val currency = repository.catalog.currencies.values.single()
-        assertEquals(AccountForm("Everyday", CurrencyChoice.Stored(currency.id)), restored.form(repository.catalog))
+        assertEquals(AccountForm("Everyday ", CurrencyChoice.Stored(currency.id)), restored.form(repository.catalog))
         assertFalse(restored.isDirty(repository.catalog))
+        restored.setName("Everyday 2")
+        assertTrue(restored.isDirty(repository.catalog))
+    }
+
+    @Test
+    fun whatCannotBeSavedYetIsStillAChange() {
+        val model = create()
+        assertFalse(model.isDirty(repository.catalog))
+        model.setNotes("Shared")
+        assertTrue(model.isDirty(repository.catalog))
+        // With a currency, but still without a name.
+        model.pickCurrency(CurrencyChoice.Template(EUR))
+        assertTrue(model.isDirty(repository.catalog))
     }
 
     @Test

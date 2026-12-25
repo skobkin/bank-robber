@@ -27,6 +27,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.model.LosslessJson
+import java.io.Closeable
 import java.io.File
 import javax.crypto.AEADBadTagException
 
@@ -321,11 +322,11 @@ class SqliteFinanceRepository(
         if (changes.isNotEmpty()) encrypt(db, changes)
         writing {
             db.beginTransaction()
-            try {
+            // Not in a finally block: after some failures, such as a full disk, SQLite has already rolled back
+            // by itself. Ending the transaction then fails as well, which must not hide the reason.
+            Closeable(db::endTransaction).use {
                 write(db, old, new, changes)
                 db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
             }
         }
     }

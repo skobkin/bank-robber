@@ -68,7 +68,9 @@ fun LinkedAppsScreen(model: LinkedAppsViewModel, onBack: () -> Unit) {
                 adding = adding,
                 onAddingDone = { adding = false },
                 modifier = Modifier.fillMaxSize(),
-                enabled = model.canChange(content),
+                // Not disabled during a change, which ignores further ones: a disabled row loses the focus.
+                enabled = !content.readOnly,
+                canAdd = model.canChange(content),
                 header = { picker?.let { Header(it.institution) } },
                 note = { app -> picker?.collection(app.packageName)?.let { linkedAppNote(it) } },
             )

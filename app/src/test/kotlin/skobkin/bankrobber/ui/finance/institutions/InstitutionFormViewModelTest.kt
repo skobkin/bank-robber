@@ -68,6 +68,19 @@ class InstitutionFormViewModelTest {
     }
 
     @Test
+    fun formRestoredAfterItsSaveHasNothingToDiscard() {
+        val first = model()
+        // Stored without the space.
+        first.setName("Example Bank ")
+        first.save()
+        val restored = model(handle = saved.restored())
+        assertEquals("Example Bank ", restored.form(repository.catalog).name)
+        assertFalse(restored.isDirty(repository.catalog))
+        restored.setName("")
+        assertTrue(restored.isDirty(repository.catalog))
+    }
+
+    @Test
     fun draftSurvivesRestore() {
         model().apply {
             setName("Example Bank")

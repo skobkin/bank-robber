@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import skobkin.bankrobber.R
 
 /** More than any package name has. A huge paste would not fit into saved state. */
@@ -51,8 +54,9 @@ private val packageKeyboard = KeyboardOptions(
  * Search, checkable list and, while [adding], the dialog for a package name.
  *
  * [apps] is null while loading. [onAdd] returns false for a name that cannot be added. Without [enabled]
- * nothing can be toggled or added; searching still works. [header] scrolls with the list and shows once the
- * apps are loaded.
+ * nothing can be toggled, without [canAdd] nothing added; searching still works. [header] scrolls with the
+ * list and shows once the apps are loaded, but not during a search: next to the keyboard it would leave no
+ * room for the matches.
  */
 @Composable
 fun AppPicker(
@@ -65,15 +69,23 @@ fun AppPicker(
     onAddingDone: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    canAdd: Boolean = enabled,
     header: (@Composable () -> Unit)? = null,
     note: @Composable (AppEntry) -> String? = { null },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    fun search(text: String) {
+        query = text
+        // By itself the list keeps its first visible row in place, with other matches out of sight above it.
+        list.requestScrollToItem(0)
+    }
 
     Column(modifier) {
         OutlinedTextField(
             value = query,
-            onValueChange = { query = it.take(MAX_INPUT) },
+            // The field shows one line only and would hide what is searched for after a line break.
+            onValueChange = { search(it.lines().joinToString(" ").take(MAX_INPUT)) },
             label = { Text(stringResource(R.string.apps_search)) },
             singleLine = true,
             keyboardOptions = packageKeyboard,
@@ -83,9 +95,9 @@ fun AppPicker(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             val visible = remember(apps, query) { searchApps(apps, query) }
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = list) {
                 // No package name has a space, so the key cannot meet that of an app.
-                if (header != null) item(key = "list header") { header() }
+                if (header != null && query.isBlank()) item(key = "list header") { header() }
                 if (visible.isEmpty()) {
                     item(key = "no match") { Text(stringResource(R.string.apps_empty), Modifier.padding(16.dp)) }
                 }
@@ -97,7 +109,7 @@ fun AppPicker(
     }
 
     // A search would hide the entry that was just added.
-    if (adding) AddPackageDialog(onAdd, enabled, onAdded = { query = "" }, onDismiss = onAddingDone)
+    if (adding) AddPackageDialog(onAdd, canAdd, onAdded = { search("") }, onDismiss = onAddingDone)
 }
 
 @Composable
@@ -120,10 +132,14 @@ private fun AppRow(
     enabled: Boolean,
     note: String?,
 ) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox) { onToggle(app.packageName, it) }
+            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox) {
+                // The list still takes taps while it fades out above the screen they are meant for.
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) onToggle(app.packageName, it)
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

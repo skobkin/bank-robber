@@ -35,8 +35,8 @@ class InstitutionFormViewModel(
         return InstitutionForm(nameDraft ?: stored.name, notesDraft ?: stored.notes)
     }
 
-    // What is stored may differ from what was typed, for example by a trimmed name.
-    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
+    fun isDirty(catalog: FinanceCatalog): Boolean =
+        !ending && form(catalog) != stored(catalog) && wouldChange(catalog, ::applied)
 
     /** Whether something was typed, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean = !ending && (nameDraft != null || notesDraft != null)
@@ -57,13 +57,15 @@ class InstitutionFormViewModel(
     fun save() {
         if (ending) return
         clearViolation()
-        change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }) { catalog ->
-            val form = form(catalog)
-            if (isNew && id !in catalog.institutions) {
-                catalog.addInstitution(id, form.name, form.notes)
-            } else {
-                catalog.editInstitution(id, form.name, form.notes)
-            }
+        change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }, ::applied)
+    }
+
+    private fun applied(catalog: FinanceCatalog): FinanceCatalog {
+        val form = form(catalog)
+        return if (isNew && id !in catalog.institutions) {
+            catalog.addInstitution(id, form.name, form.notes)
+        } else {
+            catalog.editInstitution(id, form.name, form.notes)
         }
     }
 

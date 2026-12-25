@@ -96,6 +96,16 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
         return false
     }
 
+    /**
+     * Whether [transform] would change [catalog], which stores some texts in another form than they were
+     * typed. What it refuses counts as a change: that is not stored either.
+     */
+    protected fun wouldChange(catalog: FinanceCatalog, transform: (FinanceCatalog) -> FinanceCatalog): Boolean = try {
+        transform(catalog) != catalog
+    } catch (_: RuleViolation) {
+        true
+    }
+
     /** For what a form refuses itself, without trying the change. */
     protected fun countRefusal() {
         refusals++

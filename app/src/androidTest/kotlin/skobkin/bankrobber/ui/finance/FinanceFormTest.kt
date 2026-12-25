@@ -1,6 +1,7 @@
 package skobkin.bankrobber.ui.finance
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -21,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.InstitutionId
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class FinanceFormTest : FinanceUiTest() {
@@ -118,11 +121,45 @@ class FinanceFormTest : FinanceUiTest() {
 
         await(currency)
         // Waited for, because waitForIdle may return while the closing keyboard still resizes the form.
-        awaitThat {
-            rule.onNode(currency).isDisplayed() && rule.onNode(hasText("Choose a currency")).isDisplayed()
-        }
+        awaitThat { isWhole(currency) && isWhole(hasText("Choose a currency")) }
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
+    }
+
+    /** Displayed, and not cut off where the form scrolls. */
+    private fun isWhole(matcher: SemanticsMatcher): Boolean = rule.onNode(matcher).run {
+        isDisplayed() && fetchSemanticsNode().run { boundsInRoot.height.roundToInt() >= size.height }
+    }
+
+    @Test
+    fun refusedDigitsStayReportedButDoNotTakeTheFocus() {
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Add card")
+        type("Name", "Travel")
+        tap("Optional details")
+        tap("Add alias")
+        val digits = "Last four digits (optional)"
+        val refused = field(digits) and
+            hasError("Not taken over. Enter only the last four digits, never the full card number.")
+        type(digits, "4111111111111111")
+        await(refused)
+
+        tap("Save")
+
+        await(field("Alias 1") and isFocused())
+        rule.waitForIdle()
+        rule.onNode(refused).assertExists()
+
+        type("Alias 1", "*0042")
+        type(digits, "4111111111111111")
+        seed { it.setInstitutionArchived(institution, true) }
+        tap("Save")
+
+        awaitText("The institution is archived. Restore it first.")
+        awaitGone(hasSetTextAction() and isFocused())
+        rule.onNode(refused).assertExists()
+        assertTrue(catalog.cards.isEmpty())
     }
 
     @Test
@@ -316,6 +353,10 @@ class FinanceFormTest : FinanceUiTest() {
         rule.mainClock.advanceTimeBy(200)
         // The form is still there and lies above the list.
         rule.onNode(hasText("Save") and hasClickAction()).performClick()
+        // The arrow of the list is at the same place.
+        rule.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNode(hasText("Discard changes?")).assertDoesNotExist()
         rule.mainClock.autoAdvance = true
 
         awaitGone(field("Name"))

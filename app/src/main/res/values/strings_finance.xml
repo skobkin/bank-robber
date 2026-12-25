@@ -20,7 +20,7 @@
     <string name="finance_keystore_title">Financial data cannot be unlocked</string>
     <string name="finance_keystore_body">The Android Keystore could not be used. Nothing was deleted. Unlock the phone or restart it, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
     <string name="finance_database_title">Financial data cannot be read</string>
-    <string name="finance_database_body">The file with the financial data could not be opened or read. It has been left untouched. Free some storage space or restart the phone, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
+    <string name="finance_database_body">The file with the financial data could not be opened or read. The app never deletes it by itself. Free some storage space or restart the phone, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
     <string name="finance_not_writable_title">Financial data cannot be saved</string>
     <string name="finance_not_writable_body">The storage for financial data cannot be written. Nothing was deleted. Free some storage space or restart the phone, then retry. Recorded notifications are not affected.</string>
     <string name="finance_read_only_title">Financial data is read-only</string>

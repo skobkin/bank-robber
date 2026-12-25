@@ -58,6 +58,22 @@ class CardFormViewModelTest {
     }
 
     @Test
+    fun onlySpaceAroundTheDigitsIsDropped() {
+        for (input in listOf("0042\n", "\n0042", " 0042 ", "0042\u00a0")) {
+            val model = create(SavedStateHandle())
+            model.setLastFour(input)
+            assertFalse(model.lastFourRefused)
+            assertEquals("0042", model.form(repository.catalog).lastFour)
+            // Joined, these would be digits that nobody entered.
+            for (inside in listOf("41\n11", "4 11", "4111\n1111", "0042\n1234")) {
+                model.setLastFour(inside)
+                assertTrue(model.lastFourRefused)
+                assertEquals("0042", model.form(repository.catalog).lastFour)
+            }
+        }
+    }
+
+    @Test
     fun tooFewDigitsAreRefusedAtTheirField() {
         val model = create()
         model.setName("Virtual")
@@ -69,6 +85,36 @@ class CardFormViewModelTest {
         assertNull(model.violation)
         model.save()
         assertNull(card(model).lastFour)
+    }
+
+    /** As the text field does after a refused input, for example when it loses the focus. */
+    @Test
+    fun reportingTheShownDigitsAgainIsNoEdit() {
+        val model = create()
+        model.setLastFour("42")
+        model.setLastFour("4111111111111111")
+        model.setLastFour("42")
+        assertTrue(model.lastFourRefused)
+        model.setLastFour("4")
+        assertFalse(model.lastFourRefused)
+
+        val stored = CardFormViewModel(repository, SavedStateHandle(), CardTarget.Existing(DEBIT))
+        stored.setLastFour("4111111111111111")
+        stored.setLastFour("0042")
+        assertTrue(stored.lastFourRefused)
+        assertFalse(stored.hasDraft())
+    }
+
+    @Test
+    fun aRefusedSaveOfTheDigitsStaysReportedUntilTheyAreEdited() {
+        val model = create()
+        model.setName("Virtual")
+        model.setLastFour("42")
+        model.save()
+        model.setLastFour("42")
+        assertEquals(Violation.LastFourInvalid, model.violation)
+        model.setLastFour("421")
+        assertNull(model.violation)
     }
 
     /** The text field does not report the same input twice, so nothing would bring the message back. */
@@ -103,6 +149,21 @@ class CardFormViewModelTest {
         assertEquals(setOf(SAVINGS), restored.form(repository.catalog).accountIds)
         restored.save()
         assertEquals(2, repository.catalog.cards.size)
+    }
+
+    @Test
+    fun formRestoredAfterItsSaveHasNothingToDiscard() {
+        val first = create()
+        // Stored without the space and without the notes.
+        first.setName("Virtual ")
+        first.setNotes(" ")
+        assertTrue(first.isDirty(repository.catalog))
+        first.save()
+        val restored = create(saved.restored())
+        assertEquals("Virtual ", restored.form(repository.catalog).name)
+        assertFalse(restored.isDirty(repository.catalog))
+        restored.setLastFour("42")
+        assertTrue(restored.isDirty(repository.catalog))
     }
 
     @Test

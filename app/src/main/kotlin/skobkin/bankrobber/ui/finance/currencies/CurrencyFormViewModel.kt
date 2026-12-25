@@ -77,7 +77,8 @@ class CurrencyFormViewModel(
         currencyId != null && catalog.currencies[currencyId]?.let { IsoCurrencies.find(it.code) } != null
 
     fun dirty(catalog: FinanceCatalog): Boolean =
-        !finished && drafts.any { (field, text) -> text != storedText(field, catalog.currencies[id]) }
+        !finished && drafts.any { (field, text) -> text != storedText(field, catalog.currencies[id]) } &&
+            wouldChange(catalog, ::applied)
 
     /** Whether something was typed, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean = !finished && drafts.isNotEmpty()
@@ -92,20 +93,23 @@ class CurrencyFormViewModel(
                 finished = true
                 savedId = id
             },
-        ) { catalog ->
-            val stored = catalog.currencies[id]
-            val details = CurrencyDetails(
-                code = if (codeFixed(catalog)) checkNotNull(stored).code else text(CurrencyField.CODE, catalog),
-                name = text(CurrencyField.NAME, catalog),
-                symbol = text(CurrencyField.SYMBOL, catalog),
-                // What is not a number is refused by the catalog like a number out of range.
-                precision = parsePrecision(text(CurrencyField.PRECISION, catalog)) ?: -1,
-            )
-            if (currencyId == null && stored == null) {
-                catalog.addCustomCurrency(id, details)
-            } else {
-                catalog.editCurrency(id, details)
-            }
+            transform = ::applied,
+        )
+    }
+
+    private fun applied(catalog: FinanceCatalog): FinanceCatalog {
+        val stored = catalog.currencies[id]
+        val details = CurrencyDetails(
+            code = if (codeFixed(catalog)) checkNotNull(stored).code else text(CurrencyField.CODE, catalog),
+            name = text(CurrencyField.NAME, catalog),
+            symbol = text(CurrencyField.SYMBOL, catalog),
+            // What is not a number is refused by the catalog like a number out of range.
+            precision = parsePrecision(text(CurrencyField.PRECISION, catalog)) ?: -1,
+        )
+        return if (currencyId == null && stored == null) {
+            catalog.addCustomCurrency(id, details)
+        } else {
+            catalog.editCurrency(id, details)
         }
     }
 

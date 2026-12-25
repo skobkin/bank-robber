@@ -1,14 +1,22 @@
 package skobkin.bankrobber.ui.finance
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.InstitutionId
@@ -45,8 +53,11 @@ class FinanceAppScreensTest : FinanceUiTest() {
         openInstitution("Example Bank")
         awaitText("Collection is turned off, so its notifications are not recorded.")
         tap("Choose apps")
+        awaitText(EXPLANATION)
         type("Search by name or package", SETTINGS_APP)
         await(row and isOn())
+        // It would leave no room for the matches next to the keyboard.
+        rule.onNode(hasText(EXPLANATION)).assertDoesNotExist()
         tap(row)
         await(row and isOff())
         tapIcon("Back")
@@ -54,6 +65,49 @@ class FinanceAppScreensTest : FinanceUiTest() {
         awaitText("No apps. Choose the apps that notify you about this institution.")
         assertEquals(emptySet<String>(), catalog.institutions.getValue(institution).packages)
         assertEquals(setOf(SETTINGS_APP), container.settings.settings.value?.selectedPackages)
+    }
+
+    @Test
+    fun tapsOnAScreenThatFadesOutChangeNothing() {
+        val institution = InstitutionId.random()
+        seed { it.addInstitution(institution, "Example Bank", null) }
+        openInstitution("Example Bank")
+        tap("Choose apps")
+        type("Search by name or package", SETTINGS_APP)
+        tapWhileLeaving(hasText(SETTINGS_APP) and isToggleable())
+        assertEquals(emptySet<String>(), catalog.institutions.getValue(institution).packages)
+
+        seed { it.setInstitutionArchived(institution, true) }
+        tapWhileLeaving(hasText("Restore") and hasClickAction())
+        assertTrue(catalog.institutions.getValue(institution).archived)
+    }
+
+    /** Goes back and taps what is still there, above the next screen, before the fade has ended. */
+    private fun tapWhileLeaving(matcher: SemanticsMatcher) {
+        node(matcher)
+        rule.mainClock.autoAdvance = false
+        rule.onNode(hasContentDescription("Back")).performClick()
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNode(matcher).performClick()
+        rule.mainClock.autoAdvance = true
+        awaitGone(matcher)
+        // Waits for a change that may still be on its way.
+        seed { it }
+    }
+
+    @Test
+    fun aSearchStartsAtItsFirstMatch() {
+        seed {
+            (10..60).fold(it) { next, number -> next.addInstitution(InstitutionId.random(), "Bank $number", null) }
+        }
+        openFinance()
+        awaitText("Bank 10")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Bank 60"))
+        rule.onNode(hasText("Bank 10")).assertDoesNotExist()
+
+        type("Search names and notes", "Bank")
+
+        rule.onNode(hasText("Bank 10")).assertIsDisplayed()
     }
 
     @Test
@@ -180,6 +234,7 @@ class FinanceAppScreensTest : FinanceUiTest() {
 
     private companion object {
         const val SETTINGS_APP = "com.android.settings"
+        const val EXPLANATION = "Linking an app to this institution does not start collecting its notifications."
         const val TITLE = "Synthetic payment"
     }
 }

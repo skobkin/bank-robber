@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.ui.finance.refusal
 
@@ -78,7 +79,7 @@ internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }
 
-/** Archive or restore, and delete, of an existing entity. */
+/** Archive or restore, and delete, of an existing entity. Both ignore taps while the screen fades out. */
 @Composable
 internal fun EntityActions(
     archived: Boolean,
@@ -88,10 +89,12 @@ internal fun EntityActions(
     onDelete: () -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onArchive, enabled = canArchive) {
+        TextButton(onClick = dropUnlessStarted(block = onArchive), enabled = canArchive) {
             Text(stringResource(if (archived) R.string.institutions_restore else R.string.institutions_archive))
         }
-        TextButton(onClick = onDelete, enabled = canDelete) { Text(stringResource(R.string.institutions_delete)) }
+        TextButton(onClick = dropUnlessStarted(block = onDelete), enabled = canDelete) {
+            Text(stringResource(R.string.institutions_delete))
+        }
     }
 }
 

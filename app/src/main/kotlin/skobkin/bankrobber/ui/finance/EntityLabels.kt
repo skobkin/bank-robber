@@ -74,10 +74,12 @@ private fun texts(aliases: List<String>, notes: String?): List<String> =
 
 private fun shortened(text: String): String? {
     val spaced = text.split(SPACES).filter { it.isNotEmpty() }.joinToString(" ")
+    val whole = spaced.codePointCount(0, spaced.length) <= DETAIL_CODE_POINTS
+    val shown = if (whole) spaced else spaced.substring(0, spaced.offsetByCodePoints(0, DETAIL_CODE_POINTS))
     return when {
-        showsNothing(spaced) -> null
-        spaced.codePointCount(0, spaced.length) <= DETAIL_CODE_POINTS -> spaced
-        else -> spaced.substring(0, spaced.offsetByCodePoints(0, DETAIL_CODE_POINTS)) + "\u2026"
+        showsNothing(shown) -> null
+        whole -> shown
+        else -> shown + "\u2026"
     }
 }
 

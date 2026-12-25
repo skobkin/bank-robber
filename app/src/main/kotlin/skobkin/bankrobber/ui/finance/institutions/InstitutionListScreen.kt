@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -19,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -56,11 +58,21 @@ fun InstitutionListScreen(
         FinanceContent(model, padding) { ready ->
             val rows = model.rows(ready.catalog)
             val none = ready.catalog.institutions.isEmpty()
+            val list = rememberLazyListState()
+            // The search and the chips are hidden then, and would go on to hide the next institution.
+            LaunchedEffect(none) {
+                if (none) model.clearFilter()
+            }
             Column(Modifier.fillMaxSize()) {
                 if (!none) {
                     OutlinedTextField(
                         value = model.query,
-                        onValueChange = model::search,
+                        onValueChange = {
+                            val before = model.query
+                            model.search(it)
+                            // The field may only report its text again, as when another screen opens.
+                            if (model.query != before) list.requestScrollToItem(0)
+                        },
                         label = { Text(stringResource(R.string.institutions_search)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -69,8 +81,12 @@ fun InstitutionListScreen(
                 // Not in the top bar, where it would leave no room for the title on a narrow screen.
                 FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!none) {
-                        ArchiveChip(R.string.institutions_active, !model.showArchived) { model.showArchived(false) }
-                        ArchiveChip(R.string.institutions_archived, model.showArchived) { model.showArchived(true) }
+                        fun show(archived: Boolean) {
+                            model.showArchived(archived)
+                            list.requestScrollToItem(0)
+                        }
+                        ArchiveChip(R.string.institutions_active, !model.showArchived) { show(archived = false) }
+                        ArchiveChip(R.string.institutions_archived, model.showArchived) { show(archived = true) }
                     }
                     TextButton(onClick = onCurrencies) { Text(stringResource(R.string.institutions_currencies)) }
                 }
@@ -89,7 +105,7 @@ fun InstitutionListScreen(
                         }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = list) {
                         items(rows, key = { it.institution.id.value }) { row ->
                             val accounts =
                                 pluralStringResource(R.plurals.institutions_accounts, row.accounts, row.accounts)

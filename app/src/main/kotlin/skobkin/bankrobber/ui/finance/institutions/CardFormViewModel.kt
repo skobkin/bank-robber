@@ -82,7 +82,8 @@ class CardFormViewModel(
         )
     }
 
-    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
+    fun isDirty(catalog: FinanceCatalog): Boolean =
+        !ending && form(catalog) != stored(catalog) && wouldChange(catalog, ::applied)
 
     /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean =
@@ -111,9 +112,14 @@ class CardFormViewModel(
     }
 
     fun setLastFour(input: String) {
-        lastFourRefused = !isLastFourInput(input)
+        // A space or line break copied along with the digits would be refused without being visible.
+        val digits = input.trim()
+        // After a refused input the text field reports the text it went back to, as when it loses the
+        // focus. That is no edit.
+        if (digits == currentCatalog()?.let { form(it).lastFour }) return
+        lastFourRefused = !isLastFourInput(digits)
         if (lastFourRefused) return
-        lastFourDraft = input
+        lastFourDraft = digits
         edited(FormField.LAST_FOUR)
     }
 
@@ -150,20 +156,16 @@ class CardFormViewModel(
     fun save() {
         if (ending || busy) return
         clearViolation()
-        change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }) { catalog ->
-            val form = form(catalog)
-            val details = CardDetails(
-                form.name,
-                form.lastFour.ifEmpty { null },
-                form.accountIds,
-                form.aliases,
-                form.notes,
-            )
-            if (target is CardTarget.New && id !in catalog.cards) {
-                catalog.addCard(id, target.institutionId, details)
-            } else {
-                catalog.editCard(id, details)
-            }
+        change(R.string.institutions_failed_save, ::refused, { finish(Outcome.SAVED) }, ::applied)
+    }
+
+    private fun applied(catalog: FinanceCatalog): FinanceCatalog {
+        val form = form(catalog)
+        val details = CardDetails(form.name, form.lastFour.ifEmpty { null }, form.accountIds, form.aliases, form.notes)
+        return if (target is CardTarget.New && id !in catalog.cards) {
+            catalog.addCard(id, target.institutionId, details)
+        } else {
+            catalog.editCard(id, details)
         }
     }
 

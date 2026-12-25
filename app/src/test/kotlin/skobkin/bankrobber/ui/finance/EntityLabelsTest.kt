@@ -106,6 +106,9 @@ class EntityLabelsTest {
         val unseen = base.main(one, notes = "\u200B\nHoliday").main(two, notes = "\uFEFF ")
         assertEquals(Detail("Holiday"), unseen.of(one))
         assertEquals(IdPart("2222"), unseen.of(two))
+        // Only the part before the cut is shown.
+        val hidden = base.main(one, listOf("\u200B".repeat(40) + "Blue")).main(two)
+        assertEquals(IdPart("1111"), hidden.of(one))
     }
 
     @Test

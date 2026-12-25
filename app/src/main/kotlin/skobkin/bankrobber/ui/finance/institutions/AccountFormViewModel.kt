@@ -86,7 +86,11 @@ class AccountFormViewModel(
         )
     }
 
-    fun isDirty(catalog: FinanceCatalog): Boolean = !ending && form(catalog) != stored(catalog)
+    fun isDirty(catalog: FinanceCatalog): Boolean {
+        val form = form(catalog)
+        // Without a currency there is nothing to try.
+        return !ending && form != stored(catalog) && (form.currency == null || wouldChange(catalog, ::applied))
+    }
 
     /** Whether something was typed or chosen, for when there is no catalog to compare it with. */
     fun hasDraft(): Boolean =
