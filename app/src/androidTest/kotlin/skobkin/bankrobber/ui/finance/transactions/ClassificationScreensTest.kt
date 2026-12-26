@@ -1,33 +1,35 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.LookupTestApp
+import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.LookupFixtures
 import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.LookupState
+import skobkin.bankrobber.finance.transactions.PartialMoney
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionLimits
+import skobkin.bankrobber.finance.transactions.TransactionType
 
 /** Classifications on the real activity and storage, with the lists of the specification's fixtures. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ClassificationScreensTest : TransactionUiTestBase() {
-    @After
-    fun unsetSource() = lists(LookupState.NotConfigured)
-
     private fun lists(state: LookupState) {
         (app as LookupTestApp).lookups.state.value = state
         rule.waitForIdle()
@@ -122,7 +124,7 @@ class ClassificationScreensTest : TransactionUiTestBase() {
         awaitText("Groceries (cannot be checked now)")
 
         lists(LookupState.Available(LookupFixtures.otherSource))
-        awaitText("Groceries (cannot be checked now)")
+        awaitText("Groceries (from another source)")
         rule.onNode(hasText("Utilities", substring = true)).assertDoesNotExist()
 
         lists(LookupState.NotConfigured)
@@ -152,6 +154,8 @@ class ClassificationScreensTest : TransactionUiTestBase() {
 
         node(field("Description")).assertTextContains("Typed")
         node(hasText("Category: Groceries (cannot be checked now)")).assertExists()
+        lists(LookupState.Available(LookupFixtures.otherSource))
+        awaitText("Category: Groceries (from another source)")
         tap("Save")
         awaitText("Edit")
         assertEquals(entry.references(), stored(entry).references())
@@ -220,13 +224,76 @@ class ClassificationScreensTest : TransactionUiTestBase() {
         tap("Edit")
 
         tap(hasText("Income") and hasClickAction())
-        awaitPart("Category: Groceries \u00b7 team-a")
+        await(hasText("Category: Groceries \u00b7 team-a", substring = true) and hasAnyAncestor(isDialog()))
         tapInDialog("Change")
         awaitGone(isDialog())
         tap(hasText("Category:", substring = true) and hasClickAction())
 
         await(hasText("Rewards") and hasAnyAncestor(isDialog()))
         rule.onNode(hasText("Groceries", substring = true) and hasAnyAncestor(isDialog())).assertDoesNotExist()
+    }
+
+    @Test
+    fun anArchivedItemIsNotOffered() {
+        lists(available)
+        store(entry())
+        openEntry()
+        tap("Edit")
+        showClassifications()
+
+        tap(hasText("Category:", substring = true) and hasClickAction())
+
+        await(hasText("Groceries \u00b7 team-b") and hasAnyAncestor(isDialog()))
+        rule.onNode(hasText("Retired category")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFullListOfLabelsSaysSoAndTakesNoMore() {
+        lists(available)
+        val labels = (1..TransactionLimits.LABELS).map { ref("l01").copy(externalId = "x$it", name = "Label $it") }
+        store(entry().copy(labels = labels))
+        openEntry()
+        tap("Edit")
+
+        node(hasText("A transaction can have at most 50 labels."))
+        node(hasText("Add label") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun theConflictViewNamesReferencesLikeTheOtherScreens() {
+        lists(available)
+        val entry = classified()
+        val revision = store(entry).revision
+        openEntry()
+        tap("Edit")
+        choose("Payee:", "Example Market \u00b7 team-b")
+        store(entry.copy(payee = ref("p03")), SaveAs.KEEP, base = revision)
+
+        tap("Save")
+        awaitText("This transaction changed in the meantime")
+        tapInDialog("Keep my changes on the new version")
+
+        await(hasText("Mine: Example Market \u00b7 team-b") and isSelectable())
+        await(hasText("Stored: Former shop (archived)") and isSelectable())
+    }
+
+    @Test
+    fun theMergePreviewNamesReferencesLikeTheOtherScreens() {
+        val savings = AccountId.random()
+        seed { it.account(savings, institution, "Savings", "KZT") }
+        lists(LookupState.Available(LookupFixtures.archived("c01")))
+        store(classified())
+        store(purchase(savings).copy(type = TransactionType.INCOME, original = PartialMoney.NONE, merchant = null))
+        openEntry()
+
+        tap("Change to transfer")
+        tapInDialog("Combine with another entry")
+        awaitText("Combine with")
+        tap(row(shown("10072.38", "KZT")))
+
+        awaitText("Merge into a transfer")
+        awaitPart("From: Category: Groceries \u00b7 team-a (archived)")
+        awaitPart("From: Payee: Example Market \u00b7 team-a")
     }
 
     private companion object {

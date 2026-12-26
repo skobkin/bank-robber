@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import skobkin.bankrobber.BankRobberApp
+import skobkin.bankrobber.LookupTestApp
 import skobkin.bankrobber.MainActivity
 import skobkin.bankrobber.finance.AccountDetails
 import skobkin.bankrobber.finance.AccountId
@@ -32,6 +33,7 @@ import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.FinanceState
 
@@ -57,6 +59,8 @@ abstract class FinanceUiTest {
     fun removeData() = clear()
 
     private fun clear() = runBlocking {
+        // A test that filled the source of the classifications must not leave it to the next one.
+        (app as LookupTestApp).lookups.state.value = LookupState.NotConfigured
         container.finance.reset()
         assertTrue(container.settings.update { AppSettings() })
     }
