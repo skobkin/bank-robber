@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance.transactions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -44,7 +45,7 @@ internal fun ChangeToTransfer(transaction: Transaction, enabled: Boolean, onByHa
                 onClick()
             },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
             // Not a pill, which cuts off the corners of a text that wraps.
             shape = MaterialTheme.shapes.small,
         ) { Text(stringResource(label)) }

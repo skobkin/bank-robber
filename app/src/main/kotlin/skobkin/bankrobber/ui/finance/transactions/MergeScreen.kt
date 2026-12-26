@@ -266,7 +266,10 @@ private fun Answers(
         }
     }
     if (!model.answered) Text(stringResource(R.string.merge_unanswered))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedButton(
             onClick = dropUnlessStarted { model.merge(approve = false) },
             enabled = enabled && model.answered,

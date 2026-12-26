@@ -154,7 +154,10 @@ private fun FoundTransaction(
         }
     }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         val review = transaction.review
         if (review == Review.DRAFT || review == Review.NEEDS_REVIEW) {
             Button(

@@ -14,6 +14,7 @@
     <string name="transactions_filter_drafts_plain">Drafts</string>
 
     <string name="transactions_search">Search merchant and description</string>
+    <string name="transactions_search_short">Search text</string>
     <string name="transactions_filters">Filters</string>
     <string name="transactions_filters_done">Done</string>
     <string name="transactions_reset_filters">Reset filters</string>

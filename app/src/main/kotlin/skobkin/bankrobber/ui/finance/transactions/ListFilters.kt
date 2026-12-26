@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,11 +52,19 @@ import skobkin.bankrobber.ui.selectedMark
 /** Which dialog is open: the filters, or one of the choices made from them. */
 private enum class FilterDialog { FILTERS, ACCOUNT, FROM, TO }
 
+private const val LARGE_TEXT = 1.15f
+
 /** The search field with the way to the filters, and below them what is set, each removable. */
 @Composable
 internal fun SearchBar(search: ListSearch, catalog: FinanceCatalog, onSearch: (ListSearch) -> Unit) {
     var dialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
     val focus = LocalFocusManager.current
+    // A label of two lines is cut off once it has moved into the outline, so large text gets a short one.
+    val label = if (LocalDensity.current.fontScale > LARGE_TEXT) {
+        R.string.transactions_search_short
+    } else {
+        R.string.transactions_search
+    }
 
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -66,7 +75,7 @@ internal fun SearchBar(search: ListSearch, catalog: FinanceCatalog, onSearch: (L
             value = search.text,
             onValueChange = { onSearch(search.copy(text = it)) },
             modifier = Modifier.weight(1f),
-            label = { Text(stringResource(R.string.transactions_search)) },
+            label = { Text(stringResource(label)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
