@@ -118,7 +118,8 @@ fun FinanceContent(
                         ReadOnlyCard(current.unreadable, model, onErase = { confirmErase = true })
                     }
                 }
-                content(current)
+                // For what the screen says of things the catalog does not have.
+                CompositionLocalProvider(LocalReadOnly provides current.readOnly) { content(current) }
             }
         }
     }
