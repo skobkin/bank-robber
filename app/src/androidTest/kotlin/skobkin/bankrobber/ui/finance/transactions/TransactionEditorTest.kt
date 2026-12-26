@@ -308,9 +308,9 @@ class TransactionEditorTest : TransactionUiTestBase() {
         awaitText("This entry changed in the meantime")
         tapInDialog("Keep my changes on the new version")
 
-        awaitText("Both changed the same")
+        awaitText("Both versions changed these fields")
         rule.activityRule.scenario.recreate()
-        awaitText("Both changed the same")
+        awaitText("Both versions changed these fields")
         await(hasText("Mine: Mine") and isSelectable())
         await(hasText("Stored: Theirs") and isSelectable())
         rule.onNode(hasText("Use these choices") and hasClickAction()).assertIsNotEnabled()

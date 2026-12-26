@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -26,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -328,13 +331,18 @@ private fun AmountInput(
             ),
         )
         if (reading is AmountReading.Unresolved) {
-            Text(question, color = MaterialTheme.colorScheme.error)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { model.answer(slot, false) }, enabled = enabled) {
-                    Text(plain(reading.asDecimal))
-                }
-                OutlinedButton(onClick = { model.answer(slot, true) }, enabled = enabled) {
-                    Text(plain(reading.asGrouped))
+            // With a large font and the keyboard open the answers would stay below the save buttons.
+            val answers = remember { BringIntoViewRequester() }
+            LaunchedEffect(field.text) { answers.bringIntoView() }
+            Column(Modifier.bringIntoViewRequester(answers)) {
+                Text(question, color = MaterialTheme.colorScheme.error)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { model.answer(slot, false) }, enabled = enabled) {
+                        Text(plain(reading.asDecimal))
+                    }
+                    OutlinedButton(onClick = { model.answer(slot, true) }, enabled = enabled) {
+                        Text(plain(reading.asGrouped))
+                    }
                 }
             }
         }

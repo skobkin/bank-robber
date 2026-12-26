@@ -152,12 +152,8 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.transaction_side_body))
-                    TextButton(onClick = { model.answerSide(SideRole.PRIMARY) }) {
-                        Text(stringResource(R.string.transaction_side_paid))
-                    }
-                    TextButton(onClick = { model.answerSide(SideRole.DESTINATION) }) {
-                        Text(stringResource(R.string.transaction_side_received))
-                    }
+                    Answer(stringResource(R.string.transaction_side_paid)) { model.answerSide(SideRole.PRIMARY) }
+                    Answer(stringResource(R.string.transaction_side_received)) { model.answerSide(SideRole.DESTINATION) }
                 }
             },
             confirmButton = {},
@@ -188,12 +184,8 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.transaction_stale_body))
-                    TextButton(onClick = model::keepMine, enabled = enabled) {
-                        Text(stringResource(R.string.transaction_stale_keep))
-                    }
-                    TextButton(onClick = model::discardMine, enabled = enabled) {
-                        Text(stringResource(R.string.transaction_stale_discard))
-                    }
+                    Answer(stringResource(R.string.transaction_stale_keep), enabled, model::keepMine)
+                    Answer(stringResource(R.string.transaction_stale_discard), enabled, model::discardMine)
                 }
             },
             confirmButton = {},
@@ -216,6 +208,12 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** An answer in a dialog. Not a pill: that cuts off the corners of a text that wraps. */
+@Composable
+private fun Answer(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, shape = MaterialTheme.shapes.small) { Text(text) }
 }
 
 @Composable
@@ -267,9 +265,7 @@ private fun AccountCurrencyDialog(
                     Text(stringResource(R.string.transaction_account_currency_original, it))
                 }
                 for (option in change.options) {
-                    TextButton(onClick = { model.chooseAccountOption(option) }) {
-                        Text(stringResource(optionText(option)))
-                    }
+                    Answer(stringResource(optionText(option))) { model.chooseAccountOption(option) }
                 }
             }
         },

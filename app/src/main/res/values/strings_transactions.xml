@@ -240,8 +240,8 @@
     <string name="transaction_change_type_title">Change the type?</string>
     <string name="transaction_change_type_body">This removes:</string>
     <string name="transaction_change_type_confirm">Change</string>
-    <string name="transaction_cleared_destination">account, card and amount of the destination</string>
-    <string name="transaction_cleared_primary">account, card and amount of the source</string>
+    <string name="transaction_cleared_destination">To account, card and amount</string>
+    <string name="transaction_cleared_primary">From account, card and amount</string>
 
     <string name="transaction_missing_close">Keep editing</string>
 
@@ -249,7 +249,7 @@
     <string name="transaction_stale_body">Nothing was saved. Somebody or something else saved this entry after you opened it.</string>
     <string name="transaction_stale_keep">Keep my changes on the new version</string>
     <string name="transaction_stale_discard">Discard my changes and reload</string>
-    <string name="transaction_conflicts_title">Both changed the same</string>
+    <string name="transaction_conflicts_title">Both versions changed these fields</string>
     <string name="transaction_conflicts_body">Choose for each which one to keep. Nothing is saved yet.</string>
     <string name="transaction_conflicts_mine">Mine: %1$s</string>
     <string name="transaction_conflicts_theirs">Stored: %1$s</string>
