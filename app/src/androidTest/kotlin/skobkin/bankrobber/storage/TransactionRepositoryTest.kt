@@ -1609,6 +1609,11 @@ class TransactionRepositoryTest {
             settlement = Settlement.SETTLED,
             original = money("123456789.5", amd),
             payee = LookupRef("secret-source", LookupKind.PAYEE, "secret-owner", "secret-remote-id", "Secret payee"),
+            category = LookupRef("secret-source", LookupKind.CATEGORY, "secret-owner", "secret-category", "Secret category"),
+            budgetTag = LookupRef("secret-source", LookupKind.BUDGET_TAG, "secret-owner", "secret-tag", "Secret tag"),
+            labels = listOf(
+                LookupRef("secret-source", LookupKind.LABEL, "secret-owner", "secret-label", "Secret label"),
+            ),
         )
         val stored = app.add(secret, SaveAs.APPROVED)
         app.change(stored) { copy(description = "Secret description, changed") }
@@ -1616,7 +1621,7 @@ class TransactionRepositoryTest {
         app.transactions.delete(pair.transaction.id, 1)
         val markers = listOf(
             "987654321", "123456789", "EXPENSE", "SETTLED", "ZZPRIVATECOINXYZ", "Secret", "secret-source",
-            "secret-owner", "secret-remote-id",
+            "secret-owner", "secret-remote-id", "secret-category", "secret-tag", "secret-label",
         )
         fun check() {
             val files = context.noBackupFilesDir.listFiles()!!.filter { it.name.startsWith(file.name) }
