@@ -13,6 +13,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.ui.MessageDialog
@@ -33,6 +34,8 @@ internal const val EDITOR_ROUTE = "transaction-editor?$TRANSACTION_ID={$TRANSACT
 
 private const val ATTACH = "attach-notification/{$TRANSACTION_ID}"
 private const val LINK = "link-transaction/{$EVENT_ID}"
+private const val RELATION = "routeRelation"
+private const val RELATE = "relate-transaction/{$TRANSACTION_ID}/{$RELATION}"
 
 private fun editorRoute(id: String) = "transaction-editor?$TRANSACTION_ID=$id"
 
@@ -89,7 +92,41 @@ fun NavGraphBuilder.transactionGraph(
             onOpenEvent = { event -> nav.from(entry) { onEvent(event) } },
             onEdit = { nav.from(entry) { navigate(editorRoute(id.value)) } },
             onAttach = { nav.from(entry) { navigate("attach-notification/${id.value}") } },
+            onOpenRelated = { other -> nav.from(entry) { navigate(transactionRoute(other)) } },
+            onRelate = { choice -> nav.from(entry) { navigate("relate-transaction/${id.value}/${choice.name}") } },
         )
+    }
+    composable(RELATE) { entry ->
+        val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))
+        val choice = RelationChoice.valueOf(checkNotNull(entry.arguments?.getString(RELATION)))
+        val relate: RelateViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer { RelateViewModel(container.finance, container.transactions, id, choice) }
+            },
+        )
+        val list: TransactionListViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer {
+                    TransactionListViewModel(
+                        container.finance,
+                        container.transactions,
+                        createSavedStateHandle(),
+                        ListFilter.ALL,
+                    )
+                }
+            },
+        )
+        LeaveEffect(relate) { nav.from(entry) { popBackStack() } }
+        TransactionListScreen(
+            model = list,
+            onBack = { nav.from(entry) { popBackStack() } },
+            onOpen = relate::pick,
+            linked = setOf(id.value),
+            pickTitle = choice.label,
+            takenNote = R.string.transaction_relation_this_entry,
+        )
+        ReplaceRelationDialog(relate)
+        MessageDialog(relate.error, relate::clearError)
     }
     composable(ATTACH) { entry ->
         val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))

@@ -162,6 +162,31 @@
     <string name="transaction_relation_unreadable">a transaction that cannot be read</string>
     <string name="transaction_summary">%1$s, %2$s, %3$s</string>
 
+    <string name="transaction_relations_none">No related operation.</string>
+    <string name="transaction_relation_add">Add related operation</string>
+    <string name="transaction_relation_remove">Remove relation</string>
+    <string name="transaction_relation_remove_title">Remove this relation?</string>
+    <string name="transaction_relation_remove_body">Only the relation is removed. Both entries stay as they are.</string>
+    <string name="transaction_relation_this_entry">This is the entry itself</string>
+    <string name="transaction_relation_replace_title">Already related</string>
+    <string name="transaction_relation_replace_body">These two entries are related already: %1$s. Two entries have one relation at most. Replace it, so that %2$s? Amounts and review states stay as they are.</string>
+    <string name="transaction_relation_replace">Replace</string>
+    <string name="transaction_relation_changed">The relation changed in the meantime, so nothing was done.</string>
+    <string name="relation_choice_fee_for">This is a fee for…</string>
+    <string name="relation_choice_has_fee">This has a fee…</string>
+    <string name="relation_choice_refund_of">This is a refund of…</string>
+    <string name="relation_choice_has_refund">This has a refund…</string>
+    <string name="relation_choice_reversal_of">This is a reversal of…</string>
+    <string name="relation_choice_has_reversal">This has a reversal…</string>
+    <string name="relation_choice_related">Related to…</string>
+    <string name="relation_statement_fee_for">this one is a fee for the other</string>
+    <string name="relation_statement_has_fee">the other is a fee for this one</string>
+    <string name="relation_statement_refund_of">this one is a refund of the other</string>
+    <string name="relation_statement_has_refund">the other is a refund of this one</string>
+    <string name="relation_statement_reversal_of">this one is a reversal of the other</string>
+    <string name="relation_statement_has_reversal">the other is a reversal of this one</string>
+    <string name="relation_statement_related">they are related</string>
+
     <plurals name="delete_event_links">
         <item quantity="one">%1$d transaction is linked to this notification. It stays, but loses its source text.</item>
         <item quantity="other">%1$d transactions are linked to this notification. They stay, but lose their source text.</item>

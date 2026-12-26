@@ -86,6 +86,8 @@ class TransactionDetailViewModel(
 
     fun settle(revision: Long, settlement: Settlement) = act { transactions.settle(id, revision, settlement) }
 
+    fun unrelate(relation: Relation) = act { transactions.unrelate(relation) }
+
     fun delete(revision: Long) = act {
         transactions.delete(id, revision)
         finish(Outcome.CLOSED)

@@ -38,7 +38,6 @@ import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.transactions.LookupRef
-import skobkin.bankrobber.finance.transactions.RelationKind
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
@@ -65,6 +64,8 @@ fun TransactionDetailScreen(
     onOpenEvent: (String) -> Unit,
     onEdit: () -> Unit,
     onAttach: () -> Unit,
+    onOpenRelated: (String) -> Unit,
+    onRelate: (RelationChoice) -> Unit,
 ) {
     LeaveEffect(model) { onBack() }
     LifecycleResumeEffect(Unit) {
@@ -89,7 +90,8 @@ fun TransactionDetailScreen(
                     // The dialog below says it.
                     TransactionDetail.Gone -> Unit
                     TransactionDetail.Unreadable -> Text(stringResource(R.string.transactions_unreadable_body))
-                    is TransactionDetail.Found -> FoundTransaction(model, detail, ready, onOpenEvent, onEdit, onAttach)
+                    is TransactionDetail.Found ->
+                        FoundTransaction(model, detail, ready, onOpenEvent, onEdit, onAttach, onOpenRelated, onRelate)
                 }
             }
         }
@@ -111,6 +113,8 @@ private fun FoundTransaction(
     onOpenEvent: (String) -> Unit,
     onEdit: () -> Unit,
     onAttach: () -> Unit,
+    onOpenRelated: (String) -> Unit,
+    onRelate: (RelationChoice) -> Unit,
 ) {
     val catalog = ready.catalog
     val transaction = detail.stored.transaction
@@ -177,11 +181,16 @@ private fun FoundTransaction(
         Text(stringResource(R.string.transaction_attach))
     }
 
-    if (detail.relations.isNotEmpty()) {
-        HorizontalDivider()
-        SectionTitle(stringResource(R.string.transaction_relations_title))
-        for (related in detail.relations) Text(relationText(related, transaction, catalog))
-    }
+    HorizontalDivider()
+    RelatedOperations(
+        detail.relations,
+        transaction.id,
+        catalog,
+        canChange,
+        onOpen = onOpenRelated,
+        onAdd = onRelate,
+        onRemove = model::unrelate,
+    )
 
     HorizontalDivider()
     if (!transfer) Classifications(transaction)
@@ -337,33 +346,4 @@ private fun evidenceTexts(text: NotificationText): List<String> {
     val main = text.bigText?.takeIf { it.isNotBlank() } ?: text.text?.takeIf { it.isNotBlank() }
     val lines = text.textLines.orEmpty().filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
     return listOfNotNull(main, lines.ifEmpty { null }).ifEmpty { listOfNotNull(text.preview()) }
-}
-
-@Composable
-private fun relationText(related: Related, transaction: Transaction, catalog: FinanceCatalog): String {
-    val other = related.other
-    val summary = if (other == null) {
-        stringResource(R.string.transaction_relation_unreadable)
-    } else {
-        val day = other.sortKey.day
-        stringResource(
-            R.string.transaction_summary,
-            stringResource(typeText(other.type)),
-            amountsText(other, catalog, R.string.transaction_transfer_summary),
-            dayText(day, currentLocale(), stringResource(R.string.transactions_unknown_date))
-                ?: stringResource(R.string.transactions_no_date),
-        )
-    }
-    // The relation points from the adjustment to the original.
-    val from = related.relation.from == transaction.id
-    val text = when (related.relation.kind) {
-        RelationKind.FEE ->
-            if (from) R.string.transaction_relation_fee_of else R.string.transaction_relation_has_fee
-        RelationKind.REFUND ->
-            if (from) R.string.transaction_relation_refund_of else R.string.transaction_relation_has_refund
-        RelationKind.REVERSAL ->
-            if (from) R.string.transaction_relation_reversal_of else R.string.transaction_relation_has_reversal
-        RelationKind.RELATED -> R.string.transaction_relation_related
-    }
-    return stringResource(text, summary)
 }

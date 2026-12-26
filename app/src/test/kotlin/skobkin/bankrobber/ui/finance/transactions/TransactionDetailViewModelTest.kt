@@ -179,4 +179,32 @@ class TransactionDetailViewModelTest {
 
         assertEquals(R.string.finance_failed_not_writable, model.error)
     }
+
+    @Test
+    fun removingARelationLeavesBothEntries() {
+        val original = transaction()
+        repository.add(entry, original)
+        val relation = Relation.of(entry.id, original.id, RelationKind.FEE)
+        repository.relations[entry.id] = setOf(relation)
+        repository.relations[original.id] = setOf(relation)
+        val model = model()
+
+        model.unrelate(relation)
+
+        assertEquals(emptyList<Related>(), model.found.relations)
+        assertEquals(2, repository.stored.size)
+        assertNull(model.error)
+    }
+
+    @Test
+    fun removingARelationWhoseOtherEntryIsGoneSaysSoAndStays() {
+        val original = transaction()
+        repository.add(entry)
+        val model = model()
+
+        model.unrelate(Relation.of(entry.id, original.id, RelationKind.FEE))
+
+        assertEquals(R.string.transaction_other_gone, model.error)
+        assertNull(model.outcome)
+    }
 }
