@@ -1,4 +1,4 @@
-package skobkin.bankrobber.ui.finance.transactions
+package skobkin.bankrobber.ui
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest

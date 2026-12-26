@@ -44,7 +44,7 @@ import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionType
-import skobkin.bankrobber.finance.transactions.issues
+import skobkin.bankrobber.model.NotificationText
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.ConfirmDialog
@@ -109,7 +109,7 @@ private fun FoundTransaction(
     val transaction = detail.stored.transaction
     val revision = detail.stored.revision
     val canChange = model.canChange(ready)
-    val gaps = issues(transaction, catalog)
+    val gaps = gaps(transaction, catalog, ready.readOnly)
     val transfer = transaction.type == TransactionType.TRANSFER
     // The revision that was on screen when deleting was asked for.
     var confirmDelete by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -117,10 +117,12 @@ private fun FoundTransaction(
     if (transaction.review == Review.IGNORED) IgnoredMark()
     Text(stringResource(typeText(transaction.type)), style = MaterialTheme.typography.titleMedium)
     Text(amountsText(transaction, catalog), style = MaterialTheme.typography.headlineSmall)
-    if (gaps.isNotEmpty()) {
+    if (!gaps.isEmpty) {
         Column {
-            SectionTitle(stringResource(R.string.transaction_missing_title))
-            for (name in gaps.map { stringResource(issueText(it, transfer)) }.distinct()) {
+            SectionTitle(stringResource(R.string.transaction_needed_title))
+            val names = (gaps.missing + gaps.other).map { stringResource(issueText(it, transfer)) }.distinct()
+            val unchecked = if (gaps.unchecked) stringResource(R.string.transaction_unchecked) else null
+            for (name in names + listOfNotNull(unchecked)) {
                 Text("\u2022 $name", color = MaterialTheme.colorScheme.error)
             }
         }
@@ -131,7 +133,7 @@ private fun FoundTransaction(
         if (review == Review.DRAFT || review == Review.NEEDS_REVIEW) {
             Button(
                 onClick = dropUnlessStarted { model.approve(revision) },
-                enabled = canChange && gaps.isEmpty(),
+                enabled = canChange && gaps.isEmpty,
             ) { Text(stringResource(R.string.transaction_approve)) }
         }
         val toReview = when (review) {
@@ -155,8 +157,21 @@ private fun FoundTransaction(
         }
     }
     HorizontalDivider()
-    Fields(transaction, catalog)
+    MainFields(transaction, catalog)
 
+    HorizontalDivider()
+    SectionTitle(stringResource(R.string.transaction_evidence_title))
+    if (detail.evidence.isEmpty()) Text(stringResource(R.string.transaction_evidence_none))
+    for (evidence in detail.evidence) EvidenceCard(evidence, onOpenEvent)
+
+    if (detail.relations.isNotEmpty()) {
+        HorizontalDivider()
+        SectionTitle(stringResource(R.string.transaction_relations_title))
+        for (related in detail.relations) Text(relationText(related, transaction, catalog))
+    }
+
+    HorizontalDivider()
+    if (!transfer) Classifications(transaction)
     Column {
         Label(stringResource(R.string.transaction_field_settlement))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,17 +192,6 @@ private fun FoundTransaction(
     val merged = transaction.mergedFrom.size
     if (merged > 0) Text(pluralStringResource(R.plurals.transaction_merged_from, merged, merged))
 
-    HorizontalDivider()
-    SectionTitle(stringResource(R.string.transaction_evidence_title))
-    if (detail.evidence.isEmpty()) Text(stringResource(R.string.transaction_evidence_none))
-    for (evidence in detail.evidence) EvidenceCard(evidence, onOpenEvent)
-
-    if (detail.relations.isNotEmpty()) {
-        HorizontalDivider()
-        SectionTitle(stringResource(R.string.transaction_relations_title))
-        for (related in detail.relations) Text(relationText(related, transaction, catalog))
-    }
-
     confirmDelete?.let { shown ->
         ConfirmDialog(
             title = stringResource(R.string.transaction_delete_title),
@@ -203,17 +207,16 @@ private fun FoundTransaction(
     }
 }
 
+/** What the header does not say. Time and accounts are needed, so they are listed when not set too. */
 @Composable
-private fun Fields(transaction: Transaction, catalog: FinanceCatalog) {
+private fun MainFields(transaction: Transaction, catalog: FinanceCatalog) {
     val type = transaction.type
     val transfer = type == TransactionType.TRANSFER
-    Field(R.string.transaction_field_type, stringResource(typeText(type)))
     Field(R.string.transaction_field_review, stringResource(reviewText(transaction.review)))
     Field(R.string.transaction_field_time, transaction.occurrence?.let { occurrenceText(it, currentLocale()) })
     SideFields(
         transaction.primary,
         catalog,
-        amount = if (transfer) R.string.transaction_field_sent else R.string.transaction_field_amount,
         account = when (type) {
             TransactionType.EXPENSE -> R.string.transaction_field_account_expense
             TransactionType.INCOME -> R.string.transaction_field_account_income
@@ -226,36 +229,41 @@ private fun Fields(transaction: Transaction, catalog: FinanceCatalog) {
         SideFields(
             transaction.destination,
             catalog,
-            amount = R.string.transaction_field_received,
             account = R.string.transaction_field_destination_account,
             card = R.string.transaction_field_destination_card,
         )
     }
-    Field(R.string.transaction_field_original, moneyText(transaction.original, catalog))
-    Field(R.string.transaction_field_merchant, transaction.merchant)
-    if (!transfer) {
-        Field(R.string.transaction_field_payee, transaction.payee?.name)
-        Field(R.string.transaction_field_category, transaction.category?.name)
-        Field(R.string.transaction_field_budget_tag, transaction.budgetTag?.name)
-        Field(R.string.transaction_field_labels, labelNames(transaction.labels))
-    }
-    Field(R.string.transaction_field_description, transaction.description)
-    Field(R.string.transaction_field_notes, transaction.notes)
+    OptionalField(R.string.transaction_field_original, moneyText(transaction.original, catalog))
+    OptionalField(R.string.transaction_field_merchant, transaction.merchant)
+    OptionalField(R.string.transaction_field_description, transaction.description)
+    OptionalField(R.string.transaction_field_notes, transaction.notes)
+}
+
+@Composable
+private fun Classifications(transaction: Transaction) {
+    OptionalField(R.string.transaction_field_payee, transaction.payee?.name)
+    OptionalField(R.string.transaction_field_category, transaction.category?.name)
+    OptionalField(R.string.transaction_field_budget_tag, transaction.budgetTag?.name)
+    OptionalField(R.string.transaction_field_labels, labelNames(transaction.labels))
 }
 
 private fun labelNames(labels: List<LookupRef>): String? =
     labels.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.name }
 
 @Composable
-private fun SideFields(side: Side, catalog: FinanceCatalog, amount: Int, account: Int, card: Int) {
-    Field(amount, moneyText(side.money, catalog))
+private fun SideFields(side: Side, catalog: FinanceCatalog, account: Int, card: Int) {
     Field(account, side.accountId?.let { accountText(it, catalog) })
-    Field(
+    OptionalField(
         card,
         side.cardId?.let { id ->
             catalog.cards[id]?.let { describeCard(it, catalog) } ?: stringResource(R.string.transaction_unknown_card)
         },
     )
+}
+
+@Composable
+private fun OptionalField(label: Int, value: String?) {
+    if (value != null) Field(label, value)
 }
 
 @Composable
@@ -306,10 +314,16 @@ private fun EvidenceCard(evidence: Evidence, onOpenEvent: (String) -> Unit) {
             Text(event.appName(), style = MaterialTheme.typography.labelLarge)
             Text(formatTime(event.capturedAt), style = MaterialTheme.typography.labelSmall)
             event.text.displayTitle()?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-            // The whole text, with its line breaks.
-            (event.text.bigText?.takeIf { it.isNotBlank() } ?: event.text.preview())?.let { Text(it) }
+            // The main text and the lines of an inbox style; the event screen has every field.
+            for (body in evidenceTexts(event.text)) Text(body)
         }
     }
+}
+
+private fun evidenceTexts(text: NotificationText): List<String> {
+    val main = text.bigText?.takeIf { it.isNotBlank() } ?: text.text?.takeIf { it.isNotBlank() }
+    val lines = text.textLines.orEmpty().filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
+    return listOfNotNull(main, lines.ifEmpty { null }).ifEmpty { listOfNotNull(text.preview()) }
 }
 
 @Composable
@@ -322,8 +336,9 @@ private fun relationText(related: Related, transaction: Transaction, catalog: Fi
         stringResource(
             R.string.transaction_summary,
             stringResource(typeText(other.type)),
-            amountsText(other, catalog),
-            dayText(day, currentLocale()) ?: stringResource(R.string.transactions_no_date),
+            amountsText(other, catalog, R.string.transaction_transfer_summary),
+            dayText(day, currentLocale(), stringResource(R.string.transactions_unknown_date))
+                ?: stringResource(R.string.transactions_no_date),
         )
     }
     // The relation points from the adjustment to the original.

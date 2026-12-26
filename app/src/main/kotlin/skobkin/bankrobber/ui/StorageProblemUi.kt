@@ -35,8 +35,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
 import skobkin.bankrobber.storage.StorageProblem
-import skobkin.bankrobber.ui.finance.transactions.knownCount
-import skobkin.bankrobber.ui.finance.transactions.linkWarning
 
 @Composable
 fun AttentionCard(

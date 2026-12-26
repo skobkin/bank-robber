@@ -74,12 +74,12 @@
     <string name="apps_empty">No apps match the search.</string>
 
     <string name="history_clear">Clear all</string>
-    <string name="history_clear_title">Delete all records?</string>
-    <string name="history_clear_body">All recorded events and comments, including unreadable ones, are deleted permanently.</string>
+    <string name="history_clear_title">Delete all notifications?</string>
+    <string name="history_clear_body">All recorded notifications and comments, including unreadable ones, are deleted permanently.</string>
     <string name="history_clear_confirm">Delete all</string>
-    <string name="clear_unreadable_title">Destroy all existing records?</string>
-    <string name="clear_unreadable_body">The records cannot be read right now, but they may still be intact. Clearing destroys every existing record and comment permanently. Try Retry and restarting the phone first.</string>
-    <string name="clear_unreadable_ack">I understand that existing records will be destroyed</string>
+    <string name="clear_unreadable_title">Destroy all existing notifications?</string>
+    <string name="clear_unreadable_body">The notifications cannot be read right now, but they may still be intact. Clearing destroys every recorded notification and comment permanently. Try Retry and restarting the phone first.</string>
+    <string name="clear_unreadable_ack">I understand that the recorded notifications will be destroyed</string>
     <string name="history_export">Export</string>
     <string name="history_empty">Nothing recorded yet.</string>
     <string name="history_empty_filtered">No records match the filter.</string>
@@ -107,8 +107,8 @@
     <string name="detail_comment_saved">Saved</string>
     <string name="detail_comment_unsaved">Unsaved changes</string>
     <string name="detail_delete">Delete record</string>
-    <string name="detail_delete_title">Delete this record?</string>
-    <string name="detail_delete_body">The event and its comment are deleted permanently.</string>
+    <string name="detail_delete_title">Delete this notification?</string>
+    <string name="detail_delete_body">The notification and its comment are deleted permanently.</string>
     <string name="detail_delete_confirm">Delete</string>
     <string name="detail_discard_title">Discard unsaved comment?</string>
     <string name="detail_discard_confirm">Discard</string>

@@ -2,16 +2,22 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -28,14 +34,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
-import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionType
-import skobkin.bankrobber.finance.transactions.issues
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.FinanceContent
@@ -44,16 +51,21 @@ import skobkin.bankrobber.ui.selectedMark
 @Composable
 fun TransactionListScreen(model: TransactionListViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
     Screen(title = stringResource(R.string.transactions_title), onBack = onBack) { padding ->
-        FinanceContent(model, padding) { ready -> TransactionRows(model, ready.catalog, onOpen) }
+        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen) }
     }
 }
 
 @Composable
-private fun TransactionRows(model: TransactionListViewModel, catalog: FinanceCatalog, onOpen: (String) -> Unit) {
+private fun TransactionRows(
+    model: TransactionListViewModel,
+    ready: FinanceState.Ready,
+    onOpen: (String) -> Unit,
+) {
     val state = rememberLazyListState()
     val locale = currentLocale()
+    val unknownDay = stringResource(R.string.transactions_unknown_date)
     // What belongs to another chip is not shown while the chosen one loads.
-    val list = model.list?.takeIf { it.filter == model.filter }
+    val list = model.shown
     // Grouped, so that no day gets two headers, which would break the keys.
     val days = remember(list?.entries) {
         list?.entries.orEmpty().groupBy {
@@ -64,66 +76,84 @@ private fun TransactionRows(model: TransactionListViewModel, catalog: FinanceCat
         }.toList()
     }
 
-    LazyColumn(Modifier.fillMaxSize(), state = state) {
-        item(key = "filters") {
-            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (filter in ListFilter.entries) {
-                    val selected = filter == model.filter
-                    FilterChip(
-                        selected = selected,
-                        leadingIcon = selectedMark(selected),
-                        onClick = {
-                            state.requestScrollToItem(0)
-                            model.select(filter)
-                        },
-                        label = { Text(filterText(filter, model.list?.counts.orEmpty())) },
+    Column(Modifier.fillMaxSize()) {
+        FilterRow(model) { filter ->
+            state.requestScrollToItem(0)
+            model.select(filter)
+        }
+        // Above the rows, where it is seen wherever the list stands.
+        if (model.failed) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text(stringResource(R.string.transactions_failed_load))
+                TextButton(onClick = model::refresh) { Text(stringResource(R.string.retry)) }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
+            // Stays the first item, so that what loads or arrives does not push the top out of sight.
+            item(key = "top") { Spacer(Modifier.height(1.dp)) }
+            for ((day, entries) in days) {
+                item(key = "day $day") {
+                    Text(
+                        dayText(day, locale, unknownDay) ?: stringResource(R.string.transactions_no_date),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                }
+                items(entries, key = { it.id }) { entry ->
+                    val open = Modifier.fillMaxWidth()
+                        .clickable(role = Role.Button) { onOpen(entry.id) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    when (entry) {
+                        is TransactionEntry.Readable -> TransactionRow(
+                            entry.stored.transaction,
+                            ready,
+                            showReview = model.filter == ListFilter.ALL,
+                            modifier = open,
+                        )
+                        is TransactionEntry.Unreadable ->
+                            Column(open) { Text(stringResource(R.string.transactions_unreadable_row)) }
+                    }
+                    HorizontalDivider()
+                }
+            }
+            when {
+                model.failed -> Unit
+                list == null || list.loading || list.next != null -> item(key = "more") {
+                    // Composed once it comes into view, and again after each step that did not push it out.
+                    LaunchedEffect(list) { if (list?.next != null) model.loadMore() }
+                    val loading = stringResource(R.string.transactions_loading)
+                    CircularProgressIndicator(Modifier.padding(16.dp).semantics { contentDescription = loading })
+                }
+                list.entries.isEmpty() -> item(key = "empty") {
+                    Text(stringResource(emptyText(list.filter)), Modifier.padding(16.dp))
                 }
             }
         }
-        for ((day, entries) in days) {
-            item(key = "day $day") {
-                Text(
-                    dayText(day, locale) ?: stringResource(R.string.transactions_no_date),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            items(entries, key = { it.id }) { entry ->
-                val open = Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button) { onOpen(entry.id) }
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                when (entry) {
-                    is TransactionEntry.Readable -> TransactionRow(
-                        entry.stored.transaction,
-                        catalog,
-                        showReview = model.filter == ListFilter.ALL,
-                        modifier = open,
-                    )
-                    is TransactionEntry.Unreadable ->
-                        Column(open) { Text(stringResource(R.string.transactions_unreadable_row)) }
-                }
-                HorizontalDivider()
-            }
-        }
-        when {
-            list?.failed == true -> item(key = "failed") {
-                Column(Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.transactions_failed_load))
-                    TextButton(onClick = model::refresh) { Text(stringResource(R.string.retry)) }
-                }
-            }
-            list == null || list.loading || list.next != null -> item(key = "more") {
-                // Composed once it comes into view, and again after each step that did not push it out.
-                LaunchedEffect(list) { if (list?.next != null) model.loadMore() }
-                val loading = stringResource(R.string.transactions_loading)
-                CircularProgressIndicator(Modifier.padding(16.dp).semantics { contentDescription = loading })
-            }
-            list.entries.isEmpty() -> item(key = "empty") {
-                Text(stringResource(emptyText(list.filter)), Modifier.padding(16.dp))
-            }
+    }
+}
+
+/** One row that scrolls sideways, so that it takes little height and stays in reach. */
+@Composable
+private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (filter in ListFilter.entries) {
+            val selected = filter == model.filter
+            val view = remember { BringIntoViewRequester() }
+            // With a large font the chosen chip may be beyond the edge.
+            LaunchedEffect(selected) { if (selected) view.bringIntoView() }
+            FilterChip(
+                selected = selected,
+                leadingIcon = selectedMark(selected),
+                onClick = { onSelect(filter) },
+                label = { Text(filterText(filter, model.list?.counts.orEmpty())) },
+                modifier = Modifier.bringIntoViewRequester(view),
+            )
         }
     }
 }
@@ -149,10 +179,11 @@ private fun emptyText(filter: ListFilter): Int = when (filter) {
 @Composable
 private fun TransactionRow(
     transaction: Transaction,
-    catalog: FinanceCatalog,
+    ready: FinanceState.Ready,
     showReview: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val catalog = ready.catalog
     val ignored = transaction.review == Review.IGNORED
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier) {
@@ -164,20 +195,28 @@ private fun TransactionRow(
             Text(stringResource(R.string.transaction_original_line, it))
         }
         accountsLine(transaction, catalog)?.let { Text(it, color = muted) }
-        (transaction.merchant ?: transaction.description)?.let { Text(it) }
+        (transaction.merchant ?: transaction.description)?.let {
+            Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         if (showReview && !ignored) Text(stringResource(reviewText(transaction.review)), color = muted)
         if (transaction.settlement != Settlement.UNKNOWN) {
-            Text(stringResource(settlementText(transaction.settlement)), color = muted)
+            val settlement = stringResource(settlementText(transaction.settlement))
+            Text(stringResource(R.string.transaction_settlement_line, settlement), color = muted)
         }
-        val gaps = issues(transaction, catalog)
-        if (gaps.isNotEmpty()) {
-            val transfer = transaction.type == TransactionType.TRANSFER
-            val names = gaps.map { stringResource(issueText(it, transfer)) }.distinct()
-            Text(
-                stringResource(R.string.transaction_issues_line, names.joinToString(", ")),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+        val gaps = gaps(transaction, catalog, ready.readOnly)
+        val transfer = transaction.type == TransactionType.TRANSFER
+
+        @Composable
+        fun names(issues: List<Issue>) = issues.map { stringResource(issueText(it, transfer)) }.distinct()
+        val missing = names(gaps.missing)
+        val other = names(gaps.other) +
+            listOfNotNull(if (gaps.unchecked) stringResource(R.string.transaction_unchecked) else null)
+        val lines = listOfNotNull(
+            missing.takeIf { it.isNotEmpty() }
+                ?.let { stringResource(R.string.transaction_issues_line, it.joinToString(", ")) },
+        ) + other
+        for (line in lines) {
+            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -13,7 +13,7 @@ import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.ActionViewModel
-import skobkin.bankrobber.ui.finance.transactions.knownCount
+import skobkin.bankrobber.ui.knownCount
 
 private const val DRAFT = "commentDraft"
 

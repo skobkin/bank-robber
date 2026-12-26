@@ -64,7 +64,7 @@ class TransactionListViewModelTest {
     }
 
     @Test
-    fun pagesAreAddedWhileThereAreMore() {
+    fun theFirstLoadIsFilledUpFromShortPages() {
         val entries = (1..5).map(::entry)
         repository.add(*entries.toTypedArray())
         repository.perPage = 2
@@ -127,10 +127,10 @@ class TransactionListViewModelTest {
         val model = model()
 
         assertEquals(1, repository.pages)
-        assertTrue(model.list!!.failed)
+        assertTrue(model.failed)
         repository.failingReads = 0
         repository.changed()
-        assertFalse(model.list!!.failed)
+        assertFalse(model.failed)
         assertEquals(1, model.ids.size)
     }
 
@@ -144,7 +144,38 @@ class TransactionListViewModelTest {
         model.loadMore()
 
         assertEquals(before + 1, repository.pages)
-        assertTrue(model.list!!.failed)
+        assertTrue(model.failed)
+    }
+
+    @Test
+    fun aFirstLoadThatCannotEvenCountSaysSoAndCanBeRetried() {
+        repository.add(entry(1, Review.NEEDS_REVIEW))
+        repository.countsFailure = IllegalStateException()
+        val model = model()
+        assertTrue(model.failed)
+
+        repository.countsFailure = null
+        model.refresh()
+
+        assertFalse(model.failed)
+        assertEquals(ListFilter.NEEDS_REVIEW, model.filter)
+        assertEquals(1, model.shown!!.entries.size)
+    }
+
+    @Test
+    fun aChipWhoseLoadCannotCountSaysSoAndCanBeRetried() {
+        repository.add(entry(1), entry(2, Review.APPROVED))
+        val model = model()
+        repository.countsFailure = IllegalStateException()
+
+        model.select(ListFilter.DRAFTS)
+
+        assertTrue(model.failed)
+        assertNull(model.shown)
+        repository.countsFailure = null
+        model.refresh()
+        assertFalse(model.failed)
+        assertEquals(1, model.shown!!.entries.size)
     }
 
     @Test
@@ -152,12 +183,12 @@ class TransactionListViewModelTest {
         repository.add(entry(1))
         repository.failure = IllegalStateException()
         val model = model()
-        assertTrue(model.list!!.failed)
+        assertTrue(model.failed)
 
         repository.failure = null
         model.refresh()
 
-        assertFalse(model.list!!.failed)
+        assertFalse(model.failed)
         assertEquals(1, model.ids.size)
     }
 }

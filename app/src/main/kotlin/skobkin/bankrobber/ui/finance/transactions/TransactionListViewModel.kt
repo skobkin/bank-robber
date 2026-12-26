@@ -37,7 +37,6 @@ data class TransactionList(
     /** Where to go on, null at the end. */
     val next: Cursor?,
     val loading: Boolean = false,
-    val failed: Boolean = false,
 )
 
 internal val TransactionEntry.id: String
@@ -58,6 +57,13 @@ class TransactionListViewModel(
     var list: TransactionList? by mutableStateOf(null)
         private set
 
+    /** The last load failed, whichever call of it did. */
+    var failed by mutableStateOf(false)
+        private set
+
+    /** What belongs to the selected chip. */
+    val shown: TransactionList? get() = list?.takeIf { it.filter == filter }
+
     private val loads = Mutex()
     private var more: Job? = null
 
@@ -71,6 +77,7 @@ class TransactionListViewModel(
     fun select(next: ListFilter) {
         if (next == filter) return
         remember(next)
+        failed = false
         viewModelScope.launch { reload() }
     }
 
@@ -82,16 +89,16 @@ class TransactionListViewModel(
         if (more?.isActive == true) return
         more = viewModelScope.launch {
             loads.withLock {
-                val shown = list?.takeIf { it.filter == filter } ?: return@withLock
-                val from = shown.next ?: return@withLock
-                list = try {
-                    val (entries, next) = fetch(shown.filter, from, 1)
-                    shown.copy(entries = (shown.entries + entries).distinctBy { it.id }, next = next, failed = false)
+                val current = shown ?: return@withLock
+                val from = current.next ?: return@withLock
+                try {
+                    val (entries, next) = fetch(current.filter, from, 1)
+                    list = current.copy(entries = (current.entries + entries).distinctBy { it.id }, next = next)
+                    failed = false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    failedAt = transactions.changes.value
-                    shown.copy(failed = true)
+                    fail()
                 }
             }
         }
@@ -109,17 +116,22 @@ class TransactionListViewModel(
             val current = filter
                 ?: (if ((counts[Review.NEEDS_REVIEW] ?: 0) > 0) ListFilter.NEEDS_REVIEW else ListFilter.ALL)
                     .also(::remember)
-            val shown = list?.takeIf { it.filter == current }
-            if (shown == null) list = TransactionList(current, emptyList(), counts, null, loading = true)
-            val (entries, next) = fetch(current, null, maxOf(shown?.entries?.size ?: 0, PAGE))
+            val before = list?.takeIf { it.filter == current }
+            if (before == null) list = TransactionList(current, emptyList(), counts, null, loading = true)
+            val (entries, next) = fetch(current, null, maxOf(before?.entries?.size ?: 0, PAGE))
             list = TransactionList(current, entries, counts, next)
+            failed = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            failedAt = transactions.changes.value
-            list = list?.copy(loading = false, failed = true)
-                ?: TransactionList(filter ?: ListFilter.ALL, emptyList(), emptyMap(), null, failed = true)
+            list = list?.copy(loading = false)
+            fail()
         }
+    }
+
+    private fun fail() {
+        failedAt = transactions.changes.value
+        failed = true
     }
 
     /** At least [wanted] entries, or all up to the end: a page may hold fewer than asked for, even none. */

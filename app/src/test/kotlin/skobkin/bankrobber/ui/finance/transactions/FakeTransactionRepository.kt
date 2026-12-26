@@ -39,6 +39,7 @@ class FakeTransactionRepository : TransactionRepository {
     /** How many pages come back empty before the first entry, as a search with a long scan does. */
     var emptyPages = 0
     var failure: Exception? = null
+    var countsFailure: Exception? = null
     var changeFailure: Exception? = null
 
     /** As a key that fails on reads: the store reads everything again and signals that. */
@@ -95,6 +96,7 @@ class FakeTransactionRepository : TransactionRepository {
     }
 
     override suspend fun counts(): Map<Review, Int> {
+        countsFailure?.let { throw it }
         failure?.let { throw it }
         return Review.entries.associateWith { review -> stored.count { it.transaction.review == review } }
     }

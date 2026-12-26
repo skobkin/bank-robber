@@ -1,4 +1,4 @@
-package skobkin.bankrobber.ui.finance.transactions
+package skobkin.bankrobber.ui
 
 import androidx.annotation.PluralsRes
 import androidx.compose.runtime.Composable

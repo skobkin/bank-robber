@@ -18,6 +18,7 @@
     <string name="transactions_loading">Loading transactions…</string>
     <string name="transactions_failed_load">The transactions could not be loaded.</string>
     <string name="transactions_no_date">No date</string>
+    <string name="transactions_unknown_date">Unknown date</string>
     <string name="transactions_unreadable_row">This entry cannot be read</string>
     <string name="transactions_unreadable_body">This entry is stored but cannot be read. It is kept, cannot be edited, and the accounts, cards and currencies it uses cannot be deleted.</string>
 
@@ -39,7 +40,9 @@
     <string name="transaction_currency_no_amount">No amount, %1$s</string>
     <string name="transaction_unknown_currency">unknown currency</string>
     <string name="transaction_transfer_amounts">Sent: %1$s\nReceived: %2$s</string>
+    <string name="transaction_settlement_line">Settlement: %1$s</string>
     <string name="transaction_original_line">Original amount: %1$s</string>
+    <string name="transaction_transfer_summary">sent %1$s, received %2$s</string>
     <string name="transaction_from_to">From: %1$s\nTo: %2$s</string>
     <string name="transaction_no_account">no account</string>
     <string name="transaction_unknown_account">Unknown account</string>
@@ -57,29 +60,26 @@
     <string name="transaction_issue_destination_account">destination account</string>
     <string name="transaction_issue_destination_amount">received amount</string>
     <string name="transaction_issue_destination_currency">received currency</string>
-    <string name="transaction_issue_original">complete original amount</string>
-    <string name="transaction_issue_unequal">equal amounts in one currency</string>
-    <string name="transaction_issue_category">category that fits the type</string>
-    <string name="transaction_issue_unknown_account">existing account</string>
-    <string name="transaction_issue_unknown_card">existing card</string>
-    <string name="transaction_issue_unknown_currency">existing currency</string>
-    <string name="transaction_issue_mismatch">currency of the account</string>
+    <string name="transaction_issue_original">the original amount is incomplete</string>
+    <string name="transaction_issue_unequal">amounts in one currency differ</string>
+    <string name="transaction_issue_category">category does not fit the type</string>
+    <string name="transaction_issue_unknown_account">account no longer exists</string>
+    <string name="transaction_issue_unknown_card">card no longer exists</string>
+    <string name="transaction_issue_unknown_currency">currency no longer exists</string>
+    <string name="transaction_issue_mismatch">currency differs from the account</string>
 
-    <string name="transaction_missing_title">Missing for approval</string>
-    <string name="transaction_field_type">Type</string>
+    <string name="transaction_unchecked">some of it cannot be checked, because not all financial data can be read</string>
+    <string name="transaction_needed_title">Needed for approval</string>
     <string name="transaction_field_review">Review state</string>
     <string name="transaction_field_time">Time</string>
-    <string name="transaction_field_amount">Amount</string>
-    <string name="transaction_field_sent">Sent amount</string>
-    <string name="transaction_field_received">Received amount</string>
     <string name="transaction_field_account_expense">Paid from account</string>
     <string name="transaction_field_account_income">Received on account</string>
     <string name="transaction_field_account">Account</string>
     <string name="transaction_field_source_account">From account</string>
     <string name="transaction_field_destination_account">To account</string>
     <string name="transaction_field_card">Card</string>
-    <string name="transaction_field_source_card">Card of the source</string>
-    <string name="transaction_field_destination_card">Card of the destination</string>
+    <string name="transaction_field_source_card">From card</string>
+    <string name="transaction_field_destination_card">To card</string>
     <string name="transaction_field_original">Original amount</string>
     <string name="transaction_field_merchant">Merchant text</string>
     <string name="transaction_field_payee">Payee</string>
@@ -133,8 +133,8 @@
         <item quantity="other">%1$d transactions are linked to this notification. They stay, but lose their source text.</item>
     </plurals>
     <plurals name="clear_links">
-        <item quantity="one">Transactions are linked to up to %1$d of these notifications. The transactions stay, but lose that source text.</item>
-        <item quantity="other">Transactions are linked to up to %1$d of these notifications. The transactions stay, but lose that source text.</item>
+        <item quantity="one">Up to %1$d of these notifications has linked transactions. They stay, but lose that source text.</item>
+        <item quantity="other">Up to %1$d of these notifications have linked transactions. They stay, but lose that source text.</item>
     </plurals>
     <string name="delete_links_unknown">Transactions linked to notifications stay, but lose their source text.</string>
 </resources>

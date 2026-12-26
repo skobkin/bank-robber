@@ -18,11 +18,13 @@ import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.SortKey
 import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.ui.finance.describeAccount
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -65,14 +67,18 @@ internal fun moneyText(money: PartialMoney, catalog: FinanceCatalog): String? {
     }
 }
 
-/** The booked amount, or both amounts of a transfer. */
+/** The booked amount, or both amounts of a transfer, those in [transfer] words. */
 @Composable
-internal fun amountsText(transaction: Transaction, catalog: FinanceCatalog): String {
+internal fun amountsText(
+    transaction: Transaction,
+    catalog: FinanceCatalog,
+    @StringRes transfer: Int = R.string.transaction_transfer_amounts,
+): String {
     val none = stringResource(R.string.transaction_no_amount)
     val paid = moneyText(transaction.primary.money, catalog) ?: none
     if (transaction.type != TransactionType.TRANSFER) return paid
     val received = moneyText(transaction.destination.money, catalog) ?: none
-    return stringResource(R.string.transaction_transfer_amounts, paid, received)
+    return stringResource(transfer, paid, received)
 }
 
 @Composable
@@ -152,11 +158,18 @@ internal fun issueText(issue: Issue, transfer: Boolean): Int {
     }
 }
 
-/** The recorded local day of a sort key, null for undated entries. */
-internal fun dayText(day: Long, locale: Locale): String? = if (day == SortKey.UNDATED_DAY) {
+/**
+ * The recorded local day of a sort key, null for undated entries. The day of an unreadable row comes from
+ * the database as it is, so it may be none that a calendar has: then [unknown].
+ */
+internal fun dayText(day: Long, locale: Locale, unknown: String): String? = if (day == SortKey.UNDATED_DAY) {
     null
 } else {
-    DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(LocalDate.ofEpochDay(day))
+    try {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(LocalDate.ofEpochDay(day))
+    } catch (_: DateTimeException) {
+        unknown
+    }
 }
 
 /** The time as it was where it was recorded, with the zone and offset named. */
@@ -166,4 +179,27 @@ internal fun occurrenceText(occurrence: Occurrence, locale: Locale): String {
         .format(Instant.ofEpochMilli(occurrence.at).atOffset(offset))
     val utc = if (occurrence.offsetSeconds == 0) "UTC" else "UTC${offset.id}"
     return time + "\n" + (occurrence.zone?.let { "$it ($utc)" } ?: utc)
+}
+
+/** What stands in the way of approval: what is [missing], and what is there but does not fit. */
+internal data class Gaps(
+    val missing: List<Issue>,
+    val other: List<Issue>,
+    /** Something could not be checked because the catalog cannot be read completely. */
+    val unchecked: Boolean,
+) {
+    val isEmpty: Boolean get() = missing.isEmpty() && other.isEmpty() && !unchecked
+}
+
+/** In a read-only catalog what is not found may only be unreadable, so it is not called gone. */
+internal fun gaps(transaction: Transaction, catalog: FinanceCatalog, readOnly: Boolean): Gaps {
+    val all = issues(transaction, catalog)
+    val unchecked = all.filter {
+        readOnly && (it is Issue.UnknownAccount || it is Issue.UnknownCard || it is Issue.UnknownCurrency)
+    }
+    val (missing, other) = (all - unchecked.toSet()).partition {
+        it == Issue.MissingType || it == Issue.MissingTime || it is Issue.MissingAccount ||
+            it is Issue.MissingAmount || it is Issue.MissingCurrency
+    }
+    return Gaps(missing, other, unchecked.isNotEmpty())
 }
