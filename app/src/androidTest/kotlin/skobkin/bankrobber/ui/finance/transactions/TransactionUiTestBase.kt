@@ -1,0 +1,136 @@
+package skobkin.bankrobber.ui.finance.transactions
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.finance.Money
+import skobkin.bankrobber.finance.formatMoney
+import skobkin.bankrobber.finance.transactions.Occurrence
+import skobkin.bankrobber.finance.transactions.PartialMoney
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.Side
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventType
+import skobkin.bankrobber.model.NotificationText
+import skobkin.bankrobber.storage.StoredTransaction
+import skobkin.bankrobber.storage.TransactionEdit
+import skobkin.bankrobber.storage.TransactionLookup
+import skobkin.bankrobber.ui.finance.FinanceUiTest
+import java.math.BigDecimal
+import java.util.UUID
+
+/** A bank with a drams account, and transactions and notifications stored as the app stores them. */
+@OptIn(ExperimentalTestApi::class)
+abstract class TransactionUiTestBase : FinanceUiTest() {
+    protected val institution = InstitutionId.random()
+    protected val drams = AccountId.random()
+
+    @Before
+    fun prepare() {
+        runBlocking { container.events.deleteAll() }
+        seed {
+            it.addInstitution(institution, "Example Bank", null)
+                .account(drams, institution, "Everyday", "AMD")
+                .useTemplate(checkNotNull(IsoCurrencies.find("KZT")), CurrencyId.random())
+        }
+    }
+
+    @After
+    fun removeEvents() = runBlocking { container.events.deleteAll() }
+
+    private fun currency(code: String) = checkNotNull(catalog.currencyByCode(code))
+
+    protected fun money(amount: String, code: String) = PartialMoney(BigDecimal(amount), currency(code).id)
+
+    /** The amount as the screens show it. */
+    protected fun shown(amount: String, code: String): String = formatMoney(
+        Money.of(BigDecimal(amount), currency(code).id),
+        currency(code),
+        rule.activity.resources.configuration.locales[0],
+    )
+
+    /** 7 620 AMD paid for something that cost 10 072,38 KZT. */
+    protected fun purchase(account: AccountId? = drams) = Transaction(
+        id = TransactionId.random(),
+        type = TransactionType.EXPENSE,
+        occurrence = Occurrence(1_780_000_000_000, 14_400, "Asia/Yerevan"),
+        createdAt = 0,
+        editedAt = 0,
+        review = Review.DRAFT,
+        primary = Side(account, null, money("7620", "AMD")),
+        original = money("10072.38", "KZT"),
+        merchant = MERCHANT,
+    )
+
+    protected fun store(
+        transaction: Transaction,
+        saveAs: SaveAs = SaveAs.NEEDS_REVIEW,
+        events: Set<String> = emptySet(),
+        base: Long? = null,
+    ): StoredTransaction = runBlocking {
+        container.transactions.save(TransactionEdit(transaction, base, saveAs, addEvents = events))
+    }
+
+    protected fun find(transaction: Transaction) = runBlocking { container.transactions.find(transaction.id) }
+
+    protected fun stored(transaction: Transaction) = (find(transaction) as TransactionLookup.Found).stored.transaction
+
+    protected fun record(): String {
+        val id = UUID.randomUUID().toString()
+        runBlocking {
+            container.events.append(
+                CapturedEvent(
+                    id = id,
+                    type = EventType.POSTED,
+                    capturedAt = 1_780_000_000_000,
+                    timezoneId = "Asia/Yerevan",
+                    utcOffsetSeconds = 14_400,
+                    packageName = "com.example.bank",
+                    appLabel = "Example Bank",
+                    key = "key",
+                    notificationId = 1,
+                    tag = null,
+                    groupKey = null,
+                    group = null,
+                    isGroupSummary = false,
+                    channelId = null,
+                    flags = 0,
+                    category = null,
+                    postTime = 1_780_000_000_000,
+                    notificationWhen = 0,
+                    removalReason = null,
+                    template = null,
+                    text = NotificationText(title = TITLE, text = TEXT),
+                    extras = emptyList(),
+                ),
+            )
+        }
+        return id
+    }
+
+    protected fun openTransactions() = tap("Transactions")
+
+    /** The row of the list, which reads as one item. */
+    protected fun row(text: String = MERCHANT) = hasText(text) and hasClickAction() and !hasAnyAncestor(isDialog())
+
+    protected fun awaitPart(text: String) = await(hasText(text, substring = true))
+
+    protected companion object {
+        const val MERCHANT = "Example Market"
+        const val TITLE = "Synthetic payment"
+        const val TEXT = "Card purchase\nsynthetic second line"
+    }
+}
