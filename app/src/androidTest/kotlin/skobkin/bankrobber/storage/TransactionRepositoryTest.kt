@@ -489,6 +489,52 @@ class TransactionRepositoryTest {
         assertEquals(stored.transaction.primary, app.found(stored.transaction.id).stored.transaction.primary)
     }
 
+    /** An archived account and a card that has been unlinked from it since. */
+    private suspend fun Open.retire(accounts: List<AccountId>) = finance.update { catalog ->
+        accounts.fold(catalog.editCard(card, CardDetails("Card"))) { next, id -> next.setAccountArchived(id, true) }
+    }
+
+    @Test
+    fun aSideMovesToTheDestinationWithWhatItHadBefore() = test {
+        val app = stocked()
+        val stored = app.add(income(account = rubles).let { it.copy(primary = it.primary.copy(cardId = card)) })
+        app.retire(listOf(rubles))
+        val moved = app.change(stored) {
+            copy(type = TransactionType.TRANSFER, primary = Side.EMPTY, destination = primary)
+        }
+        assertEquals(stored.transaction.primary, moved.transaction.destination)
+        failure<SelectionRefused> {
+            app.change(moved) { copy(destination = destination.copy(accountId = drams, money = money("1", amd))) }
+        }
+    }
+
+    @Test
+    fun sidesThatCouldNotBeChosenAgainCanStillBeMerged() = test {
+        for (fromIncome in listOf(false, true)) {
+            val app = stocked()
+            app.finance.update { it.editCard(card, CardDetails("Card", accountIds = setOf(rubles, moreRubles))) }
+            val out = app.add(expense(card = card)).transaction.id
+            val into = app.add(income().let { it.copy(primary = it.primary.copy(cardId = card)) }).transaction.id
+            app.retire(listOf(rubles, moreRubles))
+            val request = if (fromIncome) app.request(into, out) else app.request(out, into)
+            val merged = app.transactions.merge(request).transaction
+            assertEquals(card to card, merged.primary.cardId to merged.destination.cardId)
+            app.finance.reset()
+            app.store.close()
+        }
+    }
+
+    @Test
+    fun theLargestAmountComesBackUnchanged() = test {
+        val app = stocked()
+        val amount = "1234567890123456789012345678901234567890.123456789012345678901234567891"
+        val id = app.add(expense(amount)).transaction.id
+        app.store.close()
+        val reopened = open()
+        val edited = reopened.change(reopened.found(id).stored) { copy(description = "Later") }
+        assertEquals(BigDecimal(amount), edited.transaction.primary.money.amount)
+    }
+
     @Test
     fun aReadOnlyCatalogStillShowsTransactionsButChangesNone() = test {
         val app = stocked()
