@@ -33,6 +33,12 @@ android {
     }
     testBuildType = "deviceTest"
 
+    // Synthetic fixtures that the JVM and the device tests share.
+    sourceSets {
+        getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
