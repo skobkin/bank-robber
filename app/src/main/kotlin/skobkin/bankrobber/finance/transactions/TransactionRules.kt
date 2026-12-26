@@ -289,8 +289,10 @@ fun reviewAfter(stored: Transaction?, next: Transaction, saveAs: SaveAs, catalog
     }
     return when (saveAs) {
         SaveAs.KEEP -> {
-            if (old == Review.APPROVED && !sameFinancialFacts(stored, next)) {
-                refuse(TransactionViolation.ApprovalNeedsChoice)
+            if (old == Review.APPROVED) {
+                if (!sameFinancialFacts(stored, next)) refuse(TransactionViolation.ApprovalNeedsChoice)
+                val gaps = issues(next, catalog) - issues(stored, catalog).toSet()
+                if (gaps.isNotEmpty()) refuse(TransactionViolation.NotApprovable(gaps))
             }
             old ?: Review.DRAFT
         }

@@ -340,6 +340,22 @@ class TransactionRulesTest {
     }
 
     @Test
+    fun anApprovedOneIsNotKeptApprovedWithANewGap() {
+        val stored = expense.copy(review = Review.APPROVED, category = groceries)
+        assertEquals(
+            TransactionViolation.NotApprovable(listOf(Issue.CategoryDirectionMismatch)),
+            refusal { reviewAfter(stored, stored.copy(category = rewards), SaveAs.KEEP, catalog) },
+        )
+    }
+
+    @Test
+    fun aGapAnApprovedOneHadAlreadyDoesNotBlockItsTexts() {
+        val stored = expense.copy(review = Review.APPROVED, category = rewards)
+        val renamed = stored.copy(description = "x")
+        assertEquals(Review.APPROVED, reviewAfter(stored, renamed, SaveAs.KEEP, catalog))
+    }
+
+    @Test
     fun aForeignPurchaseIsApprovedCorrectedAndSettled() {
         val entered = transaction(primary = side(tenge, "10072.38", kzt), original = money("7620", amd))
             .copy(settlement = Settlement.PENDING)
