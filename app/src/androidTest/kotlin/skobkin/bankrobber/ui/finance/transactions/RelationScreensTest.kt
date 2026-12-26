@@ -139,9 +139,9 @@ class RelationScreensTest : TransactionUiTestBase() {
         openTransactions()
         tap(row("Shop"))
 
-        await(line("Its fee: an entry that cannot be read"))
+        await(line("Its fee: a transaction that cannot be read"))
         tap(line("Its fee:"))
-        awaitPart("This entry is stored but cannot be read.")
+        awaitPart("This transaction is stored but cannot be read.")
         tapIcon("Back")
         assertNotNull(find(purchase))
     }
