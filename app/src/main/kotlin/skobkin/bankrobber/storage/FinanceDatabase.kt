@@ -15,7 +15,7 @@ private const val RESTRICT = "ON DELETE RESTRICT ON UPDATE RESTRICT"
  */
 internal open class FinanceDatabase(context: Context, path: String) :
     // The default error handler deletes a corrupt database; this one leaves the file alone.
-    SQLiteOpenHelper(context, path, null, 2, DatabaseErrorHandler { }) {
+    SQLiteOpenHelper(context, path, null, VERSION, DatabaseErrorHandler { }) {
     private var failure: SQLiteException? = null
 
     /**
@@ -77,7 +77,7 @@ internal open class FinanceDatabase(context: Context, path: String) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
         remembering { createVersion2(db) }
 
-    /** Only adds to version 1: no existing row is read or written. */
+    /** Only adds to version 1: no existing row is written. `accounts` is read to build its new index. */
     protected open fun createVersion2(db: SQLiteDatabase) {
         // What the keys of transactions refer to, so that the currency of a used account cannot change.
         db.execSQL("CREATE UNIQUE INDEX accounts_id_currency ON accounts (id, currency_id)")
@@ -128,5 +128,9 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX transactions_original_currency ON transactions (original_currency_id)")
         db.execSQL("CREATE INDEX transactions_card ON transactions (card_id)")
         db.execSQL("CREATE INDEX transactions_to_card ON transactions (to_card_id)")
+    }
+
+    companion object {
+        const val VERSION = 2
     }
 }

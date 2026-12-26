@@ -12,7 +12,7 @@ class KeyLostException : IllegalStateException("The encryption key is missing")
 /** The Android Keystore failed; the records themselves are not known to be bad. */
 class KeystoreUnavailableException(cause: Throwable) : IllegalStateException("The Keystore failed", cause)
 
-/** The database could be opened and read, but not changed. */
+/** The database cannot be changed, or not even be opened for it: no space, I/O, a read-only file or a lock. */
 class NotWritableException(cause: Throwable) : IllegalStateException("The database cannot be written", cause)
 
 internal fun problemOf(error: Exception): StorageProblem = when (error) {

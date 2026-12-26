@@ -320,6 +320,43 @@ class FinanceStoreTest {
     }
 
     @Test
+    fun aCorruptReadOnlyFileIsReportedAsUnreadable() = test {
+        file.writeBytes(ByteArray(8192) { (it % 251).toByte() })
+        val bytes = file.readBytes()
+        assertTrue(file.setWritable(false))
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)
+        assertArrayEquals(bytes, file.readBytes())
+    }
+
+    @Test
+    fun aReadOnlyFileOfANewerVersionIsReportedAsUnreadable() = test {
+        storedByVersion1()
+        database { it.version = 3 }
+        val bytes = file.readBytes()
+        assertTrue(file.setWritable(false))
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)
+        assertArrayEquals(bytes, file.readBytes())
+    }
+
+    /** A list that was loaded before cannot tell otherwise that what it shows may be gone. */
+    @Test
+    fun theChangeSignalRisesWheneverEverythingIsReadAgain() = test {
+        val store = store()
+        val seen = mutableListOf(store.changes.value)
+        store.open()
+        seen += store.changes.value
+        store.open()
+        assertEquals("opened already", seen.last(), store.changes.value)
+        store.retry()
+        seen += store.changes.value
+        store.locked { store.reload() }
+        seen += store.changes.value
+        store.reset()
+        seen += store.changes.value
+        assertEquals(seen.distinct().sorted(), seen)
+    }
+
+    @Test
     fun aPathThatIsNotAFileIsReportedAsUnreadable() = test {
         assertTrue(file.mkdir())
         assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)

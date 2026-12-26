@@ -142,6 +142,8 @@ belong together, but no name, code, digit or package.
   lock is reported as storage that cannot be written, which offers no erase.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
   between them, and rewrites no existing row. An older version of the app cannot open the file.
+  Building the new index reads all accounts, so a file with a physically damaged page there cannot be
+  upgraded: it stays unchanged, and only 0.2.0 can read it.
 
 ### For later phases
 

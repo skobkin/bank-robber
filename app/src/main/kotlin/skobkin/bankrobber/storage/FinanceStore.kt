@@ -1,8 +1,10 @@
 package skobkin.bankrobber.storage
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -11,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -41,6 +44,14 @@ internal class FinanceStore(
 
     private val mutableState = MutableStateFlow<FinanceState>(FinanceState.Loading)
     val state: StateFlow<FinanceState> = mutableState.asStateFlow()
+
+    private val mutableChanges = MutableStateFlow(0L)
+
+    /** Rises after everything was read again and after every [changed], so that lists load again. */
+    val changes: StateFlow<Long> = mutableChanges.asStateFlow()
+
+    /** Only for something that has been committed. */
+    fun changed() = mutableChanges.update { it + 1 }
 
     /** Not cancellable: an accepted change must reach the disk and the state. */
     suspend fun <T> locked(block: suspend () -> T): T =
@@ -110,6 +121,7 @@ internal class FinanceStore(
             failure = e
             FinanceState.Unavailable(problemOf(e))
         }
+        changed()
     }
 
     /** Opening may write, for an upgrade, so it can fail for lack of space as a change does. */
@@ -117,8 +129,22 @@ internal class FinanceStore(
         writing { helper.open() }
     } catch (e: SQLiteException) {
         // Android has no type of its own for a file it may only read.
-        if (databaseFile.isFile && !databaseFile.canWrite()) throw NotWritableException(e)
+        if (databaseFile.isFile && !databaseFile.canWrite() && !damagedOrNewer()) throw NotWritableException(e)
         throw e
+    }
+
+    /** Whether reading shows that writing is not all that fails. Only says so when it is certain. */
+    private fun damagedOrNewer(): Boolean = try {
+        // The default error handler would delete a corrupt database.
+        val keep = DatabaseErrorHandler { }
+        SQLiteDatabase.openDatabase(databaseFile.path, null, SQLiteDatabase.OPEN_READONLY, keep).use {
+            DatabaseUtils.queryNumEntries(it, "sqlite_master")
+            it.version > FinanceDatabase.VERSION
+        }
+    } catch (_: SQLiteDatabaseCorruptException) {
+        true
+    } catch (_: SQLiteException) {
+        false
     }
 
     private suspend fun read(db: SQLiteDatabase): FinanceState.Ready {
