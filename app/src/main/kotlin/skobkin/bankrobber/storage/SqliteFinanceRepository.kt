@@ -33,8 +33,8 @@ import javax.crypto.AEADBadTagException
 class SqliteFinanceRepository internal constructor(private val store: FinanceStore) : FinanceRepository {
     constructor(
         context: Context,
-        databaseFile: File = File(context.noBackupFilesDir, "finance.db"),
-        keys: KeySource = KeystoreKeySource("finance-v1"),
+        databaseFile: File = FinanceStore.databaseFile(context),
+        keys: KeySource = FinanceStore.keys(),
         io: CoroutineDispatcher = Dispatchers.IO,
     ) : this(FinanceStore(context, databaseFile, keys, io))
 
@@ -49,6 +49,7 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
         if (catalog != current.catalog) {
             store.reloadingOnFailure { save(current.catalog, catalog) }
             store.publish(catalog)
+            store.changed()
         }
     }
 

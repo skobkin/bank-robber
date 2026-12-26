@@ -1,0 +1,1257 @@
+package skobkin.bankrobber.storage
+
+import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.AccountDetails
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.CurrencyDetails
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.finance.transactions.CategoryDirection
+import skobkin.bankrobber.finance.transactions.Issue
+import skobkin.bankrobber.finance.transactions.LookupKind
+import skobkin.bankrobber.finance.transactions.LookupRef
+import skobkin.bankrobber.finance.transactions.MergeBlock
+import skobkin.bankrobber.finance.transactions.MergeChoices
+import skobkin.bankrobber.finance.transactions.MergeField
+import skobkin.bankrobber.finance.transactions.Occurrence
+import skobkin.bankrobber.finance.transactions.PartialMoney
+import skobkin.bankrobber.finance.transactions.Pick
+import skobkin.bankrobber.finance.transactions.Relation
+import skobkin.bankrobber.finance.transactions.RelationKind
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.SelectionProblem
+import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.Side
+import skobkin.bankrobber.finance.transactions.SideRole
+import skobkin.bankrobber.finance.transactions.SortKey
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionRefused
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.finance.transactions.TransactionViolation
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventType
+import skobkin.bankrobber.model.LosslessJson
+import skobkin.bankrobber.model.NotificationText
+import java.io.File
+import java.math.BigDecimal
+import java.util.UUID
+import javax.crypto.SecretKey
+
+@RunWith(AndroidJUnit4::class)
+class TransactionRepositoryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val name = "test-transactions-${UUID.randomUUID()}"
+    private val file = File(context.noBackupFilesDir, "$name.db")
+    private val eventFile = File(context.noBackupFilesDir, "$name-events.db")
+    private val keys = KeystoreKeySource(name)
+    private val eventKeys = KeystoreKeySource("$name-events")
+    private val scope = CoroutineScope(Job() + Dispatchers.Default)
+    private val opened = mutableListOf<Open>()
+
+    private var clock = 1_000_000L
+    private var fault = Fault.NONE
+
+    private val institution = InstitutionId.random()
+    private val amd = CurrencyId.random()
+    private val rub = CurrencyId.random()
+    private val kzt = CurrencyId.random()
+    private val coin = CurrencyId.random()
+    private val drams = AccountId.random()
+    private val rubles = AccountId.random()
+    private val moreRubles = AccountId.random()
+    private val tenge = AccountId.random()
+    private val coins = AccountId.random()
+    private val card = CardId.random()
+
+    /** What a commit does besides, or instead of, committing. */
+    private enum class Fault { NONE, FAILS_AFTERWARDS, FAILS_INSTEAD }
+
+    private class Open(
+        val store: FinanceStore,
+        val finance: SqliteFinanceRepository,
+        val transactions: SqliteTransactionRepository,
+    )
+
+    @After
+    fun cleanUp() {
+        runBlocking { opened.forEach { it.store.close() } }
+        scope.cancel()
+        SQLiteDatabase.deleteDatabase(file)
+        SQLiteDatabase.deleteDatabase(eventFile)
+        keys.delete()
+        eventKeys.delete()
+    }
+
+    private fun test(block: suspend () -> Unit) = runBlocking { withTimeout(120_000) { block() } }
+
+    private fun open(source: KeySource = keys): Open {
+        val store = FinanceStore(context, file, source, Dispatchers.IO)
+        val transactions = SqliteTransactionRepository(store, { clock }) { db, write ->
+            if (fault != Fault.FAILS_INSTEAD) store.transaction(db, write)
+            if (fault != Fault.NONE) throw SQLiteDiskIOException("commit")
+        }
+        return Open(store, SqliteFinanceRepository(store), transactions).also { opened += it }
+    }
+
+    private fun sample(catalog: FinanceCatalog) = catalog
+        .addInstitution(institution, "Example Bank", null)
+        .useTemplate(checkNotNull(IsoCurrencies.find("AMD")), amd)
+        .useTemplate(checkNotNull(IsoCurrencies.find("RUB")), rub)
+        .useTemplate(checkNotNull(IsoCurrencies.find("KZT")), kzt)
+        .addCustomCurrency(coin, CurrencyDetails("ZZPRIVATECOINXYZ", "Private coin", null, 0))
+        .addAccount(drams, institution, AccountDetails("Drams", amd))
+        .addAccount(rubles, institution, AccountDetails("Rubles", rub))
+        .addAccount(moreRubles, institution, AccountDetails("More rubles", rub))
+        .addAccount(tenge, institution, AccountDetails("Tenge", kzt))
+        .addAccount(coins, institution, AccountDetails("Coins", coin))
+        .addCard(card, institution, CardDetails("Card", accountIds = setOf(rubles)))
+
+    private suspend fun stocked(source: KeySource = keys) = open(source).also { it.finance.update(::sample) }
+
+    private fun money(amount: String?, currency: CurrencyId?) = PartialMoney(amount?.let(::BigDecimal), currency)
+
+    private fun side(account: AccountId?, amount: String?, currency: CurrencyId?, card: CardId? = null) =
+        Side(account, card, money(amount, currency))
+
+    private fun at(at: Long, offset: Int = 14_400) = Occurrence(at, offset, null)
+
+    private fun expense(
+        amount: String = "500",
+        account: AccountId? = rubles,
+        currency: CurrencyId? = rub,
+        occurrence: Occurrence? = at(1_780_000_000_000),
+        merchant: String? = null,
+        card: CardId? = null,
+        id: TransactionId = TransactionId.random(),
+    ) = Transaction(
+        id = id,
+        type = TransactionType.EXPENSE,
+        occurrence = occurrence,
+        createdAt = 0,
+        editedAt = 0,
+        review = Review.DRAFT,
+        primary = side(account, amount, currency, card),
+        merchant = merchant,
+    )
+
+    private fun income(amount: String = "500", account: AccountId? = moreRubles, currency: CurrencyId? = rub) =
+        expense(amount, account, currency).copy(type = TransactionType.INCOME)
+
+    private fun transfer(paying: Side, receiving: Side, original: PartialMoney = PartialMoney.NONE) =
+        expense().copy(type = TransactionType.TRANSFER, primary = paying, destination = receiving, original = original)
+
+    private suspend fun Open.add(
+        transaction: Transaction,
+        saveAs: SaveAs = SaveAs.KEEP,
+        events: Set<String> = emptySet(),
+        relations: Set<Relation> = emptySet(),
+    ) = transactions.save(TransactionEdit(transaction, null, saveAs, events, relations))
+
+    private suspend fun Open.change(
+        stored: StoredTransaction,
+        saveAs: SaveAs = SaveAs.KEEP,
+        change: Transaction.() -> Transaction,
+    ) = transactions.save(TransactionEdit(stored.transaction.change(), stored.revision, saveAs))
+
+    private suspend fun Open.found(id: TransactionId) = transactions.find(id) as TransactionLookup.Found
+
+    private suspend fun Open.source(id: TransactionId) = found(id).let {
+        MergeSource(id, it.stored.revision, it.events, it.relations)
+    }
+
+    private suspend fun Open.request(
+        survivor: TransactionId,
+        absorbed: TransactionId,
+        approve: Boolean = false,
+        choices: MergeChoices = MergeChoices(MergeField.entries.associateWith { Pick.FIRST }, true),
+    ) = MergeRequest(source(survivor), source(absorbed), choices, approve)
+
+    private suspend fun Open.entries(query: TransactionQuery = TransactionQuery(), limit: Int = 50): List<TransactionEntry> {
+        val all = mutableListOf<TransactionEntry>()
+        var after: Cursor? = null
+        do {
+            val page = transactions.page(query, after, limit)
+            assertTrue(page.entries.size <= limit)
+            all += page.entries
+            after = page.next
+        } while (after != null)
+        return all
+    }
+
+    private val TransactionEntry.id: String
+        get() = when (this) {
+            is TransactionEntry.Readable -> stored.transaction.id.value
+            is TransactionEntry.Unreadable -> id
+        }
+
+    private fun <T> database(block: (SQLiteDatabase) -> T): T =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
+
+    private fun sql(statement: String, vararg arguments: Any) =
+        database { it.execSQL(statement, arguments) }
+
+    /** Every row of every table, byte by byte. */
+    private fun rows(): List<String> = database { db ->
+        TABLES.flatMap { table ->
+            db.rawQuery("SELECT ${columns(table)} FROM $table ORDER BY 1, 2", null).use {
+                buildList {
+                    while (it.moveToNext()) {
+                        add(
+                            (0 until it.columnCount).joinToString("|", "$table:") { column ->
+                                if (it.getType(column) == android.database.Cursor.FIELD_TYPE_BLOB) {
+                                    it.getBlob(column).contentToString()
+                                } else {
+                                    it.getString(column) ?: "NULL"
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** A payload that is too large for a cursor shows as its length. */
+    private fun columns(table: String) = if (table != "transactions") {
+        "*"
+    } else {
+        "id, revision, review, day, occurred_at, account_id, currency_id, card_id, to_account_id, " +
+            "to_currency_id, to_card_id, original_currency_id, " +
+            "CASE WHEN length(payload) > 1000000 THEN length(payload) ELSE payload END"
+    }
+
+    /** Puts [json] where the payload of a transaction was, sealed as the repository would. */
+    private fun reseal(id: TransactionId, json: String) {
+        val payload = RecordCipher(keys.find()!!).encrypt(json.toByteArray(), RecordPurpose.TRANSACTION, id.value)
+        sql("UPDATE transactions SET payload = ? WHERE id = ?", payload, id.value)
+    }
+
+    private fun damage(id: TransactionId) = sql("UPDATE transactions SET payload = x'00' WHERE id = ?", id.value)
+
+    private inline fun <reified E : Exception> failure(block: () -> Unit): E {
+        val error = runCatching(block).exceptionOrNull()
+        assertTrue("$error", error is E)
+        return error as E
+    }
+
+    private inline fun violation(block: () -> Unit) = failure<TransactionRefused>(block).violation
+
+    // Opening, saving and the revision.
+
+    @Test
+    fun buildingAndCountingLinksOpenNothing() = test {
+        val app = open()
+        assertNull(app.transactions.linkCount("event"))
+        assertNull(app.transactions.linkedEvents())
+        assertTrue("nothing was opened", !file.exists())
+        assertEquals(FinanceState.Loading, app.finance.state.value)
+
+        app.transactions.counts()
+        assertEquals(0, app.transactions.linkCount("event"))
+        assertEquals(0, app.transactions.linkedEvents())
+    }
+
+    @Test
+    fun aSavedTransactionSurvivesReopeningWithTheTimesOfTheStore() = test {
+        val app = stocked()
+        val drafted = expense(merchant = "  Example Market ").copy(
+            createdAt = 5,
+            editedAt = 6,
+            review = Review.APPROVED,
+            description = "half \uD83D",
+            mergedFrom = setOf(TransactionId.random()),
+            category = LookupRef("source", LookupKind.CATEGORY, "owner", "c01", "Groceries", CategoryDirection.EXPENSE),
+        )
+        val stored = app.add(drafted)
+        val expected = drafted.copy(
+            createdAt = clock,
+            editedAt = clock,
+            review = Review.DRAFT,
+            merchant = "Example Market",
+            mergedFrom = emptySet(),
+        )
+        assertEquals(StoredTransaction(expected, 1), stored)
+        app.store.close()
+        assertEquals(stored, open().found(drafted.id).stored)
+    }
+
+    @Test
+    fun aNewTransactionUnderAKnownIdIsStale() = test {
+        val app = stocked()
+        val stored = app.add(expense())
+        val before = rows()
+        failure<StaleTransactionException> { app.add(stored.transaction.copy(merchant = "Other")) }
+        failure<StaleTransactionException> { app.add(stored.transaction) }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aSaveOnAnOldRevisionIsStaleAndChangesNothing() = test {
+        val app = stocked()
+        val first = app.add(expense())
+        clock += 10
+        val second = app.change(first) { copy(merchant = "First") }
+        assertEquals(2, second.revision)
+        assertEquals(first.transaction.createdAt, second.transaction.createdAt)
+        assertEquals(clock, second.transaction.editedAt)
+        val before = rows()
+        failure<StaleTransactionException> { app.change(first) { copy(merchant = "Second") } }
+        failure<StaleTransactionException> { app.transactions.review(first.transaction.id, 1, SaveAs.APPROVED) }
+        failure<StaleTransactionException> {
+            app.transactions.settle(first.transaction.id, 1, Settlement.SETTLED)
+        }
+        failure<StaleTransactionException> { app.transactions.delete(first.transaction.id, 1) }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aSaveThatChangesNothingKeepsRevisionAndEditTime() = test {
+        val app = stocked()
+        val other = app.add(expense())
+        val id = TransactionId.random()
+        val relations = setOf(Relation.of(id, other.transaction.id, RelationKind.FEE))
+        val stored = app.add(expense(id = id), events = setOf("e1"), relations = relations)
+        val before = rows()
+        val signal = app.transactions.changes.value
+        clock += 10
+        val again = app.transactions.save(
+            TransactionEdit(stored.transaction.copy(merchant = "  "), 1, SaveAs.KEEP, setOf("e1"), relations),
+        )
+        assertEquals(stored, again)
+        assertEquals(before, rows())
+        assertEquals(signal, app.transactions.changes.value)
+
+        val linked = app.transactions.save(TransactionEdit(stored.transaction, 1, SaveAs.KEEP, setOf("e2")))
+        assertEquals("a new link is a change", 2, linked.revision)
+        assertEquals(setOf("e1", "e2"), app.found(id).events)
+    }
+
+    @Test
+    fun saveAfterDeleteSaysThatItIsGone() = test {
+        val app = stocked()
+        val stored = app.add(expense())
+        val id = stored.transaction.id
+        val other = app.add(expense()).transaction.id
+        app.transactions.delete(id, 1)
+        assertEquals(TransactionLookup.Missing, app.transactions.find(id))
+        val before = rows()
+        failure<TransactionGoneException> { app.change(stored) { copy(merchant = "Late") } }
+        failure<TransactionGoneException> { app.transactions.review(id, 1, SaveAs.APPROVED) }
+        failure<TransactionGoneException> { app.transactions.delete(id, 1) }
+        failure<TransactionGoneException> { app.transactions.link(id, "e") }
+        failure<TransactionGoneException> { app.transactions.unlink(id, "e") }
+        failure<TransactionGoneException> { app.transactions.relate(Relation.of(id, other, RelationKind.FEE)) }
+        failure<TransactionGoneException> { app.transactions.relate(Relation.of(other, id, RelationKind.FEE)) }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun twoApprovalsAtOnceApproveOnce() = test {
+        val app = stocked()
+        val stored = app.add(expense(), SaveAs.NEEDS_REVIEW)
+        val outcomes = coroutineScope {
+            List(2) {
+                async(Dispatchers.Default) {
+                    runCatching { app.transactions.review(stored.transaction.id, 1, SaveAs.APPROVED) }
+                }
+            }.awaitAll()
+        }
+        assertEquals(1, outcomes.count { it.isSuccess })
+        assertTrue(outcomes.single { it.isFailure }.exceptionOrNull() is StaleTransactionException)
+        val after = app.found(stored.transaction.id).stored
+        assertEquals(2L to Review.APPROVED, after.revision to after.transaction.review)
+    }
+
+    // The scenarios of the specification.
+
+    @Test
+    fun aForeignPurchaseIsCorrectedAndSettledWithoutLosingTheOriginalAmount() = test {
+        val app = stocked()
+        val purchase = expense("10072.38", tenge, kzt)
+            .copy(original = money("7620", amd), settlement = Settlement.PENDING)
+        val approved = app.add(purchase, SaveAs.APPROVED)
+        assertEquals(Review.APPROVED, approved.transaction.review)
+
+        assertEquals(
+            TransactionViolation.ApprovalNeedsChoice,
+            violation { app.change(approved) { copy(primary = side(tenge, "10080.01", kzt)) } },
+        )
+        val corrected = app.change(approved, SaveAs.APPROVED) { copy(primary = side(tenge, "10080.01", kzt)) }
+        val settled = app.transactions.settle(purchase.id, corrected.revision, Settlement.SETTLED)
+
+        val after = app.found(purchase.id).stored
+        assertEquals(settled, after)
+        assertEquals(money("7620", amd), after.transaction.original)
+        assertEquals(money("10080.01", kzt), after.transaction.primary.money)
+        assertEquals(Settlement.SETTLED to Review.APPROVED, after.transaction.settlement to after.transaction.review)
+        assertEquals(1, app.entries().size)
+    }
+
+    @Test
+    fun aCreditWithoutAnAccountIsReviewedAndThenApproved() = test {
+        val app = stocked()
+        val credit = income("2103.10", account = null)
+        val saved = app.add(credit, SaveAs.NEEDS_REVIEW)
+        val refused = violation { app.transactions.review(credit.id, saved.revision, SaveAs.APPROVED) }
+        assertEquals(
+            TransactionViolation.NotApprovable(listOf(Issue.MissingAccount(SideRole.PRIMARY))),
+            refused,
+        )
+        val approved = app.change(saved, SaveAs.APPROVED) { copy(primary = side(rubles, "2103.1", rub)) }
+        assertEquals(Review.APPROVED, approved.transaction.review)
+    }
+
+    @Test
+    fun equalWithdrawalsStayIndependent() = test {
+        val app = stocked()
+        val pairs = List(2) {
+            val withdrawal = app.add(expense("20000", drams, amd)).transaction.id
+            val fee = app.add(expense("500", drams, amd)).transaction.id
+            app.transactions.relate(Relation.of(fee, withdrawal, RelationKind.FEE))
+            withdrawal to fee
+        }
+        assertEquals(4, app.entries().size)
+        val (first, second) = pairs
+        app.transactions.delete(first.first, 1)
+        assertEquals(setOf(Relation.of(second.second, second.first, RelationKind.FEE)), app.found(second.first).relations)
+        assertEquals(emptySet<Relation>(), app.found(first.second).relations)
+        assertEquals(3, app.entries().size)
+    }
+
+    // What is refused.
+
+    @Test
+    fun aRefusedSaveWritesNothing() = test {
+        val app = stocked()
+        app.finance.update { it.setAccountArchived(tenge, true) }
+        val before = rows()
+        val archived = failure<SelectionRefused> { app.add(expense("1", tenge, kzt)) }
+        assertEquals(listOf(SelectionProblem.AccountArchived(SideRole.PRIMARY)), archived.problems)
+        val unlinked = failure<SelectionRefused> { app.add(expense("1", drams, amd, card = card)) }
+        assertEquals(listOf(SelectionProblem.CardNotLinked(SideRole.PRIMARY, drams, card)), unlinked.problems)
+        assertEquals(
+            TransactionViolation.AccountCurrencyMismatch(SideRole.PRIMARY),
+            violation { app.add(expense("1", rubles, amd)) },
+        )
+        assertEquals(
+            TransactionViolation.CurrencyMissing(skobkin.bankrobber.finance.transactions.AmountSlot.PRIMARY),
+            violation { app.add(expense("1", null, CurrencyId.random())) },
+        )
+        violation { app.add(expense("-1")) }
+        violation { app.add(expense(account = null), SaveAs.APPROVED) }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun whatATransactionHasAlreadyStaysAfterArchivingAndRelinking() = test {
+        val app = stocked()
+        val stored = app.add(expense(card = card), SaveAs.APPROVED)
+        app.finance.update {
+            it.editCard(card, CardDetails("Card", accountIds = setOf(drams))).setAccountArchived(rubles, true)
+        }
+        val edited = app.change(stored) { copy(merchant = "Later") }
+        assertEquals(stored.transaction.primary, edited.transaction.primary)
+        assertEquals(Review.APPROVED, edited.transaction.review)
+        failure<SelectionRefused> { app.add(expense(card = card)) }
+        // The relinked card on the account of the other currency is a new transaction of its own.
+        app.add(expense("10", drams, amd, card = card), SaveAs.APPROVED)
+        assertEquals(stored.transaction.primary, app.found(stored.transaction.id).stored.transaction.primary)
+    }
+
+    @Test
+    fun aReadOnlyCatalogStillShowsTransactionsButChangesNone() = test {
+        val app = stocked()
+        val stored = app.add(expense(), events = setOf("e"))
+        val other = app.add(income()).transaction.id
+        val id = stored.transaction.id
+        val request = app.request(id, other)
+        sql("UPDATE cards SET payload = x'00'")
+        app.finance.retry()
+        assertTrue((app.finance.state.value as FinanceState.Ready).readOnly)
+        val before = rows()
+
+        assertEquals(2, app.entries().size)
+        assertEquals(stored, app.found(id).stored)
+        assertEquals(1, app.transactions.linkCount("e"))
+        val relation = Relation.of(id, other, RelationKind.RELATED)
+        val changes = listOf<suspend () -> Unit>(
+            { app.add(expense()) },
+            { app.change(stored) { copy(merchant = "x") } },
+            { app.transactions.review(id, 1, SaveAs.APPROVED) },
+            { app.transactions.settle(id, 1, Settlement.SETTLED) },
+            { app.transactions.link(id, "f") },
+            { app.transactions.unlink(id, "e") },
+            { app.transactions.relate(relation) },
+            { app.transactions.unrelate(relation) },
+            { app.transactions.merge(request) },
+            { app.transactions.delete(id, 1) },
+        )
+        for (change in changes) failure<ReadOnlyCatalogException> { change() }
+        assertEquals(before, rows())
+    }
+
+    // Links and relations.
+
+    @Test
+    fun linksAreASetThatDoesNotTouchTheRecord() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(expense()).transaction.id
+        app.transactions.link(first, "e1")
+        app.transactions.link(second, "e1")
+        app.transactions.link(second, "e2")
+        val before = rows()
+        val signal = app.transactions.changes.value
+        app.transactions.link(first, "e1")
+        app.transactions.unlink(first, "e2")
+        assertEquals(before, rows())
+        assertEquals(signal, app.transactions.changes.value)
+
+        assertEquals(2, app.transactions.linkCount("e1"))
+        assertEquals(2, app.transactions.linkedEvents())
+        assertEquals(setOf(first.value, second.value), app.transactions.ofEvent("e1").map { it.id }.toSet())
+        assertEquals(1L, app.found(first).stored.revision)
+
+        app.transactions.unlink(second, "e1")
+        assertEquals(listOf(first.value), app.transactions.ofEvent("e1").map { it.id })
+        app.transactions.delete(second, 1)
+        assertEquals(1, app.transactions.linkedEvents())
+        assertEquals(0, app.transactions.linkCount("e2"))
+    }
+
+    @Test
+    fun aPairHasOneRelationAndAnotherOneIsRefused() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(expense()).transaction.id
+        val fee = Relation.of(first, second, RelationKind.FEE)
+        app.transactions.relate(fee)
+        val before = rows()
+        app.transactions.relate(fee)
+        for (other in listOf(
+            Relation.of(second, first, RelationKind.FEE),
+            Relation.of(first, second, RelationKind.REFUND),
+            Relation.of(second, first, RelationKind.RELATED),
+        )) {
+            assertEquals(fee, failure<RelationConflictException> { app.transactions.relate(other) }.existing)
+        }
+        // Only what was shown is removed.
+        app.transactions.unrelate(Relation.of(first, second, RelationKind.REFUND))
+        assertEquals(before, rows())
+        assertEquals(setOf(fee), app.found(first).relations)
+        assertEquals(setOf(fee), app.found(second).relations)
+        assertEquals(1L, app.found(second).stored.revision)
+
+        app.transactions.unrelate(fee)
+        assertEquals(emptySet<Relation>(), app.found(first).relations)
+        app.transactions.relate(Relation.of(first, second, RelationKind.RELATED))
+        val symmetric = rows()
+        app.transactions.relate(Relation.of(second, first, RelationKind.RELATED))
+        assertEquals(symmetric, rows())
+    }
+
+    @Test
+    fun aSaveWithAConflictingOrDanglingRelationWritesNothing() = test {
+        val app = stocked()
+        val other = app.add(expense()).transaction.id
+        val before = rows()
+        val id = TransactionId.random()
+        failure<RelationConflictException> {
+            app.add(
+                expense(id = id),
+                relations = setOf(
+                    Relation.of(id, other, RelationKind.FEE),
+                    Relation.of(other, id, RelationKind.FEE),
+                ),
+            )
+        }
+        failure<TransactionGoneException> {
+            app.add(expense(id = id), relations = setOf(Relation.of(id, TransactionId.random(), RelationKind.FEE)))
+        }
+        failure<IllegalArgumentException> {
+            app.add(expense(id = id), relations = setOf(Relation.of(other, TransactionId.random(), RelationKind.FEE)))
+        }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun evidenceSurvivesWhateverHappensToTheEvents() = test {
+        val events = SqliteEventRepository(context, scope, eventFile, eventKeys)
+        val event = event()
+        events.append(event)
+        val app = stocked()
+        val first = app.add(expense("1"), events = setOf(event.id)).transaction.id
+        val second = app.add(expense("2"), events = setOf(event.id)).transaction.id
+        assertTrue(events.find(event.id) is EventLookup.Found)
+
+        events.delete(event.id)
+        assertEquals(EventLookup.Missing, events.find(event.id))
+        events.deleteAll()
+        events.close()
+        app.store.close()
+
+        val reopened = open()
+        assertEquals(setOf(event.id), reopened.found(first).events)
+        reopened.transactions.delete(first, 1)
+        assertEquals(setOf(event.id), reopened.found(second).events)
+        assertEquals(1, reopened.transactions.linkCount(event.id))
+    }
+
+    @Test
+    fun deletingATransactionLeavesItsSourceRecorded() = test {
+        val events = SqliteEventRepository(context, scope, eventFile, eventKeys)
+        val event = event()
+        events.append(event)
+        events.setComment(event.id, "kept")
+        val app = stocked()
+        val id = app.add(expense(), events = setOf(event.id)).transaction.id
+        app.transactions.delete(id, 1)
+        app.finance.reset()
+        val found = events.find(event.id) as EventLookup.Found
+        assertEquals(event to "kept", found.event.event to found.event.comment)
+        events.close()
+    }
+
+    @Test
+    fun eventsAreRecordedWhileFinanceIsLockedOrHasNoKey() = test {
+        val app = stocked()
+        app.add(expense())
+        app.store.close()
+        val events = SqliteEventRepository(context, scope, eventFile, eventKeys)
+        val locked = event()
+        database { other ->
+            other.beginTransaction()
+            try {
+                runBlocking { events.append(locked) }
+            } finally {
+                other.endTransaction()
+            }
+        }
+        keys.delete()
+        val lost = open()
+        failure<KeyLostException> { lost.transactions.counts() }
+        val unkeyed = event()
+        events.append(unkeyed)
+        val recorded = events.history.first { !it.loading }.events.map { it.event.id }
+        assertEquals(setOf(locked.id, unkeyed.id), recorded.toSet())
+        events.close()
+    }
+
+    // Rows that cannot be read.
+
+    @Test
+    fun aBadRowHidesOnlyItselfAndIsNotEdited() = test {
+        val app = stocked()
+        val good = app.add(expense("1", occurrence = at(9_000_000_000_000)))
+        val bad = List(6) { app.add(expense("2", occurrence = at(it * 1_000L), merchant = "Shop")).transaction }
+        val (damaged, unknown, disagreeing, negative, untrimmed) = bad
+        val oversized = bad[5]
+        damage(damaged.id)
+        fun json(transaction: Transaction) = LosslessJson.encode(Transaction.serializer(), transaction)
+        reseal(unknown.id, json(unknown).replaceFirst("{", "{\"newer\":1,"))
+        sql("UPDATE transactions SET currency_id = ? WHERE id = ?", amd.value, disagreeing.id.value)
+        reseal(negative.id, json(negative).replace("\"2\"", "\"-2\""))
+        reseal(untrimmed.id, json(untrimmed).replace("\"Shop\"", "\"Shop \""))
+        sql("UPDATE transactions SET payload = zeroblob(3000000) WHERE id = ?", oversized.id.value)
+        app.finance.retry()
+        assertTrue("the catalog is not affected", !(app.finance.state.value as FinanceState.Ready).readOnly)
+
+        val entries = app.entries(limit = 3)
+        assertEquals(7, entries.size)
+        assertEquals(TransactionEntry.Readable(good), entries.first())
+        for (transaction in bad) {
+            val entry = entries.single { it.id == transaction.id.value }
+            assertEquals(TransactionEntry.Unreadable(transaction.id.value, transaction.sortKey), entry)
+            assertEquals(TransactionLookup.Unreadable, app.transactions.find(transaction.id))
+        }
+        // Filters that need the payload cannot tell what such a row holds.
+        assertEquals(1, app.entries(TransactionQuery(type = TransactionType.EXPENSE)).size)
+        assertEquals(7, app.transactions.counts().getValue(Review.DRAFT))
+
+        val before = rows()
+        val id = damaged.id
+        failure<UnreadableTransactionException> {
+            app.transactions.save(TransactionEdit(damaged, 1, SaveAs.KEEP))
+        }
+        failure<UnreadableTransactionException> { app.transactions.review(id, 1, SaveAs.APPROVED) }
+        failure<UnreadableTransactionException> { app.transactions.delete(id, 1) }
+        failure<UnreadableTransactionException> {
+            app.transactions.merge(
+                MergeRequest(
+                    MergeSource(id, 1, emptySet(), emptySet()),
+                    app.source(good.transaction.id),
+                    MergeChoices(emptyMap(), false),
+                    false,
+                ),
+            )
+        }
+        failure<StaleTransactionException> { app.add(damaged) }
+        assertEquals(before, rows())
+
+        // Evidence and relations only need the row.
+        app.transactions.link(id, "e")
+        app.transactions.relate(Relation.of(id, good.transaction.id, RelationKind.FEE))
+        assertEquals(listOf(id.value), app.transactions.ofEvent("e").map { it.id })
+        app.transactions.unlink(id, "e")
+        app.transactions.unrelate(Relation.of(id, good.transaction.id, RelationKind.FEE))
+        assertEquals(before, rows())
+    }
+
+    /** A software key that stops working while [broken]. */
+    private class BreakableKey : SecretKey {
+        var broken = false
+        private val bytes = ByteArray(32) { it.toByte() }
+
+        override fun getAlgorithm() = "AES"
+
+        override fun getFormat() = "RAW"
+
+        override fun getEncoded(): ByteArray = if (broken) ByteArray(7) else bytes.clone()
+    }
+
+    @Test
+    fun aKeyFailureWhileReadingIsAnOutageAndNotABadRow() = test {
+        val key = BreakableKey()
+        val source = object : KeySource by keys {
+            override fun find(): SecretKey = key
+        }
+        val app = stocked(source)
+        val stored = app.add(expense(), events = setOf("e"))
+        val id = stored.transaction.id
+        val before = rows()
+
+        val reads = listOf<suspend () -> Unit>(
+            { app.transactions.page(TransactionQuery(), null, 10) },
+            { app.transactions.find(id) },
+            { app.transactions.ofEvent("e") },
+            { app.transactions.review(id, 1, SaveAs.APPROVED) },
+            { app.transactions.delete(id, 1) },
+            { app.add(expense()) },
+        )
+        for (read in reads) {
+            key.broken = true
+            failure<KeystoreUnavailableException> { read() }
+            assertEquals(
+                FinanceState.Unavailable(StorageProblem.KEYSTORE_UNAVAILABLE),
+                app.finance.state.value,
+            )
+            key.broken = false
+            app.finance.retry()
+        }
+        assertEquals(before, rows())
+        assertEquals(listOf(TransactionEntry.Readable(stored)), app.entries())
+    }
+
+    @Test
+    fun aDraftAloneKeepsItsKeyAndStays() = test {
+        val app = open()
+        app.add(expense(account = null, currency = null))
+        app.store.close()
+        val before = rows()
+        for ((source, problem) in listOf(
+            FlakyKeySource(keys).apply { missing = Int.MAX_VALUE } to StorageProblem.KEY_LOST,
+            FlakyKeySource(keys).apply { failing = Int.MAX_VALUE } to StorageProblem.KEYSTORE_UNAVAILABLE,
+            FlakyKeySource(keys).apply { unusable = true } to StorageProblem.KEYSTORE_UNAVAILABLE,
+        )) {
+            val broken = open(source)
+            assertTrue(runCatching { broken.add(expense()) }.isFailure)
+            assertTrue(runCatching { broken.transactions.page(TransactionQuery(), null, 10) }.isFailure)
+            assertEquals(problem, (broken.finance.state.value as FinanceState.Unavailable).problem)
+            assertNull(broken.transactions.linkCount("e"))
+            assertEquals(0, source.created)
+            broken.store.close()
+            assertEquals(before, rows())
+        }
+        assertEquals(1, open().entries().size)
+    }
+
+    // Failures of the storage.
+
+    private suspend fun assertFailsWhole(app: Open, obstacle: String, change: suspend () -> Unit): Exception {
+        val before = rows()
+        database { db ->
+            db.execSQL("CREATE TABLE used_up (n INTEGER PRIMARY KEY AUTOINCREMENT, x)")
+            db.execSQL("INSERT INTO used_up VALUES (${Long.MAX_VALUE}, 0)")
+            db.execSQL("CREATE TRIGGER obstacle $obstacle")
+        }
+        val error = failure<Exception> { change() }
+        assertEquals(before, rows())
+        sql("DROP TRIGGER obstacle")
+        sql("DROP TABLE used_up")
+        assertTrue(app.finance.state.value is FinanceState.Ready)
+        change()
+        assertNotEquals(before, rows())
+        return error
+    }
+
+    private val abort = "BEGIN SELECT RAISE(ABORT, 'no'); END"
+
+    /** With the highest number taken, AUTOINCREMENT fails like a full disk, and SQLite rolls back by itself. */
+    private val full = "BEGIN INSERT INTO used_up (x) VALUES (0); END"
+
+    @Test
+    fun aSaveThatFailsHalfwayLeavesEverythingAsItWas() = test {
+        val app = stocked()
+        val stored = app.add(expense(), events = setOf("e"))
+        val id = TransactionId.random()
+        val relation = Relation.of(id, stored.transaction.id, RelationKind.FEE)
+        assertFailsWhole(app, "BEFORE INSERT ON transaction_relations $abort") {
+            app.add(expense(id = id), events = setOf("f"), relations = setOf(relation))
+        }
+        val disk = assertFailsWhole(app, "BEFORE INSERT ON transaction_events $full") {
+            app.transactions.save(TransactionEdit(stored.transaction.copy(merchant = "x"), 1, SaveAs.KEEP, setOf("g")))
+        }
+        assertTrue("$disk", disk is NotWritableException && disk.cause is SQLiteFullException)
+    }
+
+    /** A pair with evidence and a relation each, so that a merge writes to every table. */
+    private suspend fun Open.pair(): Pair<TransactionId, TransactionId> {
+        val third = add(expense("5")).transaction.id
+        val out = add(expense(), events = setOf("out", "both")).transaction.id
+        val into = add(income(), events = setOf("into", "both")).transaction.id
+        transactions.relate(Relation.of(third, out, RelationKind.FEE))
+        transactions.relate(Relation.of(third, into, RelationKind.FEE))
+        return out to into
+    }
+
+    @Test
+    fun aMergeThatFailsHalfwayLeavesEverythingAsItWas() = test {
+        val app = stocked()
+        val (out, into) = app.pair()
+        val request = app.request(out, into)
+        assertFailsWhole(app, "BEFORE DELETE ON transactions $abort") { app.transactions.merge(request) }
+    }
+
+    @Test
+    fun aMergeOnAFullDiskLeavesEverythingAsItWas() = test {
+        val app = stocked()
+        val (out, into) = app.pair()
+        val request = app.request(out, into)
+        val disk = assertFailsWhole(app, "BEFORE DELETE ON transaction_events $full") {
+            app.transactions.merge(request)
+        }
+        assertTrue("$disk", disk is NotWritableException && disk.cause is SQLiteFullException)
+    }
+
+    @Test
+    fun aCommitThatFailedAfterReachingTheDiskCountsAsSaved() = test {
+        val app = stocked()
+        fault = Fault.FAILS_AFTERWARDS
+        val created = app.add(expense(), events = setOf("e"))
+        val id = created.transaction.id
+        assertEquals(1, created.revision)
+        val changed = app.change(created) { copy(merchant = "x") }
+        assertEquals(2, changed.revision)
+        app.transactions.link(id, "f")
+        app.transactions.unlink(id, "e")
+        val other = app.add(income()).transaction.id
+        val relation = Relation.of(id, other, RelationKind.RELATED)
+        app.transactions.relate(relation)
+        app.transactions.unrelate(relation)
+        val merged = app.transactions.merge(app.request(id, other))
+        assertEquals(TransactionType.TRANSFER, merged.transaction.type)
+        assertEquals(setOf("f"), app.found(id).events)
+        app.transactions.delete(id, merged.revision)
+        assertEquals(emptyList<String>(), app.entries().map { it.id })
+    }
+
+    @Test
+    fun aCommitThatDidNotReachTheDiskIsReported() = test {
+        val app = stocked()
+        val (out, into) = app.pair()
+        val stored = app.found(out).stored
+        val request = app.request(out, into)
+        val before = rows()
+        fault = Fault.FAILS_INSTEAD
+        failure<SQLiteDiskIOException> { app.add(expense()) }
+        failure<SQLiteDiskIOException> { app.change(stored) { copy(merchant = "x") } }
+        failure<SQLiteDiskIOException> { app.transactions.link(out, "new") }
+        failure<SQLiteDiskIOException> { app.transactions.unlink(out, "out") }
+        failure<SQLiteDiskIOException> { app.transactions.merge(request) }
+        failure<SQLiteDiskIOException> { app.transactions.delete(out, 1) }
+        assertEquals(before, rows())
+
+        fault = Fault.NONE
+        sql("CREATE TABLE parents (id INTEGER PRIMARY KEY)")
+        sql("CREATE TABLE orphans (id REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)")
+        sql("CREATE TRIGGER late AFTER DELETE ON transactions BEGIN INSERT INTO orphans VALUES (1); END")
+        failure<SQLiteConstraintException> { app.transactions.merge(request) }
+        assertEquals(before, rows())
+    }
+
+    // Merging.
+
+    @Test
+    fun aMergeMakesOneTransferOfBothSides() = test {
+        for (fromIncome in listOf(false, true)) {
+            val app = stocked()
+            val (out, into) = app.pair()
+            val third = app.entries().map { TransactionId(it.id) }.single { it != out && it != into }
+            val (survivor, absorbed) = if (fromIncome) into to out else out to into
+            clock += 10
+            val merged = app.transactions.merge(app.request(survivor, absorbed))
+
+            val result = merged.transaction
+            assertEquals(survivor, result.id)
+            assertEquals(2L, merged.revision)
+            assertEquals(TransactionType.TRANSFER, result.type)
+            assertEquals(Review.NEEDS_REVIEW, result.review)
+            assertEquals(side(rubles, "500", rub), result.primary)
+            assertEquals(side(moreRubles, "500", rub), result.destination)
+            assertEquals(setOf(absorbed), result.mergedFrom)
+            assertEquals(clock, result.editedAt)
+            assertEquals(TransactionLookup.Missing, app.transactions.find(absorbed))
+            val found = app.found(survivor)
+            assertEquals(merged, found.stored)
+            assertEquals(setOf("out", "into", "both"), found.events)
+            assertEquals(setOf(Relation.of(third, survivor, RelationKind.FEE)), found.relations)
+            assertEquals(found.relations, app.found(third).relations)
+            assertEquals(2, app.entries().size)
+            app.finance.reset()
+            app.store.close()
+        }
+    }
+
+    @Test
+    fun provenanceOfBothSidesIsKeptThroughMergesAndReopening() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(income()).transaction.id
+        val once = app.transactions.merge(app.request(first, second, approve = true))
+        assertEquals(Review.APPROVED, once.transaction.review)
+        // A merged transfer is made one side again and merged once more.
+        val again = app.change(once, SaveAs.NEEDS_REVIEW) {
+            copy(type = TransactionType.EXPENSE, destination = Side.EMPTY)
+        }
+        val third = app.add(income()).transaction.id
+        val twice = app.transactions.merge(app.request(third, again.transaction.id))
+        assertEquals(setOf(first, second), twice.transaction.mergedFrom)
+        app.store.close()
+        assertEquals(setOf(first, second), open().found(third).stored.transaction.mergedFrom)
+    }
+
+    @Test
+    fun approvingAMergeWithAGapWritesNothing() = test {
+        val app = stocked()
+        val out = app.add(expense(occurrence = null)).transaction.id
+        val into = app.add(income().copy(occurrence = null)).transaction.id
+        val request = app.request(out, into, approve = true)
+        val before = rows()
+        assertEquals(
+            TransactionViolation.NotApprovable(listOf(Issue.MissingTime)),
+            violation { app.transactions.merge(request) },
+        )
+        assertEquals(before, rows())
+        app.transactions.merge(request.copy(approve = false))
+    }
+
+    @Test
+    fun aBlockedMergeWritesNothing() = test {
+        val app = stocked()
+        suspend fun add(transaction: Transaction, saveAs: SaveAs = SaveAs.KEEP) =
+            app.add(transaction, saveAs).transaction.id
+        val out = add(expense())
+        val sameAccount = add(income(account = rubles))
+        val ignored = add(income(), SaveAs.IGNORED)
+        val otherExpense = add(expense())
+        val related = add(income())
+        app.transactions.relate(Relation.of(related, out, RelationKind.REFUND))
+        val contradicting = add(income())
+        app.transactions.relate(Relation.of(otherExpense, out, RelationKind.FEE))
+        app.transactions.relate(Relation.of(otherExpense, contradicting, RelationKind.REFUND))
+        val long = "n".repeat(6_000)
+        val noted = add(expense().copy(notes = long))
+        val alsoNoted = add(income().copy(notes = "m".repeat(6_000)))
+        val cases = listOf(
+            (out to sameAccount) to MergeBlock.SAME_ACCOUNT,
+            (out to ignored) to MergeBlock.IGNORED,
+            (out to otherExpense) to MergeBlock.WRONG_TYPES,
+            (out to related) to MergeBlock.RELATED_TO_EACH_OTHER,
+            (out to contradicting) to MergeBlock.CONTRADICTING_RELATIONS,
+            (noted to alsoNoted) to MergeBlock.NOTES_TOO_LONG,
+        )
+        val before = rows()
+        for ((pair, block) in cases) {
+            val request = app.request(pair.first, pair.second)
+            val refused = violation { app.transactions.merge(request) } as TransactionViolation.MergeBlocked
+            assertTrue("$block in ${refused.reasons}", block in refused.reasons)
+        }
+        val same = app.request(out, out)
+        violation { app.transactions.merge(same) }
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aChoiceThatIsMissingWritesNothing() = test {
+        val app = stocked()
+        val out = app.add(expense(merchant = "A")).transaction.id
+        val into = app.add(income().copy(merchant = "B")).transaction.id
+        val request = app.request(out, into, choices = MergeChoices(emptyMap(), true))
+        val before = rows()
+        assertEquals(TransactionViolation.MergeChoiceMissing, violation { app.transactions.merge(request) })
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun anyChangeAfterThePreviewRefusesTheMerge() = test {
+        val app = stocked()
+        val third = app.add(expense("5")).transaction.id
+        val out = app.add(expense(), events = setOf("out")).transaction.id
+        val into = app.add(income(), events = setOf("into")).transaction.id
+        val fourth = app.add(expense("6")).transaction.id
+        for (id in listOf(out, into)) app.transactions.relate(Relation.of(third, id, RelationKind.FEE))
+
+        val relation = { id: TransactionId -> Relation.of(third, id, RelationKind.FEE) }
+        val changes = listOf<Pair<String, suspend (TransactionId) -> Unit>>(
+            "edit" to { id -> app.change(app.found(id).stored) { copy(merchant = "New $revisionMark") } },
+            "link" to { id -> app.transactions.link(id, "late-${id.value}") },
+            "unlink" to { id -> app.transactions.unlink(id, "late-${id.value}") },
+            "relate" to { id -> app.transactions.relate(Relation.of(fourth, id, RelationKind.RELATED)) },
+            "unrelate" to { id -> app.transactions.unrelate(Relation.of(fourth, id, RelationKind.RELATED)) },
+            "kind" to { id ->
+                app.transactions.unrelate(relation(id))
+                app.transactions.relate(Relation.of(third, id, RelationKind.REVERSAL))
+            },
+        )
+        for (id in listOf(out, into)) {
+            for ((change, apply) in changes) {
+                val request = app.request(out, into)
+                apply(id)
+                val before = rows()
+                failure<StaleMergeException> { app.transactions.merge(request) }
+                assertEquals(change, before, rows())
+            }
+            app.transactions.unrelate(Relation.of(third, id, RelationKind.REVERSAL))
+            app.transactions.relate(relation(id))
+        }
+        val request = app.request(out, into)
+        app.transactions.merge(request)
+        failure<TransactionGoneException> { app.transactions.merge(request) }
+    }
+
+    private val revisionMark get() = UUID.randomUUID().toString()
+
+    // Lists.
+
+    private val newestFirst = compareByDescending<Transaction> { it.sortKey.day }
+        .thenByDescending { it.sortKey.at }
+        .thenByDescending { it.id.value }
+
+    /** 320 transactions with few distinct times in several zones, some of them undated. */
+    private suspend fun Open.many(): List<Transaction> = List(320) { index ->
+        clock = 1_000_000L + index % 3
+        val instant = 1_780_000_000_000 + (index % 5) * 3_600_000L
+        val occurrence = if (index % 11 == 0) null else at(instant, listOf(-36_000, 0, 14_400, 46_800)[index % 4])
+        var transaction = expense("${index + 1}", occurrence = occurrence)
+        if (index % 3 == 0) transaction = transaction.copy(settlement = Settlement.SETTLED)
+        if (index % 7 == 0) {
+            transaction = transaction.copy(
+                type = TransactionType.TRANSFER,
+                primary = side(drams, "1", amd),
+                destination = side(rubles, "1", rub),
+            )
+        }
+        if (index % 5 == 0) transaction = transaction.copy(description = "Weekly Groceries")
+        add(transaction, if (index % 2 == 0) SaveAs.NEEDS_REVIEW else SaveAs.DRAFT).transaction
+    }
+
+    @Test
+    fun pagesListEveryRowOnceInOrderWithEveryFilter() = test {
+        val app = stocked()
+        val all = app.many().sortedWith(newestFirst)
+        assertEquals(SortKey.UNDATED_DAY, all.first().sortKey.day)
+
+        val day = all.first { it.occurrence != null }.sortKey.day
+        val queries = listOf<Pair<TransactionQuery, (Transaction) -> Boolean>>(
+            TransactionQuery() to { true },
+            TransactionQuery(review = Review.NEEDS_REVIEW) to { it.review == Review.NEEDS_REVIEW },
+            TransactionQuery(account = drams) to { it.primary.accountId == drams },
+            TransactionQuery(account = rubles) to
+                { it.primary.accountId == rubles || it.destination.accountId == rubles },
+            TransactionQuery(days = day..day) to { it.occurrence?.localDay == day },
+            TransactionQuery(type = TransactionType.TRANSFER) to { it.type == TransactionType.TRANSFER },
+            TransactionQuery(settlement = Settlement.SETTLED) to { it.settlement == Settlement.SETTLED },
+            TransactionQuery(text = "  gROCER ") to { it.description != null },
+            TransactionQuery(review = Review.DRAFT, account = rubles, type = TransactionType.EXPENSE) to
+                { it.review == Review.DRAFT && it.type == TransactionType.EXPENSE },
+        )
+        for ((query, matches) in queries) {
+            val expected = all.filter(matches).map { it.id.value }
+            assertTrue(expected.isNotEmpty())
+            assertEquals(query.toString(), expected, app.entries(query, limit = 7).map { it.id })
+        }
+        assertEquals(expected320(all), app.transactions.counts())
+        val first = app.transactions.page(TransactionQuery(), null, 1_000)
+        assertEquals("one call decrypts a bounded number of rows", 200, first.entries.size)
+    }
+
+    private fun expected320(all: List<Transaction>) =
+        Review.entries.associateWith { review -> all.count { it.review == review } }
+
+    @Test
+    fun aSearchFindsTheOnlyHitAmongTheOldestRows() = test {
+        val app = stocked()
+        val oldest = app.add(expense(occurrence = at(0), merchant = "Needle Shop")).transaction.id
+        repeat(230) { app.add(expense()) }
+        val query = TransactionQuery(text = "needle")
+        val first = app.transactions.page(query, null, 20)
+        assertEquals(emptyList<TransactionEntry>(), first.entries)
+        assertTrue(first.next != null)
+        assertEquals(listOf(oldest.value), app.entries(query, limit = 20).map { it.id })
+    }
+
+    @Test
+    fun changesBetweenTwoPagesRepeatNothing() = test {
+        val app = stocked()
+        val stored = List(30) { app.add(expense(occurrence = at(it * 1_000L))) }
+        val first = app.transactions.page(TransactionQuery(), null, 10)
+        // The row the cursor names goes, one appears above and one below it.
+        app.transactions.delete(TransactionId(checkNotNull(first.next).id), 1)
+        app.add(expense(occurrence = at(1_000_000)))
+        val added = app.add(expense(occurrence = at(500))).transaction.id
+        val rest = mutableListOf<String>()
+        var after = first.next
+        while (after != null) {
+            val page = app.transactions.page(TransactionQuery(), after, 10)
+            rest += page.entries.map { it.id }
+            after = page.next
+        }
+        val seen = first.entries.map { it.id } + rest
+        assertEquals(seen.distinct(), seen)
+        val expected = stored.map { it.transaction.id.value } + added.value
+        assertEquals(expected.toSet(), seen.toSet())
+    }
+
+    // Signals and privacy.
+
+    @Test
+    fun theSignalRisesAfterEveryChange() = test {
+        val app = stocked()
+        var last = app.transactions.changes.value
+        var step = 0
+        suspend fun rises(change: suspend () -> Unit) {
+            step++
+            change()
+            val now = app.transactions.changes.value
+            assertTrue("step $step: $now after $last", now > last)
+            last = now
+        }
+        val id = TransactionId.random()
+        val other = TransactionId.random()
+        rises { app.add(expense(id = id)) }
+        rises { app.add(income().copy(id = other)) }
+        rises { app.transactions.link(id, "e") }
+        rises { app.transactions.unlink(id, "e") }
+        rises { app.transactions.relate(Relation.of(id, other, RelationKind.RELATED)) }
+        rises { app.transactions.unrelate(Relation.of(id, other, RelationKind.RELATED)) }
+        rises { app.transactions.review(id, 1, SaveAs.NEEDS_REVIEW) }
+        rises { app.transactions.settle(id, 2, Settlement.PENDING) }
+        rises { app.transactions.merge(app.request(id, other)) }
+        rises { app.transactions.delete(id, 4) }
+        rises { app.finance.update { it.editInstitution(institution, "Renamed", null) } }
+        rises { app.finance.retry() }
+        rises { app.finance.reset() }
+    }
+
+    @Test
+    fun databaseFilesContainNoFinancialValuesInTheClear() = test {
+        val app = stocked()
+        val secret = expense("987654321.987654321", coins, coin, merchant = "Secret merchant").copy(
+            description = "Secret description",
+            notes = "Secret notes",
+            settlement = Settlement.SETTLED,
+            original = money("123456789.5", amd),
+            payee = LookupRef("secret-source", LookupKind.PAYEE, "secret-owner", "secret-remote-id", "Secret payee"),
+        )
+        val stored = app.add(secret, SaveAs.APPROVED)
+        app.change(stored) { copy(description = "Secret description, changed") }
+        val pair = app.add(income())
+        app.transactions.delete(pair.transaction.id, 1)
+        val markers = listOf(
+            "987654321", "123456789", "EXPENSE", "SETTLED", "ZZPRIVATECOINXYZ", "Secret", "secret-source",
+            "secret-owner", "secret-remote-id",
+        )
+        fun check() {
+            val files = context.noBackupFilesDir.listFiles()!!.filter { it.name.startsWith(file.name) }
+            assertTrue(files.isNotEmpty())
+            for (found in files) {
+                val content = found.readBytes().toString(Charsets.ISO_8859_1)
+                for (marker in markers) {
+                    for (charset in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+                        val bytes = marker.toByteArray(charset).toString(Charsets.ISO_8859_1)
+                        assertTrue("$marker as $charset in ${found.name}", bytes !in content)
+                    }
+                }
+            }
+        }
+        // While a change is open, the journal holds the pages as they were before it.
+        database { db ->
+            db.beginTransaction()
+            db.execSQL("UPDATE transactions SET revision = revision + 1")
+            check()
+            db.endTransaction()
+        }
+        app.store.close()
+        check()
+    }
+
+    private fun event() = CapturedEvent(
+        id = UUID.randomUUID().toString(),
+        type = EventType.POSTED,
+        capturedAt = 1_000,
+        timezoneId = "Europe/Moscow",
+        utcOffsetSeconds = 10_800,
+        packageName = "com.example.bank",
+        appLabel = "Label",
+        key = "key",
+        notificationId = 1,
+        tag = null,
+        groupKey = null,
+        group = null,
+        isGroupSummary = false,
+        channelId = "c",
+        flags = 0,
+        category = null,
+        postTime = 1_000,
+        notificationWhen = 1_000,
+        removalReason = null,
+        template = null,
+        text = NotificationText(title = "title"),
+        extras = emptyList(),
+    )
+
+    private companion object {
+        val TABLES = listOf(
+            "institutions", "currencies", "accounts", "cards", "card_accounts",
+            "transactions", "transaction_events", "transaction_relations",
+        )
+    }
+}

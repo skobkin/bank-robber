@@ -9,8 +9,10 @@ import skobkin.bankrobber.capture.ListenerMonitor
 import skobkin.bankrobber.capture.NotificationRecorder
 import skobkin.bankrobber.diagnostics.FileIssueLog
 import skobkin.bankrobber.settings.FileSettingsRepository
+import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.SqliteEventRepository
 import skobkin.bankrobber.storage.SqliteFinanceRepository
+import skobkin.bankrobber.storage.SqliteTransactionRepository
 import java.io.File
 
 /** The system starts this process for the listener alone, so nothing here may depend on the UI. */
@@ -30,6 +32,10 @@ class BankRobberApp : Application(), CaptureHost {
         val events = SqliteEventRepository(this, scope)
         listenerMonitor = ListenerMonitor(this)
         recorder = NotificationRecorder(settings.settings, events, issues, scope)
-        container = AppContainer(settings, events, SqliteFinanceRepository(this), listenerMonitor, issues)
+        // One store, so that transactions are written against the latest catalog.
+        val store = FinanceStore(this)
+        val finance = SqliteFinanceRepository(store)
+        val transactions = SqliteTransactionRepository(store)
+        container = AppContainer(settings, events, finance, transactions, listenerMonitor, issues)
     }
 }

@@ -1,0 +1,524 @@
+package skobkin.bankrobber.storage
+
+import android.content.ContentValues
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.Json
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.transactions.Associations
+import skobkin.bankrobber.finance.transactions.Linked
+import skobkin.bankrobber.finance.transactions.Relation
+import skobkin.bankrobber.finance.transactions.RelationKind
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.SortKey
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.checkSelections
+import skobkin.bankrobber.finance.transactions.checked
+import skobkin.bankrobber.finance.transactions.merged
+import skobkin.bankrobber.finance.transactions.reviewAfter
+import skobkin.bankrobber.model.LosslessJson
+import java.util.Locale
+import javax.crypto.AEADBadTagException
+
+/**
+ * One row per transaction, its payload encrypted, with the links to events and the relations between
+ * transactions beside it. Everything runs under the lock of the [FinanceStore], so that a change is
+ * made against the committed catalog and the stored rows.
+ *
+ * Transactions and the messages of the parser hold user data. None of them may reach a log or an
+ * exception that leaves this class.
+ */
+class SqliteTransactionRepository internal constructor(
+    private val store: FinanceStore,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val commit: (SQLiteDatabase, () -> Unit) -> Unit = store::transaction,
+) : TransactionRepository {
+    override val changes: StateFlow<Long> = store.changes
+
+    override suspend fun page(query: TransactionQuery, after: Cursor?, limit: Int): TransactionPage {
+        require(limit > 0)
+        return reading { db ->
+            val needle = query.text.trim().lowercase(Locale.ROOT)
+            // These are only in the payload, so they filter after decryption.
+            val filtered = query.type != null || query.settlement != null || needle.isNotEmpty()
+            val scan = if (filtered) SCAN else minOf(limit, SCAN)
+            // One more than is looked at tells whether there is more.
+            val headers = headers(db, query, after, scan + 1)
+            val entries = mutableListOf<TransactionEntry>()
+            var visited = 0
+            while (visited < minOf(scan, headers.size) && entries.size < limit) {
+                val header = headers[visited++]
+                val stored = read(db, header.rowId)
+                if (stored == null) {
+                    if (!filtered) entries += header.unreadable()
+                } else if (matches(stored.transaction, query, needle)) {
+                    entries += TransactionEntry.Readable(stored)
+                }
+            }
+            val last = if (visited < headers.size) headers[visited - 1] else null
+            TransactionPage(entries, last?.let { Cursor(it.day, it.at, it.id) })
+        }
+    }
+
+    override suspend fun counts(): Map<Review, Int> = reading { db ->
+        val counts = Review.entries.associateWith { 0 }.toMutableMap()
+        db.rawQuery("SELECT review, COUNT(*) FROM $TRANSACTIONS GROUP BY review", null).use {
+            while (it.moveToNext()) counts[Review.valueOf(it.getString(0))] = it.getInt(1)
+        }
+        counts
+    }
+
+    override suspend fun find(id: TransactionId): TransactionLookup = reading { db ->
+        val rowId = rowId(db, id) ?: return@reading TransactionLookup.Missing
+        val stored = read(db, rowId) ?: return@reading TransactionLookup.Unreadable
+        TransactionLookup.Found(stored, eventsOf(db, id), relationsOf(db, id))
+    }
+
+    override suspend fun ofEvent(eventId: String): List<TransactionEntry> = reading { db ->
+        val sql = "SELECT t.rowid, t.id, t.day, t.occurred_at FROM $EVENTS AS e " +
+            "JOIN $TRANSACTIONS AS t ON t.id = e.transaction_id WHERE e.event_id = ? " +
+            "ORDER BY t.day DESC, t.occurred_at DESC, t.id DESC"
+        headers(db, sql, arrayOf(eventId)).map { header ->
+            read(db, header.rowId)?.let(TransactionEntry::Readable) ?: header.unreadable()
+        }
+    }
+
+    override suspend fun linkCount(eventId: String): Int? =
+        count("SELECT COUNT(*) FROM $EVENTS WHERE event_id = ?", arrayOf(eventId))
+
+    override suspend fun linkedEvents(): Int? = count("SELECT COUNT(DISTINCT event_id) FROM $EVENTS", null)
+
+    override suspend fun save(edit: TransactionEdit): StoredTransaction =
+        changing { db, catalog -> save(db, catalog, edit) }
+
+    override suspend fun review(id: TransactionId, base: Long, saveAs: SaveAs): StoredTransaction =
+        changing { db, catalog ->
+            val stored = current(db, id, base)
+            save(db, catalog, TransactionEdit(stored.transaction, base, saveAs))
+        }
+
+    override suspend fun settle(id: TransactionId, base: Long, settlement: Settlement): StoredTransaction =
+        changing { db, catalog ->
+            val stored = current(db, id, base).transaction.copy(settlement = settlement)
+            save(db, catalog, TransactionEdit(stored, base, SaveAs.KEEP))
+        }
+
+    override suspend fun link(id: TransactionId, eventId: String) = changing { db, _ ->
+        requireRow(db, id)
+        if (eventId !in eventsOf(db, id)) {
+            write(db, { eventId in eventsOf(it, id) }) { insertEvent(db, id, eventId) }
+        }
+    }
+
+    override suspend fun unlink(id: TransactionId, eventId: String) = changing { db, _ ->
+        requireRow(db, id)
+        if (eventId in eventsOf(db, id)) {
+            write(db, { eventId !in eventsOf(it, id) }) {
+                one(db.delete(EVENTS, "transaction_id = ? AND event_id = ?", arrayOf(id.value, eventId)))
+            }
+        }
+    }
+
+    override suspend fun relate(relation: Relation) = changing { db, _ ->
+        requireRow(db, relation.from)
+        val added = newRelations(db, relation.from, setOf(relation))
+        if (added.isNotEmpty()) {
+            write(db, { relation in relationsOf(it, relation.from) }) { added.forEach { insertRelation(db, it) } }
+        }
+    }
+
+    override suspend fun unrelate(relation: Relation) = changing { db, _ ->
+        requireRow(db, relation.from)
+        requireRow(db, relation.to)
+        // Exactly this one: what replaced it in the meantime has not been seen by anybody.
+        if (relation in relationsOf(db, relation.from)) {
+            write(db, { relation !in relationsOf(it, relation.from) }) {
+                val arguments = arrayOf(relation.from.value, relation.to.value, relation.kind.name)
+                one(db.delete(RELATIONS, "from_id = ? AND to_id = ? AND kind = ?", arguments))
+            }
+        }
+    }
+
+    override suspend fun merge(request: MergeRequest): StoredTransaction = changing { db, catalog ->
+        val (first, second) = request.survivor to request.absorbed
+        // Both are looked for first: that one is gone says more than that the other one changed.
+        requireRow(db, first.id)
+        requireRow(db, second.id)
+        val survivor = previewed(db, first)
+        val absorbed = previewed(db, second)
+
+        val time = now()
+        val result = merged(survivor.linked, absorbed.linked, request.choices, time)
+        val (kept, gone) = survivor.linked.transaction to absorbed.linked.transaction
+        val next = checked(result.transaction, catalog)
+        requireSelectable(next, Associations.of(kept, gone), catalog)
+        val saveAs = if (request.approve) SaveAs.APPROVED else SaveAs.NEEDS_REVIEW
+        val record = next.copy(review = reviewAfter(kept, next, saveAs, catalog))
+        val stored = StoredTransaction(record, survivor.revision + 1)
+        val values = sealed(db, stored)
+
+        val arrived: suspend (SQLiteDatabase) -> Boolean = {
+            holds(it, stored) && rowId(it, gone.id) == null &&
+                eventsOf(it, kept.id) == result.events && relationsOf(it, kept.id) == result.relations
+        }
+        write(db, arrived) {
+            removeAssociations(db, kept.id)
+            removeAssociations(db, gone.id)
+            update(db, values, kept.id, survivor.revision)
+            remove(db, gone.id, absorbed.revision)
+            result.events.forEach { insertEvent(db, kept.id, it) }
+            result.relations.forEach { insertRelation(db, it) }
+        }
+        stored
+    }
+
+    override suspend fun delete(id: TransactionId, base: Long) = changing { db, _ ->
+        current(db, id, base)
+        write(db, { rowId(it, id) == null }) {
+            removeAssociations(db, id)
+            remove(db, id, base)
+        }
+    }
+
+    // Under the lock from here on.
+
+    private suspend fun <T> reading(block: suspend (SQLiteDatabase) -> T): T = store.locked {
+        store.ready()
+        outageOnKeyFailure { block(store.database()) }
+    }
+
+    private suspend fun <T> changing(block: suspend (SQLiteDatabase, FinanceCatalog) -> T): T = store.locked {
+        val current = store.ready()
+        if (current.readOnly) throw ReadOnlyCatalogException()
+        outageOnKeyFailure { block(store.database(), current.catalog) }
+    }
+
+    /** A key that fails says nothing about any record, so the whole store is looked at again. */
+    private suspend fun <T> outageOnKeyFailure(block: suspend () -> T): T = try {
+        block()
+    } catch (e: KeyLostException) {
+        store.reload()
+        throw e
+    } catch (e: KeystoreUnavailableException) {
+        store.reload()
+        throw e
+    }
+
+    /**
+     * Runs one change in a transaction of the database. A commit that failed may still have reached the
+     * disk: then [arrived], asked after everything was read again, makes the change a success.
+     */
+    private suspend fun write(db: SQLiteDatabase, arrived: suspend (SQLiteDatabase) -> Boolean, block: () -> Unit) {
+        try {
+            commit(db, block)
+        } catch (e: Exception) {
+            store.reload()
+            val saved = try {
+                arrived(store.database())
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                false
+            }
+            if (!saved) throw e
+            return
+        }
+        store.changed()
+    }
+
+    private suspend fun save(db: SQLiteDatabase, catalog: FinanceCatalog, edit: TransactionEdit): StoredTransaction {
+        val id = edit.transaction.id
+        val stored = if (edit.base == null) {
+            if (rowId(db, id) != null) throw StaleTransactionException()
+            null
+        } else {
+            current(db, id, edit.base)
+        }
+        val old = stored?.transaction
+        val time = now()
+        val next = checked(
+            edit.transaction.copy(
+                createdAt = old?.createdAt ?: time,
+                editedAt = time,
+                mergedFrom = old?.mergedFrom.orEmpty(),
+            ),
+            catalog,
+        )
+        requireSelectable(next, old?.let { Associations.of(it) } ?: Associations.of(), catalog)
+        val record = next.copy(review = reviewAfter(old, next, edit.saveAs, catalog))
+
+        val events = edit.addEvents - eventsOf(db, id)
+        val relations = newRelations(db, id, edit.addRelations)
+        if (old != null && events.isEmpty() && relations.isEmpty() && record == old.copy(editedAt = time)) {
+            return stored
+        }
+
+        val result = StoredTransaction(record, (stored?.revision ?: 0) + 1)
+        val values = sealed(db, result)
+        val arrived: suspend (SQLiteDatabase) -> Boolean = {
+            holds(it, result) && eventsOf(it, id).containsAll(events) && relationsOf(it, id).containsAll(relations)
+        }
+        write(db, arrived) {
+            if (stored == null) {
+                values.put("id", id.value)
+                db.insertOrThrow(TRANSACTIONS, null, values)
+            } else {
+                update(db, values, id, stored.revision)
+            }
+            events.forEach { insertEvent(db, id, it) }
+            relations.forEach { insertRelation(db, it) }
+        }
+        return result
+    }
+
+    /** The stored transaction, which has to be at [base]. */
+    private suspend fun current(db: SQLiteDatabase, id: TransactionId, base: Long): StoredTransaction {
+        val rowId = rowId(db, id) ?: throw TransactionGoneException()
+        val stored = read(db, rowId) ?: throw UnreadableTransactionException()
+        if (stored.revision != base) throw StaleTransactionException()
+        return stored
+    }
+
+    private class Previewed(val linked: Linked, val revision: Long)
+
+    /** One side of a merge, which has to be exactly as the preview showed it. */
+    private suspend fun previewed(db: SQLiteDatabase, source: MergeSource): Previewed {
+        val stored = read(db, checkNotNull(rowId(db, source.id))) ?: throw UnreadableTransactionException()
+        val events = eventsOf(db, source.id)
+        val relations = relationsOf(db, source.id)
+        if (stored.revision != source.revision || events != source.events || relations != source.relations) {
+            throw StaleMergeException()
+        }
+        return Previewed(Linked(stored.transaction, events, relations), stored.revision)
+    }
+
+    private fun requireSelectable(transaction: Transaction, known: Associations, catalog: FinanceCatalog) {
+        val problems = checkSelections(transaction, known, catalog)
+        if (problems.isNotEmpty()) throw SelectionRefused(problems)
+    }
+
+    /** What of [added] is not stored yet. A pair of transactions has one relation at most. */
+    private fun newRelations(db: SQLiteDatabase, id: TransactionId, added: Set<Relation>): List<Relation> {
+        val new = mutableListOf<Relation>()
+        for (relation in added) {
+            require(id == relation.from || id == relation.to) { "A relation of another transaction" }
+            val other = if (relation.from == id) relation.to else relation.from
+            requireRow(db, other)
+            val pair = setOf(relation.from, relation.to)
+            val existing = (relationsOf(db, other) + new).find { setOf(it.from, it.to) == pair }
+            if (existing == null) new += relation else if (existing != relation) throw RelationConflictException(existing)
+        }
+        return new
+    }
+
+    private fun matches(transaction: Transaction, query: TransactionQuery, needle: String): Boolean {
+        fun contains(text: String?) = text != null && needle in text.lowercase(Locale.ROOT)
+        return (query.type == null || transaction.type == query.type) &&
+            (query.settlement == null || transaction.settlement == query.settlement) &&
+            (needle.isEmpty() || contains(transaction.merchant) || contains(transaction.description))
+    }
+
+    private class Header(val rowId: Long, val id: String, val day: Long, val at: Long) {
+        fun unreadable() = TransactionEntry.Unreadable(id, SortKey(day, at))
+    }
+
+    /** The columns in the clear that lists are filtered and ordered by. */
+    private fun headers(db: SQLiteDatabase, query: TransactionQuery, after: Cursor?, limit: Int): List<Header> {
+        val conditions = mutableListOf<String>()
+        val arguments = mutableListOf<String>()
+        query.review?.let {
+            conditions += "review = ?"
+            arguments += it.name
+        }
+        query.account?.let {
+            conditions += "(account_id = ? OR to_account_id = ?)"
+            arguments += listOf(it.value, it.value)
+        }
+        // Numbers are written into the statement: a bound text does not compare as a number everywhere.
+        query.days?.let { conditions += "day BETWEEN ${it.start} AND ${it.endInclusive}" }
+        after?.let {
+            conditions += "(day, occurred_at, id) < (${it.day}, ${it.at}, ?)"
+            arguments += it.id
+        }
+        val where = if (conditions.isEmpty()) "" else " WHERE ${conditions.joinToString(" AND ")}"
+        val sql = "SELECT rowid, id, day, occurred_at FROM $TRANSACTIONS$where " +
+            "ORDER BY day DESC, occurred_at DESC, id DESC LIMIT $limit"
+        return headers(db, sql, arguments.toTypedArray())
+    }
+
+    private fun headers(db: SQLiteDatabase, sql: String, arguments: Array<String>): List<Header> =
+        db.rawQuery(sql, arguments).use {
+            buildList { while (it.moveToNext()) add(Header(it.getLong(0), it.getString(1), it.getLong(2), it.getLong(3))) }
+        }
+
+    private fun rowId(db: SQLiteDatabase, id: TransactionId): Long? =
+        db.query(TRANSACTIONS, arrayOf("rowid"), "id = ?", arrayOf(id.value), null, null, null).use {
+            if (it.moveToFirst()) it.getLong(0) else null
+        }
+
+    private fun requireRow(db: SQLiteDatabase, id: TransactionId) {
+        rowId(db, id) ?: throw TransactionGoneException()
+    }
+
+    private class Row(val id: String, val revision: Long, val clear: List<String?>, val payload: ByteArray)
+
+    /** Null when the row cannot be fetched, not even at the second attempt. */
+    private fun fetch(db: SQLiteDatabase, rowId: Long): Row? {
+        val columns = arrayOf("id", "revision", "payload", *CLEAR_COLUMNS)
+        repeat(2) {
+            try {
+                db.query(TRANSACTIONS, columns, "rowid = $rowId", null, null, null, null).use {
+                    if (!it.moveToFirst()) return null
+                    val clear = List(CLEAR_COLUMNS.size) { index -> it.getString(3 + index) }
+                    return Row(it.getString(0), it.getLong(1), clear, it.getBlob(2))
+                }
+            } catch (_: RuntimeException) {
+            }
+        }
+        return null
+    }
+
+    /**
+     * Null when the row cannot be read or is at odds with itself; it stays there. Failures of the key
+     * are thrown.
+     */
+    private suspend fun read(db: SQLiteDatabase, rowId: Long): StoredTransaction? {
+        val row = fetch(db, rowId) ?: return null
+        val plaintext = try {
+            store.decrypt(row.payload, RecordPurpose.TRANSACTION, row.id)
+        } catch (_: AEADBadTagException) {
+            return null
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return try {
+            // Strict: an unknown field would be dropped by the next change. The messages of the parser
+            // quote the payload, so nothing of a failure is kept.
+            val transaction = Json.decodeFromString(Transaction.serializer(), plaintext.toString(Charsets.UTF_8))
+            val sound = transaction.id.value == row.id && clearValues(transaction) == row.clear &&
+                checked(transaction) == transaction
+            if (sound) StoredTransaction(transaction, row.revision) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** What [CLEAR_COLUMNS] hold for [transaction]. */
+    private fun clearValues(transaction: Transaction): List<String?> {
+        val (primary, destination) = transaction.primary to transaction.destination
+        val key = transaction.sortKey
+        return listOf(
+            transaction.review.name,
+            key.day.toString(),
+            key.at.toString(),
+            primary.accountId?.value,
+            primary.money.currencyId?.value,
+            primary.cardId?.value,
+            destination.accountId?.value,
+            destination.money.currencyId?.value,
+            destination.cardId?.value,
+            transaction.original.currencyId?.value,
+        )
+    }
+
+    /** The row of [stored] without its ID. */
+    private suspend fun sealed(db: SQLiteDatabase, stored: StoredTransaction): ContentValues {
+        val transaction = stored.transaction
+        val values = ContentValues()
+        CLEAR_COLUMNS.zip(clearValues(transaction)).forEach { (column, value) -> values.put(column, value) }
+        values.put("revision", stored.revision)
+        val json = LosslessJson.encode(Transaction.serializer(), transaction).toByteArray(Charsets.UTF_8)
+        store.seal(db) { cipher ->
+            values.put("payload", keystore { cipher.encrypt(json, RecordPurpose.TRANSACTION, transaction.id.value) })
+        }
+        return values
+    }
+
+    private suspend fun holds(db: SQLiteDatabase, stored: StoredTransaction): Boolean {
+        val rowId = rowId(db, stored.transaction.id) ?: return false
+        return read(db, rowId) == stored
+    }
+
+    private fun eventsOf(db: SQLiteDatabase, id: TransactionId): Set<String> =
+        db.query(EVENTS, arrayOf("event_id"), "transaction_id = ?", arrayOf(id.value), null, null, null).use {
+            buildSet { while (it.moveToNext()) add(it.getString(0)) }
+        }
+
+    private fun relationsOf(db: SQLiteDatabase, id: TransactionId): Set<Relation> {
+        val columns = arrayOf("from_id", "to_id", "kind")
+        val arguments = arrayOf(id.value, id.value)
+        return db.query(RELATIONS, columns, "from_id = ? OR to_id = ?", arguments, null, null, null).use {
+            buildSet {
+                while (it.moveToNext()) {
+                    val (from, to) = TransactionId(it.getString(0)) to TransactionId(it.getString(1))
+                    add(Relation(from, to, RelationKind.valueOf(it.getString(2))))
+                }
+            }
+        }
+    }
+
+    private fun insertEvent(db: SQLiteDatabase, id: TransactionId, eventId: String) {
+        val values = ContentValues().apply {
+            put("transaction_id", id.value)
+            put("event_id", eventId)
+        }
+        db.insertOrThrow(EVENTS, null, values)
+    }
+
+    private fun insertRelation(db: SQLiteDatabase, relation: Relation) {
+        val values = ContentValues().apply {
+            put("from_id", relation.from.value)
+            put("to_id", relation.to.value)
+            put("kind", relation.kind.name)
+        }
+        db.insertOrThrow(RELATIONS, null, values)
+    }
+
+    private fun removeAssociations(db: SQLiteDatabase, id: TransactionId) {
+        db.delete(EVENTS, "transaction_id = ?", arrayOf(id.value))
+        db.delete(RELATIONS, "from_id = ? OR to_id = ?", arrayOf(id.value, id.value))
+    }
+
+    private fun update(db: SQLiteDatabase, values: ContentValues, id: TransactionId, base: Long) =
+        one(db.update(TRANSACTIONS, values, "id = ? AND revision = $base", arrayOf(id.value)))
+
+    private fun remove(db: SQLiteDatabase, id: TransactionId, base: Long) =
+        one(db.delete(TRANSACTIONS, "id = ? AND revision = $base", arrayOf(id.value)))
+
+    private fun one(rows: Int) = check(rows == 1) { "The database does not match what was read" }
+
+    private suspend fun count(sql: String, arguments: Array<String>?): Int? {
+        // Checked before the lock too, so that nothing waits for a store that is still opening.
+        if (store.state.value !is FinanceState.Ready) return null
+        return store.locked {
+            if (store.state.value !is FinanceState.Ready) return@locked null
+            try {
+                DatabaseUtils.longForQuery(store.database(), sql, arguments).toInt()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private companion object {
+        const val TRANSACTIONS = "transactions"
+        const val EVENTS = "transaction_events"
+        const val RELATIONS = "transaction_relations"
+
+        /** The most rows that one page decrypts, so that the lock is released between steps of a search. */
+        const val SCAN = 200
+
+        /** In the order of [clearValues]. */
+        val CLEAR_COLUMNS = arrayOf(
+            "review", "day", "occurred_at", "account_id", "currency_id", "card_id",
+            "to_account_id", "to_currency_id", "to_card_id", "original_currency_id",
+        )
+    }
+}

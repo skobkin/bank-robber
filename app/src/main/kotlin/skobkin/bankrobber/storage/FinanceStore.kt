@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,9 +32,9 @@ import javax.crypto.AEADBadTagException
  */
 internal class FinanceStore(
     context: Context,
-    private val databaseFile: File,
-    private val keys: KeySource,
-    private val io: CoroutineDispatcher,
+    private val databaseFile: File = databaseFile(context),
+    private val keys: KeySource = keys(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val helper: FinanceDatabase = FinanceDatabase(context, databaseFile.absolutePath),
 ) {
     private val mutex = Mutex()
@@ -249,13 +250,18 @@ internal class FinanceStore(
         }
     }
 
-    private companion object {
-        const val TRANSACTIONS = "transactions"
-        const val PROBES = 8
+    companion object {
+        /** Where the app keeps its financial data, and under which key. */
+        fun databaseFile(context: Context) = File(context.noBackupFilesDir, "finance.db")
+
+        fun keys(): KeySource = KeystoreKeySource("finance-v1")
+
+        private const val TRANSACTIONS = "transactions"
+        private const val PROBES = 8
 
         /** Every table with encrypted records. While one has a row, the key is needed and never replaced. */
-        val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS
-        const val ATTEMPTS = 3
-        const val RETRY_BACKOFF_MILLIS = 100L
+        private val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS
+        private const val ATTEMPTS = 3
+        private const val RETRY_BACKOFF_MILLIS = 100L
     }
 }
