@@ -67,8 +67,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private val YEARS = 1900..2100
-private const val DAY_MILLIS = 86_400_000L
+internal val YEARS = 1900..2100
+internal const val DAY_MILLIS = 86_400_000L
 
 /** The dialog or picker the editor has open. It is kept in saved state, so it survives recreation. */
 @Composable

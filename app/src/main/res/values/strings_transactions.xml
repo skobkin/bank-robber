@@ -10,6 +10,36 @@
     <string name="transactions_filter_ignored">Ignored</string>
     <string name="transactions_filter_all">All</string>
 
+    <string name="transactions_filter_needs_review_plain">Needs review</string>
+    <string name="transactions_filter_drafts_plain">Drafts</string>
+
+    <string name="transactions_search">Search merchant and description</string>
+    <string name="transactions_filters">Filters</string>
+    <string name="transactions_filters_done">Done</string>
+    <string name="transactions_reset_filters">Reset filters</string>
+    <string name="transactions_clear_filters">Clear all</string>
+    <string name="transactions_remove_filter">Remove filter</string>
+    <string name="transactions_active_text">Text: %1$s</string>
+    <string name="transactions_any">Any</string>
+    <string name="transactions_any_account">Any account</string>
+    <string name="transactions_dates">Dates</string>
+    <string name="transactions_any_day">any day</string>
+    <string name="transactions_from">From: %1$s</string>
+    <string name="transactions_to">To: %1$s</string>
+    <string name="transactions_searching">Searching…</string>
+    <string name="transactions_end_of_results">End of results.</string>
+    <string name="transactions_no_results">Nothing matches the search and filters.</string>
+    <string name="transactions_undated_left_out">Entries without a date are not shown while a date range is set.</string>
+    <string name="transactions_unreadable_not_searched">Entries that cannot be read are not searched. There may be some.</string>
+    <plurals name="transactions_skipped">
+        <item quantity="one">%1$d entry cannot be read and was not searched.</item>
+        <item quantity="other">%1$d entries cannot be read and were not searched.</item>
+    </plurals>
+    <plurals name="transactions_skipped_so_far">
+        <item quantity="one">At least %1$d entry cannot be read and was not searched.</item>
+        <item quantity="other">At least %1$d entries cannot be read and were not searched.</item>
+    </plurals>
+
     <string name="transactions_empty_needs_review">Nothing is waiting for review.</string>
     <string name="transactions_empty_drafts">There are no drafts.</string>
     <string name="transactions_empty_approved">Nothing is approved yet.</string>

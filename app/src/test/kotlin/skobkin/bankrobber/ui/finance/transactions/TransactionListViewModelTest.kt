@@ -1,6 +1,10 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,7 +13,10 @@ import org.junit.Rule
 import org.junit.Test
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.transaction
+import skobkin.bankrobber.storage.TransactionQuery
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 
@@ -190,5 +197,158 @@ class TransactionListViewModelTest {
 
         assertFalse(model.failed)
         assertEquals(1, model.ids.size)
+    }
+
+    private fun merchant(number: Int, name: String, review: Review = Review.DRAFT) =
+        entry(number, review).copy(merchant = name)
+
+    private fun TransactionListViewModel.type(text: String) = search(search.copy(text = text))
+
+    @Test
+    fun aSearchRunsOnceTypingPausesAndOnlyForTheLastInput() = runTest {
+        repository.add(merchant(1, "Bakery"), merchant(2, "Baker Street"), merchant(3, "Cinema"))
+        val model = model()
+        repository.queries.clear()
+
+        model.type("b")
+        advanceTimeBy(SEARCH_PAUSE - 1)
+        model.type("bakery")
+        advanceTimeBy(SEARCH_PAUSE - 1)
+        // Nothing has run, and what was found before is not passed off as the result.
+        assertEquals(emptyList<String>(), repository.queries.map { it.text })
+        assertNull(model.shown)
+
+        advanceTimeBy(2)
+
+        assertEquals(listOf("bakery"), repository.queries.map { it.text })
+        assertEquals(1, model.shown!!.entries.size)
+        assertFalse(model.shown!!.loading)
+    }
+
+    @Test
+    fun aNewerInputCancelsTheSearchThatIsRunning() = runTest {
+        repository.add(merchant(1, "Bakery"), merchant(2, "Cinema"), merchant(3, "Cinema"), merchant(4, "Bakery"))
+        val model = model()
+        val slow = CompletableDeferred<Unit>()
+        repository.onPage = { if (it.text == "bakery") slow.await() }
+        repository.perPage = 1
+        model.type("bakery")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+        assertTrue(model.shown!!.loading)
+
+        model.type("cinema")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+        slow.complete(Unit)
+        runCurrent()
+
+        assertEquals("cinema", model.shown!!.query.text)
+        assertEquals(2, model.shown!!.entries.size)
+        // Its step ran to the end, as a real one does, and no further one followed.
+        assertEquals(1, repository.queries.count { it.text == "bakery" })
+        assertFalse(model.failed)
+    }
+
+    @Test
+    fun whatIsFoundIsShownWhileTheSearchGoesOn() = runTest {
+        repository.add(merchant(3, "Cinema"), merchant(2, "Bakery"), merchant(1, "Cinema"))
+        val model = model()
+        repository.perPage = 1
+        val second = CompletableDeferred<Unit>()
+        var pages = 0
+        repository.onPage = { if (it.text == "cinema" && ++pages == 2) second.await() }
+
+        model.type("cinema")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+
+        assertEquals(1, model.shown!!.entries.size)
+        assertTrue(model.shown!!.loading)
+        second.complete(Unit)
+        runCurrent()
+        assertEquals(2, model.shown!!.entries.size)
+        assertFalse(model.shown!!.loading)
+        assertNull(model.shown!!.next)
+    }
+
+    @Test
+    fun whatArrivesDuringASearchIsNeitherLostNorListedTwice() = runTest {
+        repository.add(merchant(3, "Cinema"), merchant(1, "Cinema"))
+        val model = model()
+        repository.perPage = 1
+        val second = CompletableDeferred<Unit>()
+        var pages = 0
+        repository.onPage = { if (it.text == "cinema" && ++pages == 2) second.await() }
+        model.type("cinema")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+
+        // Above where the scan is by now.
+        repository.add(merchant(4, "Cinema"))
+        repository.add(merchant(2, "Cinema"))
+        second.complete(Unit)
+        runCurrent()
+
+        assertEquals(4, model.ids.size)
+        assertEquals(model.ids.distinct(), model.ids)
+    }
+
+    @Test
+    fun theSearchCombinesWithTheChipAndSurvivesRecreation() {
+        repository.add(
+            merchant(1, "Bakery", Review.APPROVED).copy(settlement = Settlement.SETTLED),
+            merchant(2, "Bakery"),
+            merchant(3, "Cinema", Review.APPROVED).copy(settlement = Settlement.SETTLED),
+        )
+        val model = model()
+        model.select(ListFilter.APPROVED)
+        model.search(ListSearch(settlement = Settlement.SETTLED, type = TransactionType.EXPENSE))
+        assertEquals(2, model.shown!!.entries.size)
+        model.search(model.search.copy(from = 0, to = 100_000))
+        assertEquals(2, model.shown!!.entries.size)
+        assertEquals(
+            TransactionQuery(
+                review = Review.APPROVED,
+                days = 0L..100_000L,
+                type = TransactionType.EXPENSE,
+                settlement = Settlement.SETTLED,
+            ),
+            model.shown!!.query,
+        )
+        // The counts stay those of everything.
+        assertEquals(1, model.shown!!.counts[Review.DRAFT])
+
+        val again = model()
+
+        assertEquals(model.search, again.search)
+        assertEquals(ListFilter.APPROVED, again.filter)
+        assertEquals(2, again.shown!!.entries.size)
+    }
+
+    @Test
+    fun aNewChipDoesNotWaitForTheRunningSearch() {
+        repository.add(entry(1), entry(2, Review.APPROVED), entry(3))
+        val model = model()
+        repository.perPage = 1
+        val slow = CompletableDeferred<Unit>()
+        repository.onPage = { if (it.review == Review.DRAFT) slow.await() }
+        model.select(ListFilter.DRAFTS)
+
+        model.select(ListFilter.APPROVED)
+        slow.complete(Unit)
+
+        assertEquals(1, model.shown!!.entries.size)
+        assertEquals(Review.APPROVED, model.shown!!.query.review)
+        assertEquals(1, repository.queries.count { it.review == Review.DRAFT })
+    }
+
+    @Test
+    fun rowsThatCannotBeSearchedAreCounted() = runTest {
+        repository.add(merchant(2, "Cinema"), merchant(1, "Cinema"))
+        val model = model()
+        repository.perPage = 1
+        repository.skippedPerPage = 2
+
+        model.type("cinema")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+
+        assertEquals(4, model.shown!!.skipped)
     }
 }

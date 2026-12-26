@@ -6,7 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +27,9 @@ import skobkin.bankrobber.ui.finance.FinanceViewModel
 private const val FILTER = "transactionFilter"
 internal const val PAGE = 50
 
+/** How long typing has to stop before the search runs. */
+internal const val SEARCH_PAUSE = 300L
+
 /** The chips of the list; a null [review] shows everything. */
 enum class ListFilter(val review: Review?) {
     NEEDS_REVIEW(Review.NEEDS_REVIEW),
@@ -32,11 +41,16 @@ enum class ListFilter(val review: Review?) {
 
 data class TransactionList(
     val filter: ListFilter,
+    /** What the entries are those of: the chip together with the search. */
+    val query: TransactionQuery,
     val entries: List<TransactionEntry>,
     val counts: Map<Review, Int>,
     /** Where to go on, null at the end. */
     val next: Cursor?,
+    /** More is being read; [entries] grow as it goes. */
     val loading: Boolean = false,
+    /** Rows that the search could not look into, as far as it has got. */
+    val skipped: Int = 0,
 )
 
 internal val TransactionEntry.id: String
@@ -55,6 +69,9 @@ class TransactionListViewModel(
     var filter: ListFilter? by mutableStateOf(saved.get<String>(FILTER)?.let(ListFilter::valueOf) ?: defaultFilter)
         private set
 
+    var search: ListSearch by mutableStateOf(ListSearch.restore(saved))
+        private set
+
     var list: TransactionList? by mutableStateOf(null)
         private set
 
@@ -62,46 +79,82 @@ class TransactionListViewModel(
     var failed by mutableStateOf(false)
         private set
 
-    /** What belongs to the selected chip. */
-    val shown: TransactionList? get() = list?.takeIf { it.filter == filter }
+    /** What belongs to the selected chip and the search. */
+    val shown: TransactionList?
+        get() = list?.takeIf { it.filter == filter && it.query == search.query(it.filter.review) }
 
     private val loads = Mutex()
+
+    /** The parent of every load, so that a newer chip or search can cancel what is running. */
+    private val scans =
+        CoroutineScope(viewModelScope.coroutineContext + Job(viewModelScope.coroutineContext.job))
     private var more: Job? = null
 
     /** The value of changes after the last failed load, which may have caused it itself. */
     private var failedAt: Long? = null
 
     init {
-        viewModelScope.launch { transactions.changes.collect { if (it != failedAt) reload() } }
+        viewModelScope.launch {
+            transactions.changes.collect { signal ->
+                // Waited for, so that what arrives during a long search is read once after it.
+                scans.launch { loads.withLock { if (signal != failedAt) reload() } }.join()
+            }
+        }
     }
 
     fun select(next: ListFilter) {
         if (next == filter) return
         remember(next)
-        failed = false
-        viewModelScope.launch { reload() }
+        restart()
+    }
+
+    fun search(next: ListSearch) {
+        val before = search
+        if (next == before) return
+        search = next
+        next.save(saved)
+        val review = filter?.review
+        if (next.query(review) == before.query(review)) return
+        restart(if (next.text != before.text && next.text.isNotBlank()) SEARCH_PAUSE else 0)
     }
 
     fun refresh() {
-        viewModelScope.launch { reload() }
+        scans.launch { loads.withLock { reload() } }
     }
 
     fun loadMore() {
         if (more?.isActive == true) return
-        more = viewModelScope.launch {
+        more = scans.launch {
             loads.withLock {
                 val current = shown ?: return@withLock
                 val from = current.next ?: return@withLock
                 try {
-                    val (entries, next) = fetch(current.filter, from, 1)
-                    list = current.copy(entries = (current.entries + entries).distinctBy { it.id }, next = next)
+                    fetch(current.query, from, 1) { entries, next, skipped, done ->
+                        list = current.copy(
+                            entries = (current.entries + entries).distinctBy { it.id },
+                            next = next,
+                            loading = !done,
+                            skipped = current.skipped + skipped,
+                        )
+                    }
                     failed = false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    list = list?.copy(loading = false)
                     fail()
                 }
             }
+        }
+    }
+
+    private fun restart(pause: Long = 0) {
+        scans.coroutineContext.cancelChildren()
+        more = null
+        failed = false
+        scans.launch {
+            delay(pause)
+            loads.withLock { reload() }
         }
     }
 
@@ -110,17 +163,26 @@ class TransactionListViewModel(
         saved[FILTER] = next.name
     }
 
-    /** From the top, as far as was shown before, so that the place in the list stays. */
-    private suspend fun reload() = loads.withLock {
+    /**
+     * From the top, as far as was shown before, so that the place in the list stays. With nothing to
+     * keep in place, what is found is shown as it comes.
+     */
+    private suspend fun reload() {
         try {
             val counts = transactions.counts()
             val current = filter
                 ?: (if ((counts[Review.NEEDS_REVIEW] ?: 0) > 0) ListFilter.NEEDS_REVIEW else ListFilter.ALL)
                     .also(::remember)
-            val before = list?.takeIf { it.filter == current }
-            if (before == null) list = TransactionList(current, emptyList(), counts, null, loading = true)
-            val (entries, next) = fetch(current, null, maxOf(before?.entries?.size ?: 0, PAGE))
-            list = TransactionList(current, entries, counts, next)
+            val query = search.query(current.review)
+            val before = list?.takeIf { it.filter == current && it.query == query }
+            val asItComes = before?.entries.isNullOrEmpty()
+            currentCoroutineContext().ensureActive()
+            if (asItComes) list = TransactionList(current, query, emptyList(), counts, null, loading = true)
+            fetch(query, null, maxOf(before?.entries?.size ?: 0, PAGE)) { entries, next, skipped, done ->
+                if (asItComes || done) {
+                    list = TransactionList(current, query, entries, counts, next, loading = !done, skipped = skipped)
+                }
+            }
             failed = false
         } catch (e: CancellationException) {
             throw e
@@ -135,15 +197,28 @@ class TransactionListViewModel(
         failed = true
     }
 
-    /** At least [wanted] entries, or all up to the end: a page may hold fewer than asked for, even none. */
-    private suspend fun fetch(filter: ListFilter, after: Cursor?, wanted: Int): Pair<List<TransactionEntry>, Cursor?> {
-        val entries = mutableListOf<TransactionEntry>()
+    /**
+     * Reads at least [wanted] entries, or all up to the end: a page may hold fewer than asked for, even
+     * none. After every page, [found] gets everything read so far.
+     */
+    private suspend fun fetch(
+        query: TransactionQuery,
+        after: Cursor?,
+        wanted: Int,
+        found: (entries: List<TransactionEntry>, next: Cursor?, skipped: Int, done: Boolean) -> Unit,
+    ) {
+        val entries = LinkedHashMap<String, TransactionEntry>()
         var cursor = after
+        var skipped = 0
         do {
-            val page = transactions.page(TransactionQuery(review = filter.review), cursor, PAGE)
-            entries += page.entries
+            val page = transactions.page(query, cursor, PAGE)
+            // A page that was being read when this was cancelled is not shown any more.
+            currentCoroutineContext().ensureActive()
+            page.entries.forEach { entries.putIfAbsent(it.id, it) }
             cursor = page.next
-        } while (cursor != null && entries.size < wanted)
-        return entries.distinctBy { it.id } to cursor
+            skipped += page.skipped
+            val done = cursor == null || entries.size >= wanted
+            found(entries.values.toList(), cursor, skipped, done)
+        } while (!done)
     }
 }

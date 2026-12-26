@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,11 +59,14 @@ fun TransactionListScreen(
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onNew: (() -> Unit)? = null,
-    /** With these, one is picked to link a notification to; they have it already. */
+    /** With these, one is picked to link or relate to; these cannot be picked. */
     linked: Set<String>? = null,
+    /** While picking: what for, and why those cannot be picked. */
+    pickTitle: Int = R.string.transaction_link_existing,
+    takenNote: Int = R.string.transaction_already_linked,
 ) {
     Screen(
-        title = stringResource(if (linked == null) R.string.transactions_title else R.string.transaction_link_existing),
+        title = stringResource(if (linked == null) R.string.transactions_title else pickTitle),
         onBack = onBack,
         actions = {
             val state by model.state.collectAsStateWithLifecycle()
@@ -74,7 +79,7 @@ fun TransactionListScreen(
             }
         },
     ) { padding ->
-        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen, linked) }
+        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen, linked, takenNote) }
     }
 }
 
@@ -84,6 +89,7 @@ private fun TransactionRows(
     ready: FinanceState.Ready,
     onOpen: (String) -> Unit,
     linked: Set<String>?,
+    takenNote: Int,
 ) {
     val state = rememberLazyListState()
     val locale = currentLocale()
@@ -101,6 +107,10 @@ private fun TransactionRows(
     }
 
     Column(Modifier.fillMaxSize()) {
+        SearchBar(model.search, ready.catalog) { search ->
+            state.requestScrollToItem(0)
+            model.search(search)
+        }
         FilterRow(model) { filter ->
             state.requestScrollToItem(0)
             model.select(filter)
@@ -115,6 +125,16 @@ private fun TransactionRows(
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             // Stays the first item, so that what loads or arrives does not push the top out of sight.
             item(key = "top") { Spacer(Modifier.height(1.dp)) }
+            if (model.search.dated) {
+                item(key = "undated") { Note(stringResource(R.string.transactions_undated_left_out)) }
+            }
+            if (model.search.needsContent && list != null) {
+                // The number is complete only once the end is reached.
+                val complete = !list.loading && list.next == null
+                if (!complete || list.skipped > 0) {
+                    item(key = "skipped") { Note(skippedText(list.skipped, complete)) }
+                }
+            }
             for ((day, entries) in days) {
                 item(key = "day $day") {
                     Text(
@@ -145,7 +165,7 @@ private fun TransactionRows(
                     }
                     if (taken) {
                         Text(
-                            stringResource(R.string.transaction_already_linked),
+                            stringResource(takenNote),
                             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         )
                     }
@@ -156,16 +176,45 @@ private fun TransactionRows(
                 model.failed -> Unit
                 list == null || list.loading || list.next != null -> item(key = "more") {
                     // Composed once it comes into view, and again after each step that did not push it out.
-                    LaunchedEffect(list) { if (list?.next != null) model.loadMore() }
-                    val loading = stringResource(R.string.transactions_loading)
-                    CircularProgressIndicator(Modifier.padding(16.dp).semantics { contentDescription = loading })
+                    LaunchedEffect(list) { if (list?.next != null && !list.loading) model.loadMore() }
+                    Progress(searching = model.search.active)
                 }
                 list.entries.isEmpty() -> item(key = "empty") {
-                    Text(stringResource(emptyText(list.filter)), Modifier.padding(16.dp))
+                    val empty = if (model.search.active) R.string.transactions_no_results else emptyText(list.filter)
+                    Text(stringResource(empty), Modifier.padding(16.dp))
+                }
+                model.search.active -> item(key = "end") {
+                    Note(stringResource(R.string.transactions_end_of_results))
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Progress(searching: Boolean) {
+    val loading = stringResource(if (searching) R.string.transactions_searching else R.string.transactions_loading)
+    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
+        // Told apart from a finished search, which says so too.
+        if (searching) Text(loading, Modifier.padding(start = 12.dp))
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun skippedText(skipped: Int, complete: Boolean): String = when {
+    skipped == 0 -> stringResource(R.string.transactions_unreadable_not_searched)
+    complete -> pluralStringResource(R.plurals.transactions_skipped, skipped, skipped)
+    else -> pluralStringResource(R.plurals.transactions_skipped_so_far, skipped, skipped)
 }
 
 /** One row that scrolls sideways, so that it takes little height and stays in reach. */
@@ -184,7 +233,8 @@ private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) ->
                 selected = selected,
                 leadingIcon = selectedMark(selected),
                 onClick = { onSelect(filter) },
-                label = { Text(filterText(filter, model.list?.counts.orEmpty())) },
+                // Counts are of everything, which next to filtered rows would mislead.
+                label = { Text(filterText(filter, model.list?.counts.orEmpty().takeUnless { model.search.active })) },
                 modifier = Modifier.bringIntoViewRequester(view),
             )
         }
@@ -192,10 +242,17 @@ private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) ->
 }
 
 @Composable
-private fun filterText(filter: ListFilter, counts: Map<Review, Int>): String = when (filter) {
-    ListFilter.NEEDS_REVIEW ->
+private fun filterText(filter: ListFilter, counts: Map<Review, Int>?): String = when (filter) {
+    ListFilter.NEEDS_REVIEW -> if (counts == null) {
+        stringResource(R.string.transactions_filter_needs_review_plain)
+    } else {
         stringResource(R.string.transactions_filter_needs_review, counts[Review.NEEDS_REVIEW] ?: 0)
-    ListFilter.DRAFTS -> stringResource(R.string.transactions_filter_drafts, counts[Review.DRAFT] ?: 0)
+    }
+    ListFilter.DRAFTS -> if (counts == null) {
+        stringResource(R.string.transactions_filter_drafts_plain)
+    } else {
+        stringResource(R.string.transactions_filter_drafts, counts[Review.DRAFT] ?: 0)
+    }
     ListFilter.APPROVED -> stringResource(R.string.transactions_filter_approved)
     ListFilter.IGNORED -> stringResource(R.string.transactions_filter_ignored)
     ListFilter.ALL -> stringResource(R.string.transactions_filter_all)
