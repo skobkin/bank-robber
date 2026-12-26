@@ -8,6 +8,9 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -123,6 +126,30 @@ class TransactionScreensTest : TransactionUiTestBase() {
 
         awaitText("The notification was deleted. The link stays, but its text is gone.")
         assertEquals(EventLookup.Missing, runBlocking { container.events.find(event) })
+    }
+
+    @Test
+    fun aDeletedNotificationIsUnlinkedAndTheRestStays() {
+        val kept = record()
+        val gone = record()
+        val purchase = purchase()
+        store(purchase, events = setOf(kept, gone))
+        val before = stored(purchase)
+        runBlocking { container.events.delete(gone) }
+        openTransactions()
+        tap(row())
+        awaitText("The notification was deleted. The link stays, but its text is gone.")
+
+        // Those that cannot be shown come last.
+        val unlink = hasText("Unlink") and hasClickAction()
+        rule.onAllNodes(unlink).onLast().performScrollTo().performClick()
+        awaitText("Only the link is removed. The transaction stays. The notification was deleted before.")
+        tapInDialog("Unlink")
+
+        awaitGone(hasText("The notification was deleted. The link stays, but its text is gone."))
+        await(hasText(TITLE) and hasClickAction())
+        assertEquals(setOf(kept), (find(purchase) as TransactionLookup.Found).events)
+        assertEquals(before, stored(purchase))
     }
 
     @Test

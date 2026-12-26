@@ -323,7 +323,10 @@
     <string name="transaction_unlink">Unlink</string>
     <string name="transaction_unlink_title">Unlink this transaction?</string>
     <string name="transaction_unlink_body">Only the link is removed. The transaction and the notification both stay.</string>
-    <string name="transaction_attach">Attach notification</string>
+    <string name="transaction_unlink_notification_title">Unlink this notification?</string>
+    <string name="transaction_unlink_deleted_body">Only the link is removed. The transaction stays. The notification was deleted before.</string>
+    <string name="transaction_unlink_unknown_body">Only the link is removed. The transaction stays, and the notification is not changed.</string>
+    <string name="transaction_attach">Link notification</string>
     <string name="transaction_already_linked">Already linked</string>
     <string name="transaction_input_lost">Your unsaved input could not be restored. Check what is stored before you enter it again.</string>
     <string name="transaction_event_unread">The notification could not be read, so the time is not filled in.</string>

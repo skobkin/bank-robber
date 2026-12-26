@@ -88,6 +88,8 @@ class TransactionDetailViewModel(
 
     fun unrelate(relation: Relation) = act { transactions.unrelate(relation) }
 
+    fun unlink(eventId: String) = act { transactions.unlink(id, eventId) }
+
     fun delete(revision: Long) = act {
         transactions.delete(id, revision)
         finish(Outcome.CLOSED)

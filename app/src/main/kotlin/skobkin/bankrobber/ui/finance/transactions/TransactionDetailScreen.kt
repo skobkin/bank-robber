@@ -138,6 +138,8 @@ private fun FoundTransaction(
     val transfer = transaction.type == TransactionType.TRANSFER
     // The revision that was on screen when deleting was asked for.
     var confirmDelete by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The notification whose unlinking was asked for.
+    var confirmUnlink by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (transaction.review == Review.IGNORED) IgnoredMark()
     Text(stringResource(typeText(transaction.type)), style = MaterialTheme.typography.titleMedium)
@@ -194,7 +196,14 @@ private fun FoundTransaction(
     HorizontalDivider()
     SectionTitle(stringResource(R.string.transaction_evidence_title))
     if (detail.evidence.isEmpty()) Text(stringResource(R.string.transaction_evidence_none))
-    for (evidence in detail.evidence) EvidenceCard(evidence, onOpenEvent)
+    for (evidence in detail.evidence) {
+        Column {
+            EvidenceCard(evidence, onOpenEvent)
+            TextButton(onClick = dropUnlessStarted { confirmUnlink = evidence.eventId }, enabled = canChange) {
+                Text(stringResource(R.string.transaction_unlink))
+            }
+        }
+    }
     OutlinedButton(onClick = dropUnlessStarted(block = onAttach), enabled = canChange) {
         Text(stringResource(R.string.transaction_attach))
     }
@@ -232,6 +241,20 @@ private fun FoundTransaction(
     val merged = transaction.mergedFrom.size
     if (merged > 0) Text(pluralStringResource(R.plurals.transaction_merged_from, merged, merged))
 
+    // Gone from the list means unlinked by somebody else: there is nothing left to ask about.
+    detail.evidence.firstOrNull { it.eventId == confirmUnlink }?.let { evidence ->
+        ConfirmDialog(
+            title = stringResource(R.string.transaction_unlink_notification_title),
+            text = stringResource(unlinkBody(evidence.lookup)),
+            confirm = stringResource(R.string.transaction_unlink),
+            enabled = canChange,
+            onConfirm = {
+                confirmUnlink = null
+                model.unlink(evidence.eventId)
+            },
+            onDismiss = { confirmUnlink = null },
+        )
+    }
     confirmDelete?.let { shown ->
         ConfirmDialog(
             title = stringResource(R.string.transaction_delete_title),
@@ -324,6 +347,13 @@ private fun Field(label: Int, value: String?) {
             )
         }
     }
+}
+
+/** Says that the notification stays only where that is known. */
+private fun unlinkBody(lookup: EventLookup): Int = when (lookup) {
+    is EventLookup.Found, EventLookup.Unreadable -> R.string.transaction_unlink_body
+    EventLookup.Missing -> R.string.transaction_unlink_deleted_body
+    EventLookup.Unavailable -> R.string.transaction_unlink_unknown_body
 }
 
 @Composable

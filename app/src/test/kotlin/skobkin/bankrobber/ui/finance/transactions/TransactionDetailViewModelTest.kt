@@ -51,6 +51,52 @@ class TransactionDetailViewModelTest {
     }
 
     @Test
+    fun everyLinkCanBeRemovedWhateverBecameOfItsNotification() {
+        repository.add(entry, revision = 4)
+        repository.events[entry.id] = setOf("a-gone", "b-found", "d-broken", "e-kept")
+        events.lookups["b-found"] = EventLookup.Found(storedEvent(1))
+        events.lookups["d-broken"] = EventLookup.Unreadable
+        val model = model()
+
+        for (id in listOf("b-found", "a-gone", "d-broken")) model.unlink(id)
+
+        assertEquals(listOf("unlink b-found", "unlink a-gone", "unlink d-broken"), repository.calls)
+        assertEquals(listOf("e-kept"), model.found.evidence.map { it.eventId })
+        // Links are a set: the transaction itself does not change.
+        assertEquals(4, model.found.stored.revision)
+        assertNull(model.error)
+    }
+
+    @Test
+    fun aFailedUnlinkSaysSoAndKeepsTheLink() {
+        repository.add(entry)
+        repository.events[entry.id] = setOf("a-gone")
+        repository.changeFailure = NotWritableException(RuntimeException())
+        val model = model()
+
+        model.unlink("a-gone")
+
+        assertEquals(R.string.finance_failed_not_writable, model.error)
+        assertEquals(listOf("a-gone"), model.found.evidence.map { it.eventId })
+    }
+
+    @Test
+    fun aDoubleTapUnlinksOnce() {
+        repository.add(entry)
+        repository.events[entry.id] = setOf("a-gone", "b-gone")
+        val model = model()
+        val gate = CompletableDeferred<Unit>().also { repository.gate = it }
+
+        model.unlink("a-gone")
+        model.unlink("a-gone")
+        model.unlink("b-gone")
+        gate.complete(Unit)
+
+        assertEquals(listOf("unlink a-gone"), repository.calls)
+        assertEquals(listOf("b-gone"), model.found.evidence.map { it.eventId })
+    }
+
+    @Test
     fun relationsComeWithTheOtherTransaction() {
         val original = transaction()
         repository.add(entry, original)
