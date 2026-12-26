@@ -6,7 +6,10 @@ import skobkin.bankrobber.finance.CurrencyId
 /** One of two competing values: mine or theirs in a [Rebase], the paying or the receiving side in a merge. */
 enum class Pick { FIRST, SECOND }
 
-/** What two edits can disagree on. [OPERATION] is the type with both sides and all classifications. */
+/**
+ * What two edits can disagree on. [OPERATION] is the type with both sides and all classifications,
+ * and the original amount too if one of the edits moved an amount there.
+ */
 enum class RebaseField {
     OPERATION,
     OCCURRENCE,
@@ -31,11 +34,12 @@ class Rebase(
     val conflicts: List<RebaseField>,
     private val mine: Transaction,
     private val merged: Transaction,
+    private val withOriginal: Boolean,
 ) {
     /** Null until every conflict has a choice. */
     fun result(choices: Map<RebaseField, Pick>): Transaction? {
         if (!conflicts.all(choices::containsKey)) return null
-        return conflicts.filter { choices[it] == Pick.FIRST }.fold(merged) { result, field -> field.take(result, mine) }
+        return conflicts.filter { choices[it] == Pick.FIRST }.fold(merged) { result, field -> field.take(result, mine, withOriginal) }
     }
 }
 
@@ -46,6 +50,11 @@ class Rebase(
 fun rebase(base: Transaction, mine: Transaction, theirs: Transaction): Rebase {
     var merged = theirs
     val conflicts = mutableListOf<RebaseField>()
+
+    // Moving an amount to the original changes both, which then only make sense together.
+    fun moved(version: Transaction) = version.original != base.original &&
+        (version.primary.money != base.primary.money || version.destination.money != base.destination.money)
+    val withOriginal = moved(mine) || moved(theirs)
 
     fun merge(field: RebaseField) {
         when {
@@ -62,20 +71,27 @@ fun rebase(base: Transaction, mine: Transaction, theirs: Transaction): Rebase {
     if (!whole) {
         unit.forEach(::merge)
         merged = merged.copy(labels = mergedLabels(base.labels, mine.labels, theirs.labels))
-        whole = couldBreakRules(conflicts, merged, base, mine, theirs)
+        whole = couldBreakRules(conflicts, merged, base, mine, theirs) ||
+            withOriginal && conflicts.any { it in amounts }
     }
     if (whole) {
         conflicts.removeAll(unit.toSet())
+        if (withOriginal) conflicts.remove(RebaseField.ORIGINAL)
+        val operation = RebaseField.OPERATION
+        fun same(a: Transaction, b: Transaction) = operation.same(a, b) && (!withOriginal || a.original == b.original)
+        fun take(from: Transaction) = operation.take(merged, from, withOriginal)
         // Whatever was merged field by field gives way to one version of the whole operation.
-        merged = RebaseField.OPERATION.take(merged, theirs)
+        merged = take(theirs)
         when {
-            RebaseField.OPERATION.same(base, mine) -> Unit
-            RebaseField.OPERATION.same(base, theirs) -> merged = RebaseField.OPERATION.take(merged, mine)
-            !RebaseField.OPERATION.same(mine, theirs) -> conflicts += RebaseField.OPERATION
+            same(base, mine) -> Unit
+            same(base, theirs) -> merged = take(mine)
+            !same(mine, theirs) -> conflicts += operation
         }
     }
-    return Rebase(conflicts.sorted(), mine, merged)
+    return Rebase(conflicts.sorted(), mine, merged, withOriginal)
 }
+
+private val amounts = setOf(RebaseField.PRIMARY_AMOUNT, RebaseField.DESTINATION_AMOUNT, RebaseField.ORIGINAL)
 
 private val RebaseField.inOperation: Boolean
     get() = when (this) {
@@ -115,11 +131,16 @@ private fun RebaseField.same(a: Transaction, b: Transaction): Boolean = when (th
     RebaseField.BUDGET_TAG -> sameItem(a.budgetTag, b.budgetTag)
 }
 
-/** [to] with this field of [from]. */
-private fun RebaseField.take(to: Transaction, from: Transaction): Transaction = when (this) {
+/** [to] with this field of [from]. [withOriginal] makes the original amount part of the operation. */
+private fun RebaseField.take(
+    to: Transaction,
+    from: Transaction,
+    withOriginal: Boolean = false,
+): Transaction = when (this) {
     RebaseField.OPERATION -> to.copy(
         type = from.type, primary = from.primary, destination = from.destination,
         payee = from.payee, category = from.category, budgetTag = from.budgetTag, labels = from.labels,
+        original = if (withOriginal) from.original else to.original,
     )
     RebaseField.OCCURRENCE -> to.copy(occurrence = from.occurrence)
     RebaseField.SETTLEMENT -> to.copy(settlement = from.settlement)

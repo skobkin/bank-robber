@@ -162,6 +162,23 @@ class RebaseTest {
         assertEquals(mine.primary, first.primary)
         assertEquals(mine.original, first.original)
         assertEquals(theirs.primary, rebase.result(mapOf(RebaseField.OPERATION to Pick.SECOND))!!.primary)
+        assertEquals(theirs.original, rebase.result(mapOf(RebaseField.OPERATION to Pick.SECOND))!!.original)
+    }
+
+    @Test
+    fun aMovedAmountWithoutAnAccountIsNotLeftBehindEither() {
+        val from = transaction(primary = side(null, "10", kzt))
+        // The account was taken off again after the amount had moved.
+        val mine = from.copy(primary = side(null, null, amd), original = money("10", kzt))
+        conflict(RebaseField.OPERATION, mine, from.copy(primary = side(null, "11", kzt)), from)
+    }
+
+    @Test
+    fun anOriginalAddedElsewhereSurvivesATypeChange() {
+        val mine = base.copy(type = TransactionType.INCOME)
+        val theirs = base.copy(original = money("5", amd))
+        assertEquals(theirs.copy(type = TransactionType.INCOME), merged(mine, theirs))
+        assertEquals(theirs.copy(type = TransactionType.INCOME), merged(theirs, mine))
     }
 
     @Test
