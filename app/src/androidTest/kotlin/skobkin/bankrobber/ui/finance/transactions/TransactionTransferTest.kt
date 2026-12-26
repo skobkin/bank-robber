@@ -355,6 +355,6 @@ class TransactionTransferTest : TransactionUiTestBase() {
 
     private fun shell(command: String) {
         val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        val ignored = ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 }
