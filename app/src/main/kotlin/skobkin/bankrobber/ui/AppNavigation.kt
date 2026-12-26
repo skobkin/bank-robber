@@ -24,6 +24,8 @@ import skobkin.bankrobber.ui.export.ExportScreen
 import skobkin.bankrobber.ui.export.ExportViewModel
 import skobkin.bankrobber.ui.finance.FINANCE_ROUTE
 import skobkin.bankrobber.ui.finance.financeGraph
+import skobkin.bankrobber.ui.finance.transactions.TRANSACTIONS_ROUTE
+import skobkin.bankrobber.ui.finance.transactions.transactionGraph
 import skobkin.bankrobber.ui.history.HistoryScreen
 import skobkin.bankrobber.ui.history.HistoryViewModel
 
@@ -58,6 +60,7 @@ fun AppNavigation(container: AppContainer) {
                 onHistory = { nav.from(entry) { navigate(Route.HISTORY) } },
                 onExport = { nav.from(entry) { navigate(Route.export(false)) } },
                 onFinance = { nav.from(entry) { navigate(FINANCE_ROUTE) } },
+                onTransactions = { nav.from(entry) { navigate(TRANSACTIONS_ROUTE) } },
             )
         }
         composable(Route.APPS) { entry ->
@@ -80,7 +83,15 @@ fun AppNavigation(container: AppContainer) {
             val id = requireNotNull(entry.arguments?.getString("id"))
             val model: EventDetailViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { EventDetailViewModel(id, container.events, createSavedStateHandle()) }
+                    initializer {
+                        EventDetailViewModel(
+                            id,
+                            container.events,
+                            container.finance,
+                            container.transactions,
+                            createSavedStateHandle(),
+                        )
+                    }
                 },
             )
             EventDetailScreen(model, history, onBack = { nav.from(entry) { popBackStack() } })
@@ -103,6 +114,7 @@ fun AppNavigation(container: AppContainer) {
             )
         }
         financeGraph(nav, container, context)
+        transactionGraph(nav, container, onEvent = { nav.navigate(Route.event(it)) })
     }
 }
 

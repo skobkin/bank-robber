@@ -52,6 +52,7 @@ import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.StorageProblemCard
 import skobkin.bankrobber.ui.formatTime
+import skobkin.bankrobber.ui.rememberLinkedEvents
 
 private const val LISTENER_GRACE_MILLIS = 3_000L
 
@@ -62,6 +63,7 @@ fun DashboardScreen(
     onHistory: () -> Unit,
     onExport: () -> Unit,
     onFinance: () -> Unit,
+    onTransactions: () -> Unit,
 ) {
     val container = model.container
     val context = LocalContext.current
@@ -198,12 +200,16 @@ fun DashboardScreen(
             Button(onClick = onFinance, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.nav_finance))
             }
+            Button(onClick = onTransactions, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.nav_transactions))
+            }
         }
     }
 
     if (confirmClear) {
         ClearAllDialog(
             problem = storage.problem,
+            linkedEvents = rememberLinkedEvents(container.transactions::linkedEvents),
             onConfirm = {
                 confirmClear = false
                 model.deleteAll()

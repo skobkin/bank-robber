@@ -43,6 +43,7 @@ import skobkin.bankrobber.ui.ClearAllDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.StorageProblemCard
+import skobkin.bankrobber.ui.rememberLinkedEvents
 import skobkin.bankrobber.ui.selectedMark
 
 @Composable
@@ -161,6 +162,7 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
     if (confirmClear) {
         ClearAllDialog(
             problem = storage.problem,
+            linkedEvents = rememberLinkedEvents(model::linkedEvents),
             onConfirm = {
                 confirmClear = false
                 model.deleteAll()

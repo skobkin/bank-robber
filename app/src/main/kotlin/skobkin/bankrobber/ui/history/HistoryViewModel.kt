@@ -53,6 +53,9 @@ class HistoryViewModel(
 
     val status = container.events.status
 
+    /** For the warning before everything is deleted. Never opens the finance storage. */
+    suspend fun linkedEvents(): Int? = container.transactions.linkedEvents()
+
     fun retry() = retryStorage(container.events)
 
     fun deleteAll() = action(R.string.failed_clear) { container.events.deleteAll() }

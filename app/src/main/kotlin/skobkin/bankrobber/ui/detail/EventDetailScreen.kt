@@ -44,6 +44,7 @@ import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.StorageProblemCard
+import skobkin.bankrobber.ui.finance.transactions.linkWarning
 import skobkin.bankrobber.ui.history.HistoryViewModel
 import skobkin.bankrobber.ui.history.appName
 
@@ -105,7 +106,10 @@ fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, on
     if (confirmDelete) {
         ConfirmDialog(
             title = stringResource(R.string.detail_delete_title),
-            text = stringResource(R.string.detail_delete_body),
+            text = listOfNotNull(
+                stringResource(R.string.detail_delete_body),
+                linkWarning(model.linkedTransactions, R.plurals.delete_event_links),
+            ).joinToString("\n\n"),
             confirm = stringResource(R.string.detail_delete_confirm),
             onConfirm = {
                 confirmDelete = false

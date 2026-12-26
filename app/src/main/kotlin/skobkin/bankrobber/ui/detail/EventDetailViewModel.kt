@@ -4,8 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import skobkin.bankrobber.R
 import skobkin.bankrobber.storage.EventRepository
+import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.ActionViewModel
 
 private const val DRAFT = "commentDraft"
@@ -13,8 +19,35 @@ private const val DRAFT = "commentDraft"
 class EventDetailViewModel(
     val eventId: String,
     private val events: EventRepository,
+    finance: FinanceRepository,
+    transactions: TransactionRepository,
     private val saved: SavedStateHandle,
 ) : ActionViewModel() {
+    /**
+     * How many transactions are linked to this event, null while or if that is not known. Deleting
+     * does not wait for it.
+     */
+    var linkedTransactions: Int? by mutableStateOf(null)
+        private set
+
+    init {
+        viewModelScope.launch {
+            try {
+                finance.open()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Not this screen's storage: the count stays unknown.
+            }
+        }
+        viewModelScope.launch {
+            transactions.changes.collectLatest {
+                linkedTransactions = null
+                linkedTransactions = transactions.linkCount(eventId)
+            }
+        }
+    }
+
     /**
      * Comment text being typed, null while untouched. It is put into saved state, because losing
      * typing on process recreation is worse than the system holding it in memory. That includes the

@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
 import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.ui.finance.transactions.linkWarning
 
 @Composable
 fun AttentionCard(
@@ -97,8 +99,13 @@ internal fun clearingNeedsTick(problem: StorageProblem, sdk: Int): Boolean = whe
     StorageProblem.KEYSTORE_UNAVAILABLE, StorageProblem.DATABASE_UNAVAILABLE -> true
 }
 
+/** How many events transactions are linked to, null while or if that is not known. */
 @Composable
-fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun rememberLinkedEvents(query: suspend () -> Int?): Int? =
+    produceState<Int?>(null) { value = query() }.value
+
+@Composable
+fun ClearAllDialog(problem: StorageProblem?, linkedEvents: Int?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val risky = problem != null && clearingNeedsTick(problem, Build.VERSION.SDK_INT)
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
@@ -109,6 +116,7 @@ fun ClearAllDialog(problem: StorageProblem?, onConfirm: () -> Unit, onDismiss: (
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(if (risky) R.string.clear_unreadable_body else R.string.history_clear_body))
+                linkWarning(linkedEvents, R.plurals.clear_links)?.let { Text(it, Modifier.padding(top = 8.dp)) }
                 if (risky) {
                     AcknowledgementRow(stringResource(R.string.clear_unreadable_ack), acknowledged) {
                         acknowledged = it
