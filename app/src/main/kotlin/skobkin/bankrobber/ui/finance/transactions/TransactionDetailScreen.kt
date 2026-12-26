@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
-import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
@@ -282,14 +281,12 @@ private fun MainFields(transaction: Transaction, catalog: FinanceCatalog) {
 
 @Composable
 private fun Classifications(transaction: Transaction) {
-    OptionalField(R.string.transaction_field_payee, transaction.payee?.name)
-    OptionalField(R.string.transaction_field_category, transaction.category?.name)
-    OptionalField(R.string.transaction_field_budget_tag, transaction.budgetTag?.name)
-    OptionalField(R.string.transaction_field_labels, labelNames(transaction.labels))
+    OptionalField(R.string.transaction_field_payee, transaction.payee?.let { referenceText(it) })
+    OptionalField(R.string.transaction_field_category, transaction.category?.let { referenceText(it) })
+    OptionalField(R.string.transaction_field_budget_tag, transaction.budgetTag?.let { referenceText(it) })
+    val labels = transaction.labels.map { referenceText(it) }
+    OptionalField(R.string.transaction_field_labels, labels.takeIf { it.isNotEmpty() }?.joinToString("\n"))
 }
-
-private fun labelNames(labels: List<LookupRef>): String? =
-    labels.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.name }
 
 @Composable
 private fun SideFields(side: Side, catalog: FinanceCatalog, account: Int, card: Int) {

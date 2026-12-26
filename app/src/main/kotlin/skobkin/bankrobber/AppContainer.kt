@@ -2,6 +2,7 @@ package skobkin.bankrobber
 
 import skobkin.bankrobber.capture.ListenerStatus
 import skobkin.bankrobber.diagnostics.IssueLog
+import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.settings.SettingsRepository
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
@@ -15,4 +16,5 @@ class AppContainer(
     val transactions: TransactionRepository,
     val listener: ListenerStatus,
     val issues: IssueLog,
+    val lookups: LookupSource,
 )

@@ -14,6 +14,8 @@ import skobkin.bankrobber.finance.transactions.AccountChange
 import skobkin.bankrobber.finance.transactions.AmountField
 import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.FormAmounts
+import skobkin.bankrobber.finance.transactions.LookupKind
+import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.Rebase
 import skobkin.bankrobber.finance.transactions.Review
@@ -26,6 +28,7 @@ import skobkin.bankrobber.finance.transactions.changeType
 import skobkin.bankrobber.finance.transactions.checkSelections
 import skobkin.bankrobber.finance.transactions.chooseAccount
 import skobkin.bankrobber.finance.transactions.confirm
+import skobkin.bankrobber.finance.transactions.isClassified
 import skobkin.bankrobber.finance.transactions.copyAmount
 import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.localOccurrence
@@ -239,6 +242,7 @@ class TransactionEditorViewModel(
             linked = found.events,
             expanded = record.primary.cardId != null || record.destination.cardId != null || !record.original.isEmpty ||
                 listOf(record.merchant, record.description, record.notes).any { it != null },
+            classified = record.isClassified,
         )
     }
 
@@ -528,6 +532,49 @@ class TransactionEditorViewModel(
         val before = confirmed() ?: return
         val copied = copyAmount(before)
         if (copied == null) notice = R.string.transaction_copy_needs_currency else apply(before, copied)
+    }
+
+    fun showClassifications(shown: Boolean) = update { it.copy(classified = shown) }
+
+    fun openReference(kind: LookupKind) = ask(Ask.PickReference(kind))
+
+    /** A choice of the item already there keeps the stored reference with its name. */
+    fun pickReference(ref: LookupRef) {
+        val current = changeable() ?: return
+        if (current.ask != Ask.PickReference(ref.kind)) return
+        changeClassification { values ->
+            fun chosen(old: LookupRef?) = old?.takeIf { it.isSameItem(ref) } ?: ref
+            when (ref.kind) {
+                LookupKind.CATEGORY -> values.copy(category = chosen(values.category))
+                LookupKind.PAYEE -> values.copy(payee = chosen(values.payee))
+                LookupKind.BUDGET_TAG -> values.copy(budgetTag = chosen(values.budgetTag))
+                LookupKind.LABEL -> if (
+                    values.labels.size >= TransactionLimits.LABELS || values.labels.any { it.isSameItem(ref) }
+                ) {
+                    values
+                } else {
+                    values.copy(labels = values.labels + ref)
+                }
+            }
+        }
+    }
+
+    fun removeReference(ref: LookupRef) {
+        if (changeable() == null) return
+        changeClassification { values ->
+            when (ref.kind) {
+                LookupKind.CATEGORY -> values.copy(category = null)
+                LookupKind.PAYEE -> values.copy(payee = null)
+                LookupKind.BUDGET_TAG -> values.copy(budgetTag = null)
+                LookupKind.LABEL -> values.copy(labels = values.labels.filterNot { it.isSameItem(ref) })
+            }
+        }
+    }
+
+    /** No financial fact either. Also closes the picker. */
+    private fun changeClassification(change: (Transaction) -> Transaction) {
+        update { it.copy(form = it.form.copy(values = change(it.form.values)), ask = null) }
+        refused = null
     }
 
     fun openDate() = ask(Ask.PickDate)

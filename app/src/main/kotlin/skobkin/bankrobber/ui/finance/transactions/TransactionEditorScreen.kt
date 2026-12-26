@@ -239,6 +239,7 @@ private fun Fields(model: TransactionEditorViewModel, editing: Editing, ready: F
         )
         TextInput(model, TransactionText.NOTES, R.string.transaction_field_notes, values.notes, enabled)
     }
+    if (!transfer) ClassificationSection(model, editing, enabled)
     SourceText(model, editing)
 }
 

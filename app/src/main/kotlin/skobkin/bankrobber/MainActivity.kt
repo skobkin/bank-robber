@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import skobkin.bankrobber.ui.AppNavigation
 import skobkin.bankrobber.ui.BankRobberTheme
+import skobkin.bankrobber.ui.finance.transactions.ProvideLookups
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -16,7 +17,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as BankRobberApp).container
         setContent {
-            BankRobberTheme { AppNavigation(container) }
+            BankRobberTheme {
+                ProvideLookups(container.lookups) { AppNavigation(container) }
+            }
         }
     }
 }

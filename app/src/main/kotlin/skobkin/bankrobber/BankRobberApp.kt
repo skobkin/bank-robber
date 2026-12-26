@@ -8,6 +8,8 @@ import skobkin.bankrobber.capture.CaptureHost
 import skobkin.bankrobber.capture.ListenerMonitor
 import skobkin.bankrobber.capture.NotificationRecorder
 import skobkin.bankrobber.diagnostics.FileIssueLog
+import skobkin.bankrobber.finance.transactions.LookupSource
+import skobkin.bankrobber.finance.transactions.NoLookupSource
 import skobkin.bankrobber.settings.FileSettingsRepository
 import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.SqliteEventRepository
@@ -16,12 +18,12 @@ import skobkin.bankrobber.storage.SqliteTransactionRepository
 import java.io.File
 
 /** The system starts this process for the listener alone, so nothing here may depend on the UI. */
-class BankRobberApp : Application(), CaptureHost {
+open class BankRobberApp : Application(), CaptureHost {
     lateinit var container: AppContainer
         private set
-    override lateinit var recorder: NotificationRecorder
+    final override lateinit var recorder: NotificationRecorder
         private set
-    override lateinit var listenerMonitor: ListenerMonitor
+    final override lateinit var listenerMonitor: ListenerMonitor
         private set
 
     override fun onCreate() {
@@ -36,6 +38,9 @@ class BankRobberApp : Application(), CaptureHost {
         val store = FinanceStore(this)
         val finance = SqliteFinanceRepository(store)
         val transactions = SqliteTransactionRepository(store)
-        container = AppContainer(settings, events, finance, transactions, listenerMonitor, issues)
+        container = AppContainer(settings, events, finance, transactions, listenerMonitor, issues, lookupSource())
     }
+
+    /** Overridden only by the device tests, which bring a filled source. */
+    protected open fun lookupSource(): LookupSource = NoLookupSource
 }

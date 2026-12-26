@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookup_owned">%1$s \u00b7 %2$s</string>
+    <string name="lookup_archived">%1$s (archived)</string>
+    <string name="lookup_missing">%1$s (no longer in the list)</string>
+    <string name="lookup_unchecked">%1$s (cannot be checked now)</string>
+
+    <string name="classification_show">Category, payee, budget tag and labels</string>
+    <string name="classification_hide">Hide category, payee, budget tag and labels</string>
+    <string name="classification_not_configured">No source of classifications is set up, so there is nothing to choose from.</string>
+    <string name="classification_outdated">The lists could not be updated and may be out of date.</string>
+    <string name="classification_unavailable">The lists are not available now.</string>
+    <string name="classification_line">%1$s: %2$s</string>
+    <string name="classification_remove_category">Remove category</string>
+    <string name="classification_remove_payee">Remove payee</string>
+    <string name="classification_remove_budget_tag">Remove budget tag</string>
+    <string name="classification_remove_label">Remove label %1$s</string>
+    <string name="classification_add_label">Add label</string>
+    <plurals name="classification_label_limit">
+        <item quantity="one">An entry can have at most %1$d label.</item>
+        <item quantity="other">An entry can have at most %1$d labels.</item>
+    </plurals>
+
+    <string name="lookup_pick_category">Choose a category</string>
+    <string name="lookup_pick_payee">Choose a payee</string>
+    <string name="lookup_pick_budget_tag">Choose a budget tag</string>
+    <string name="lookup_pick_label">Add a label</string>
+    <string name="lookup_search">Search by name</string>
+    <string name="lookup_close">Close the list</string>
+    <string name="lookup_empty">Nothing to choose from.</string>
+    <string name="lookup_no_match">No name matches.</string>
+</resources>

@@ -343,11 +343,11 @@ private fun Classifications(model: MergeViewModel, paying: Transaction, receivin
 
 @Composable
 private fun classificationLines(side: Int, transaction: Transaction): List<String> = listOfNotNull(
-    transaction.category?.let { R.string.transaction_field_category to it.name },
-    transaction.payee?.let { R.string.transaction_field_payee to it.name },
-    transaction.budgetTag?.let { R.string.transaction_field_budget_tag to it.name },
-    transaction.labels.takeIf { it.isNotEmpty() }
-        ?.let { labels -> R.string.transaction_field_labels to labels.joinToString { it.name } },
+    transaction.category?.let { R.string.transaction_field_category to referenceText(it) },
+    transaction.payee?.let { R.string.transaction_field_payee to referenceText(it) },
+    transaction.budgetTag?.let { R.string.transaction_field_budget_tag to referenceText(it) },
+    transaction.labels.map { referenceText(it) }.takeIf { it.isNotEmpty() }
+        ?.let { labels -> R.string.transaction_field_labels to labels.joinToString() },
 ).map { (label, name) -> stringResource(side, stringResource(label) + ": " + name) }
 
 private fun blockText(reason: MergeBlock): Int = when (reason) {

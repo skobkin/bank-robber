@@ -163,6 +163,7 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
         is Ask.Clear -> ClearDialog(model, ask, preview, catalog)
+        is Ask.PickReference -> LookupPickerDialog(model, ask.kind, preview)
         Ask.PickDate -> DateDialog(model, values)
         is Ask.PickTime -> TimeDialog(model, values)
         Ask.Missing -> {
@@ -310,10 +311,11 @@ private fun ClearDialog(
         val (label, value) = when (what) {
             Cleared.DESTINATION -> R.string.transaction_cleared_destination to sideText(preview.destination, catalog)
             Cleared.PRIMARY -> R.string.transaction_cleared_primary to sideText(preview.primary, catalog)
-            Cleared.CATEGORY -> R.string.transaction_field_category to preview.category?.name
-            Cleared.PAYEE -> R.string.transaction_field_payee to preview.payee?.name
-            Cleared.BUDGET_TAG -> R.string.transaction_field_budget_tag to preview.budgetTag?.name
-            Cleared.LABELS -> R.string.transaction_field_labels to preview.labels.joinToString { it.name }
+            Cleared.CATEGORY -> R.string.transaction_field_category to preview.category?.let { referenceText(it) }
+            Cleared.PAYEE -> R.string.transaction_field_payee to preview.payee?.let { referenceText(it) }
+            Cleared.BUDGET_TAG -> R.string.transaction_field_budget_tag to preview.budgetTag?.let { referenceText(it) }
+            Cleared.LABELS -> R.string.transaction_field_labels to
+                preview.labels.map { referenceText(it) }.joinToString()
         }
         listOfNotNull(stringResource(label), value).joinToString(": ")
     }
@@ -484,9 +486,9 @@ private fun conflictValue(
         RebaseField.MERCHANT -> transaction.merchant
         RebaseField.DESCRIPTION -> transaction.description
         RebaseField.NOTES -> transaction.notes
-        RebaseField.PAYEE -> transaction.payee?.name
-        RebaseField.CATEGORY -> transaction.category?.name
-        RebaseField.BUDGET_TAG -> transaction.budgetTag?.name
+        RebaseField.PAYEE -> transaction.payee?.let { referenceText(it) }
+        RebaseField.CATEGORY -> transaction.category?.let { referenceText(it) }
+        RebaseField.BUDGET_TAG -> transaction.budgetTag?.let { referenceText(it) }
     } ?: notSet
 }
 
@@ -502,6 +504,6 @@ private fun operationText(transaction: Transaction, catalog: FinanceCatalog, wit
         lines += stringResource(R.string.transaction_original_line, original)
     }
     val references = listOfNotNull(transaction.payee, transaction.category, transaction.budgetTag)
-    (references + transaction.labels).forEach { lines += it.name }
+    for (reference in references + transaction.labels) lines += referenceText(reference)
     return lines.joinToString("\n")
 }

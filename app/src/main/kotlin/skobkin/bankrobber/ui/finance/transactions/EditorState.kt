@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.AmountField
 import skobkin.bankrobber.finance.transactions.AmountSlot
+import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.RebaseField
 import skobkin.bankrobber.finance.transactions.SideRole
@@ -76,6 +77,10 @@ sealed interface Ask {
         val closes: Boolean = false,
     ) : Ask
 
+    /** The picker of a classification. */
+    @Serializable
+    data class PickReference(val kind: LookupKind) : Ask
+
     @Serializable
     data object PickDate : Ask
 
@@ -118,6 +123,8 @@ data class Editing(
     val ask: Ask? = null,
     val expanded: Boolean = false,
     val sourceExpanded: Boolean = false,
+    /** Whether the classifications are shown. */
+    val classified: Boolean = false,
     /** What the last save tried to store, to tell it from a change by somebody else. */
     val sent: Transaction? = null,
     /** The slot waiting for a currency that is made on another screen. */
