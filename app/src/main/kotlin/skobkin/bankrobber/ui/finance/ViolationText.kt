@@ -52,6 +52,15 @@ internal fun violationMessage(violation: Violation): ViolationMessage = when (vi
     is Violation.HasDependents -> plain(R.string.finance_has_dependents)
     is Violation.HasCards -> plain(R.string.finance_has_cards)
     is Violation.CurrencyInUse -> plain(R.string.finance_currency_in_use)
+    is Violation.UsedByTransactions -> ViolationMessage.Counted(
+        when (violation.kind) {
+            EntityKind.ACCOUNT -> R.plurals.finance_account_used
+            EntityKind.CARD -> R.plurals.finance_card_used
+            // Nothing refers to an institution.
+            EntityKind.CURRENCY, EntityKind.INSTITUTION -> R.plurals.finance_currency_used
+        },
+        violation.count,
+    )
 }
 
 private fun plain(@StringRes id: Int) = ViolationMessage.Plain(id)

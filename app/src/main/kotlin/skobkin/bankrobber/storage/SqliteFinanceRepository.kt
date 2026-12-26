@@ -15,9 +15,12 @@ import skobkin.bankrobber.finance.Card
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.Currency
 import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.model.LosslessJson
 import java.io.File
 import javax.crypto.AEADBadTagException
@@ -47,6 +50,7 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
         if (current.readOnly) throw ReadOnlyCatalogException()
         val catalog = transform(current.catalog)
         if (catalog != current.catalog) {
+            requireUnused(store.database(), current.catalog, catalog)
             store.reloadingOnFailure { save(current.catalog, catalog) }
             store.publish(catalog)
             store.changed()
@@ -59,6 +63,30 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
 
     /** Releases the database file. */
     suspend fun close() = store.close()
+
+    /**
+     * Refuses what would change the meaning of a transaction, or leave it without what it refers to.
+     * Only clear columns are counted, so that a transaction that cannot be read protects as much.
+     */
+    private fun requireUnused(db: SQLiteDatabase, old: FinanceCatalog, new: FinanceCatalog) {
+        fun unused(kind: EntityKind, id: String, vararg columns: String) {
+            val query = "SELECT COUNT(*) FROM transactions WHERE " + columns.joinToString(" OR ") { "$it = ?" }
+            val count = DatabaseUtils.longForQuery(db, query, Array(columns.size) { id }).toInt()
+            if (count > 0) throw RuleViolation(Violation.UsedByTransactions(kind, count))
+        }
+        // A deleted entity has no currency or code any more, so it differs too.
+        for ((id, account) in old.accounts) {
+            if (new.accounts[id]?.currencyId != account.currencyId) {
+                unused(EntityKind.ACCOUNT, id.value, "account_id", "to_account_id")
+            }
+        }
+        for (id in old.cards.keys - new.cards.keys) unused(EntityKind.CARD, id.value, "card_id", "to_card_id")
+        for ((id, currency) in old.currencies) {
+            if (new.currencies[id]?.code != currency.code) {
+                unused(EntityKind.CURRENCY, id.value, "currency_id", "to_currency_id", "original_currency_id")
+            }
+        }
+    }
 
     /** An entity to insert or update: its row without the payload, which is not yet encrypted. */
     private class Change(

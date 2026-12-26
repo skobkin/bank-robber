@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import skobkin.bankrobber.ui.finance.institutions.FormField
+import skobkin.bankrobber.ui.finance.institutions.fieldOf
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.AccountDetails
 import skobkin.bankrobber.finance.AccountId
@@ -13,6 +15,7 @@ import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.TextField
 import skobkin.bankrobber.finance.Violation
@@ -128,5 +131,18 @@ class FinanceUiLogicTest {
             ViolationMessage.Plain(R.string.finance_code_reserved, "EUR"),
             violationMessage(Violation.CodeReserved(euro)),
         )
+    }
+
+    @Test
+    fun aUseByTransactionsIsNamedByWhatIsUsed() {
+        assertEquals(
+            listOf(R.plurals.finance_account_used, R.plurals.finance_card_used, R.plurals.finance_currency_used)
+                .map { ViolationMessage.Counted(it, 3) },
+            listOf(EntityKind.ACCOUNT, EntityKind.CARD, EntityKind.CURRENCY)
+                .map { violationMessage(Violation.UsedByTransactions(it, 3)) },
+        )
+        // The currency of an account is what a form can ask to change.
+        assertEquals(FormField.CURRENCY, fieldOf(Violation.UsedByTransactions(EntityKind.ACCOUNT, 1)))
+        assertEquals(FormField.FORM, fieldOf(Violation.UsedByTransactions(EntityKind.CARD, 1)))
     }
 }

@@ -16,6 +16,9 @@ sealed interface CurrencyDeletion {
 
     /** Accounts use the currency. */
     data class Blocked(val id: CurrencyId) : CurrencyDeletion
+
+    /** Transactions use the currency, which is only found when the deletion is tried. */
+    data class Used(val id: CurrencyId, val violation: Violation.UsedByTransactions) : CurrencyDeletion
 }
 
 class CurrencyListViewModel(finance: FinanceRepository) : FinanceViewModel(finance) {
@@ -34,7 +37,10 @@ class CurrencyListViewModel(finance: FinanceRepository) : FinanceViewModel(finan
         deletion = null
         change(
             R.string.currency_failed_delete,
-            onViolation = { if (it is Violation.CurrencyInUse) deletion = CurrencyDeletion.Blocked(id) },
+            onViolation = {
+                if (it is Violation.CurrencyInUse) deletion = CurrencyDeletion.Blocked(id)
+                if (it is Violation.UsedByTransactions) deletion = CurrencyDeletion.Used(id, it)
+            },
         ) { it.deleteCurrency(id) }
     }
 

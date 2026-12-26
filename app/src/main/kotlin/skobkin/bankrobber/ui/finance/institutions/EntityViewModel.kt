@@ -38,6 +38,9 @@ internal fun fieldOf(violation: Violation): FormField = when (violation) {
         EntityKind.ACCOUNT -> FormField.ACCOUNTS
         else -> FormField.FORM
     }
+    // Of an account this is mostly its currency; a refused deletion is shown there as well.
+    is Violation.UsedByTransactions ->
+        if (violation.kind == EntityKind.ACCOUNT) FormField.CURRENCY else FormField.FORM
     else -> FormField.FORM
 }
 

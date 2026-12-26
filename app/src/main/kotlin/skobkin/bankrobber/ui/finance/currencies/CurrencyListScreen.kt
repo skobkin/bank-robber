@@ -36,6 +36,7 @@ import skobkin.bankrobber.ui.finance.BlockedDialog
 import skobkin.bankrobber.ui.finance.FinanceContent
 import skobkin.bankrobber.ui.finance.accountLabel
 import skobkin.bankrobber.ui.finance.describeAccount
+import skobkin.bankrobber.ui.finance.violationText
 import skobkin.bankrobber.ui.finance.institutions.sortedByName
 
 @Composable
@@ -133,6 +134,14 @@ private fun DeletionDialog(model: CurrencyListViewModel, ready: FinanceState.Rea
                 names = catalog.accountsIn(deletion.id)
                     .sortedByName({ account -> accountLabel(account, catalog) }, { account -> account.id.value })
                     .map { account -> describeAccount(account, catalog) },
+                onDismiss = model::dismiss,
+            )
+        }
+        is CurrencyDeletion.Used -> catalog.currencies[deletion.id]?.let {
+            BlockedDialog(
+                title = stringResource(R.string.currencies_blocked_title, it.code),
+                reason = violationText(deletion.violation),
+                names = emptyList(),
                 onDismiss = model::dismiss,
             )
         }

@@ -82,15 +82,16 @@ made to an account that is archived itself or through its institution.
 | Delete | Allowed |
 | --- | --- |
 | Institution | When it has no accounts and no cards, archived ones included. Its app links go with it. |
-| Account | When no card is linked to it. |
-| Card | Always. Its account links go with it. |
-| Currency | When no account uses it. |
+| Account | When no card is linked to it and no transaction uses it. |
+| Card | When no transaction uses it. Its account links go with it. |
+| Currency | When no account or transaction uses it. |
 
 A refused deletion says what blocks it. Nothing is deleted as a side effect except the links named
 above, and the confirmation mentions those.
 
-The currency of an account can be changed for now. Once transactions refer to accounts, a change
-would alter their meaning and has to be blocked.
+What transactions use also keeps its meaning: the currency of a used account and the code of a used
+currency cannot change. Names, symbols, precision and archiving stay free. Transactions that cannot be
+read count as well.
 
 ## Source apps and collection
 

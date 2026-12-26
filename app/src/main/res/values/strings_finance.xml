@@ -95,4 +95,16 @@
     <string name="finance_has_dependents">This institution still has accounts or cards. Delete them first.</string>
     <string name="finance_has_cards">Cards are linked to this account. Unlink them first.</string>
     <string name="finance_currency_in_use">Accounts use this currency. Change their currency first.</string>
+    <plurals name="finance_account_used">
+        <item quantity="one">%1$d transaction uses this account, so it cannot be deleted and its currency cannot change.</item>
+        <item quantity="other">%1$d transactions use this account, so it cannot be deleted and its currency cannot change.</item>
+    </plurals>
+    <plurals name="finance_card_used">
+        <item quantity="one">%1$d transaction uses this card, so it cannot be deleted.</item>
+        <item quantity="other">%1$d transactions use this card, so it cannot be deleted.</item>
+    </plurals>
+    <plurals name="finance_currency_used">
+        <item quantity="one">%1$d transaction uses this currency, so it cannot be deleted and its code cannot change.</item>
+        <item quantity="other">%1$d transactions use this currency, so it cannot be deleted and its code cannot change.</item>
+    </plurals>
 </resources>

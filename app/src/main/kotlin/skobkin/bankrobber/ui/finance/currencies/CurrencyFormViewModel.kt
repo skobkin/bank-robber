@@ -126,6 +126,8 @@ private fun parsePrecision(text: String): Int? =
 
 private fun fieldOf(violation: Violation): CurrencyField? = when (violation) {
     Violation.CodeInvalid, is Violation.CodeTaken, is Violation.CodeReserved, Violation.CodeFixed -> CurrencyField.CODE
+    // The only one a form can meet: the code of a used currency was changed.
+    is Violation.UsedByTransactions -> CurrencyField.CODE
     Violation.NameBlank -> CurrencyField.NAME
     is Violation.TooLong -> if (violation.field == TextField.SYMBOL) CurrencyField.SYMBOL else CurrencyField.NAME
     Violation.PrecisionInvalid -> CurrencyField.PRECISION

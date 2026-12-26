@@ -28,6 +28,9 @@ sealed interface Violation {
     data class HasDependents(val accounts: List<AccountId>, val cards: List<CardId>) : Violation
     data class HasCards(val cards: List<CardId>) : Violation
     data class CurrencyInUse(val accounts: List<AccountId>) : Violation
+
+    /** [count] transactions use the [kind], so it cannot be deleted, nor its currency or code changed. */
+    data class UsedByTransactions(val kind: EntityKind, val count: Int) : Violation
 }
 
 /** The message never names [violation], which may hold user data. */

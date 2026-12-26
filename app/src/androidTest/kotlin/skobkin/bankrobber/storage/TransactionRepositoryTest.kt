@@ -29,9 +29,12 @@ import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.CurrencyDetails
 import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.IsoCurrencies
+import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.finance.transactions.CategoryDirection
 import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.LookupKind
@@ -1148,6 +1151,98 @@ class TransactionRepositoryTest {
         assertEquals(seen.distinct(), seen)
         val expected = stored.map { it.transaction.id.value } + added.value
         assertEquals(expected.toSet(), seen.toSet())
+    }
+
+    // What the catalog may not do to transactions.
+
+    private suspend fun Open.assertProtected(kind: EntityKind, count: Int, change: (FinanceCatalog) -> FinanceCatalog) {
+        val before = rows()
+        val state = finance.state.value
+        val refused = failure<RuleViolation> { finance.update(change) }.violation
+        assertEquals(Violation.UsedByTransactions(kind, count), refused)
+        assertEquals(before, rows())
+        assertEquals(state, finance.state.value)
+    }
+
+    @Test
+    fun whatATransactionUsesInAnyColumnCannotBeDeleted() = test {
+        val app = stocked()
+        val spare = List(3) { CurrencyId.random() }
+        val (booked, received, paid) = spare
+        val secondCard = CardId.random()
+        app.finance.update {
+            spare.foldIndexed(it) { index, catalog, id ->
+                catalog.addCustomCurrency(id, CurrencyDetails("SPARE$index", "Spare", null, 0))
+            }.addCard(secondCard, institution, CardDetails("Second", accountIds = setOf(moreRubles)))
+                .editCard(card, CardDetails("Card", accountIds = emptySet()))
+        }
+        val cases = listOf(
+            // The transaction, what it protects, and the deletion.
+            Triple(expense(account = drams, currency = amd), EntityKind.ACCOUNT) { it: FinanceCatalog ->
+                it.deleteAccount(drams)
+            },
+            Triple(transfer(Side.EMPTY, side(tenge, "1", kzt)), EntityKind.ACCOUNT) { it: FinanceCatalog ->
+                it.deleteAccount(tenge)
+            },
+            Triple(expense(account = null, card = card), EntityKind.CARD) { it: FinanceCatalog ->
+                it.deleteCard(card)
+            },
+            Triple(transfer(Side.EMPTY, Side(null, secondCard, PartialMoney.NONE)), EntityKind.CARD) {
+                it: FinanceCatalog ->
+                it.deleteCard(secondCard)
+            },
+            Triple(expense(account = null, currency = booked), EntityKind.CURRENCY) { it: FinanceCatalog ->
+                it.deleteCurrency(booked)
+            },
+            Triple(transfer(Side.EMPTY, side(null, "1", received)), EntityKind.CURRENCY) { it: FinanceCatalog ->
+                it.deleteCurrency(received)
+            },
+            Triple(expense(account = null).copy(original = money("1", paid)), EntityKind.CURRENCY) {
+                it: FinanceCatalog ->
+                it.deleteCurrency(paid)
+            },
+        )
+        for ((transaction, kind, deletion) in cases) {
+            val id = app.add(transaction).transaction.id
+            app.assertProtected(kind, 1, deletion)
+            // What cannot be read protects all the same.
+            damage(id)
+            app.assertProtected(kind, 1, deletion)
+        }
+        for ((transaction, _, deletion) in cases) {
+            sql("DELETE FROM transactions WHERE id = ?", transaction.id.value)
+            app.finance.update(deletion)
+        }
+    }
+
+    @Test
+    fun theCurrencyOfAUsedAccountAndTheCodeOfAUsedCurrencyStay() = test {
+        val app = stocked()
+        val miles = CurrencyId.random()
+        app.finance.update { it.addCustomCurrency(miles, CurrencyDetails("MILES", "Air miles", null, 0)) }
+        app.add(transfer(side(drams, "1", amd), side(moreRubles, "1", rub), money("1", miles)))
+        // In two places of one transaction, which counts once.
+        app.add(expense(account = null, currency = miles).copy(original = money("2", miles)))
+        app.add(expense(account = moreRubles))
+
+        app.assertProtected(EntityKind.ACCOUNT, 1) { it.editAccount(drams, AccountDetails("Drams", kzt)) }
+        app.assertProtected(EntityKind.ACCOUNT, 2) { it.editAccount(moreRubles, AccountDetails("More", amd)) }
+        app.assertProtected(EntityKind.CURRENCY, 2) {
+            it.editCurrency(miles, CurrencyDetails("POINTS", "Air miles", null, 0))
+        }
+
+        app.finance.update {
+            it.editCurrency(miles, CurrencyDetails("miles", "Renamed", "mi", 5))
+                .editCurrency(amd, CurrencyDetails("AMD", "Renamed", "d", 0))
+                .editAccount(drams, AccountDetails("Renamed", amd))
+                .setAccountArchived(drams, true)
+                .setInstitutionArchived(institution, true)
+        }
+        // Unused ones change as before.
+        app.finance.update {
+            it.setInstitutionArchived(institution, false).editAccount(tenge, AccountDetails("Tenge", amd))
+        }
+        assertEquals(3, app.entries().size)
     }
 
     // Signals and privacy.

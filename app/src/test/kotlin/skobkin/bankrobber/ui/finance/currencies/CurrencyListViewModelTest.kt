@@ -9,8 +9,11 @@ import skobkin.bankrobber.finance.AccountDetails
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CurrencyDetails
 import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
@@ -57,6 +60,16 @@ class CurrencyListViewModelTest {
         repository.replace(catalog.addAccount(AccountId.random(), bank, AccountDetails("Trips", unused)))
         model.confirmDelete()
         assertEquals(CurrencyDeletion.Blocked(unused), model.deletion)
+        assertNull(model.error)
+    }
+
+    @Test
+    fun aCurrencyThatTransactionsUseSaysSo() {
+        val refused = Violation.UsedByTransactions(EntityKind.CURRENCY, 2)
+        repository.updateFailure = RuleViolation(refused)
+        model.askDelete(unused)
+        model.confirmDelete()
+        assertEquals(CurrencyDeletion.Used(unused, refused), model.deletion)
         assertNull(model.error)
     }
 
