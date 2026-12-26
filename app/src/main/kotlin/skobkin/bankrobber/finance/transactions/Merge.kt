@@ -21,13 +21,22 @@ sealed interface MergePlan {
 /** [Pick.FIRST] is the value of the paying side, [Pick.SECOND] that of the receiving one. */
 data class MergeChoices(val picks: Map<MergeField, Pick>, val dropClassifications: Boolean)
 
+/** The two as paying and receiving side, null unless one is an expense and the other an income. */
+fun <T> payingAndReceiving(first: T, second: T, type: (T) -> TransactionType?): Pair<T, T>? =
+    when (type(first) to type(second)) {
+        TransactionType.EXPENSE to TransactionType.INCOME -> first to second
+        TransactionType.INCOME to TransactionType.EXPENSE -> second to first
+        else -> null
+    }
+
 /** [survivor] is the transaction the merge was started from; the direction comes from the types. */
 fun planMerge(survivor: Linked, absorbed: Linked): MergePlan {
     val (first, second) = survivor.transaction to absorbed.transaction
     if (first.id == second.id) return MergePlan.Blocked(listOf(MergeBlock.SAME_TRANSACTION))
-    val opposite = setOf(first.type, second.type) == setOf(TransactionType.EXPENSE, TransactionType.INCOME)
-    val (paying, receiving) =
-        if (first.type == TransactionType.INCOME) absorbed to survivor else survivor to absorbed
+    val sides = payingAndReceiving(survivor, absorbed) { it.transaction.type }
+    val opposite = sides != null
+    // Without the two sides the merge is blocked below, and the order says nothing.
+    val (paying, receiving) = sides ?: (survivor to absorbed)
     val (out, into) = paying.transaction to receiving.transaction
     val ids = setOf(first.id, second.id)
     val blocks = buildList {

@@ -25,8 +25,8 @@ import skobkin.bankrobber.finance.transactions.TransactionRefused
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.merged
+import skobkin.bankrobber.finance.transactions.payingAndReceiving
 import skobkin.bankrobber.finance.transactions.planMerge
-import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.MergeRequest
@@ -65,15 +65,10 @@ sealed interface MergePreview {
 
     data class Found(val survivor: MergeEntry, val absorbed: MergeEntry, val plan: MergePlan) : MergePreview {
         /** The side that pays is shown first, whichever the merge was started from. */
-        val paying: MergeEntry
-            get() = if (survivor.linked.transaction.type == TransactionType.INCOME &&
-                absorbed.linked.transaction.type == TransactionType.EXPENSE
-            ) {
-                absorbed
-            } else {
-                survivor
-            }
-        val receiving: MergeEntry get() = if (paying === survivor) absorbed else survivor
+        private val sides = payingAndReceiving(survivor, absorbed) { it.linked.transaction.type }
+        val directed: Boolean get() = sides != null
+        val paying: MergeEntry get() = sides?.first ?: survivor
+        val receiving: MergeEntry get() = sides?.second ?: absorbed
     }
 }
 
@@ -275,9 +270,7 @@ class MergeViewModel(
     private suspend fun entry(id: TransactionId, found: TransactionLookup.Found) = MergeEntry(
         found.stored.revision,
         Linked(found.stored.transaction, found.events, found.relations),
-        found.events.sorted()
-            .map { Evidence(it, events.find(it)) }
-            .sortedBy { (it.lookup as? EventLookup.Found)?.event?.event?.capturedAt ?: Long.MAX_VALUE },
+        events.evidenceOf(found.events),
         found.relations.sortedBy { it.kind }.mapNotNull { relation ->
             when (val other = transactions.find(if (relation.from == id) relation.to else relation.from)) {
                 is TransactionLookup.Found -> Related(relation, other.stored.transaction)

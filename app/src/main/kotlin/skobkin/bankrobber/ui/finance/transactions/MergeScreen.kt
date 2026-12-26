@@ -107,10 +107,8 @@ private fun Found(model: MergeViewModel, preview: MergePreview.Found, ready: Fin
     val catalog = ready.catalog
     val plan = preview.plan
     // Without one expense and one income there is no paying side to name them by.
-    val directed = setOf(preview.survivor, preview.absorbed).map { it.linked.transaction.type }.toSet() ==
-        setOf(TransactionType.EXPENSE, TransactionType.INCOME)
-    val first = if (directed) R.string.transaction_section_from else R.string.merge_side_started
-    val second = if (directed) R.string.transaction_section_to else R.string.merge_side_chosen
+    val first = if (preview.directed) R.string.transaction_section_from else R.string.merge_side_started
+    val second = if (preview.directed) R.string.transaction_section_to else R.string.merge_side_chosen
 
     if (plan is MergePlan.Preview) Text(stringResource(R.string.merge_warning))
     Sides(

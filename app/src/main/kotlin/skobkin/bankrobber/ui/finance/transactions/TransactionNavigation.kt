@@ -76,7 +76,7 @@ fun NavGraphBuilder.transactionGraph(
         TransactionListScreen(
             model = model,
             onBack = { nav.from(entry) { popBackStack() } },
-            onOpen = { id -> nav.from(entry) { navigate("transaction/$id") } },
+            onOpen = { id -> nav.from(entry) { navigate(transactionRoute(id)) } },
             onNew = { nav.from(entry) { navigate(newTransactionRoute()) } },
         )
     }

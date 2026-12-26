@@ -30,7 +30,14 @@ import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import skobkin.bankrobber.ui.finance.institutions.Outcome
 
 /** A linked notification, or why there is none to show. */
-data class Evidence(val eventId: String, val lookup: EventLookup)
+data class Evidence(val eventId: String, val lookup: EventLookup) {
+    override fun toString(): String = "Evidence"
+}
+
+/** What became of the notifications with [ids]: oldest first, and those that cannot be shown after them. */
+internal suspend fun EventRepository.evidenceOf(ids: Collection<String>): List<Evidence> = ids.sorted()
+    .map { Evidence(it, find(it)) }
+    .sortedBy { (it.lookup as? EventLookup.Found)?.event?.event?.capturedAt ?: Long.MAX_VALUE }
 
 /** A relation with the transaction at its other end, which is null if it cannot be read. */
 data class Related(val relation: Relation, val other: Transaction?)
@@ -130,7 +137,7 @@ class TransactionDetailViewModel(
             when (val found = transactions.find(id)) {
                 is TransactionLookup.Found -> TransactionDetail.Found(
                     found.stored,
-                    evidence(found.events),
+                    events.evidenceOf(found.events),
                     found.relations.mapNotNull { related(it) }.sortedBy { it.relation.kind },
                 )
                 TransactionLookup.Missing -> TransactionDetail.Gone
@@ -143,11 +150,6 @@ class TransactionDetailViewModel(
             TransactionDetail.Failed
         }
     }
-
-    /** Oldest first, and those that cannot be shown after them. */
-    private suspend fun evidence(eventIds: Set<String>): List<Evidence> = eventIds.sorted()
-        .map { Evidence(it, events.find(it)) }
-        .sortedBy { (it.lookup as? EventLookup.Found)?.event?.event?.capturedAt ?: Long.MAX_VALUE }
 
     private suspend fun related(relation: Relation): Related? {
         val other = if (relation.from == id) relation.to else relation.from

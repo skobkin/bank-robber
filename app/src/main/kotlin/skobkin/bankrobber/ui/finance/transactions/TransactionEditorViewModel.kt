@@ -9,27 +9,43 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
+import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.transactions.AccountChange
+import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountField
+import skobkin.bankrobber.finance.transactions.AmountSlot
 import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.FormAmounts
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.Occurrence
+import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.Rebase
+import skobkin.bankrobber.finance.transactions.RebaseField
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.SelectionProblem
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
+import skobkin.bankrobber.finance.transactions.SideRole
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.TransactionRefused
+import skobkin.bankrobber.finance.transactions.TransactionText
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.finance.transactions.TransactionViolation
 import skobkin.bankrobber.finance.transactions.TypeChange
 import skobkin.bankrobber.finance.transactions.changeType
 import skobkin.bankrobber.finance.transactions.checkSelections
 import skobkin.bankrobber.finance.transactions.chooseAccount
 import skobkin.bankrobber.finance.transactions.confirm
-import skobkin.bankrobber.finance.transactions.isClassified
 import skobkin.bankrobber.finance.transactions.copyAmount
+import skobkin.bankrobber.finance.transactions.isClassified
 import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.localOccurrence
 import skobkin.bankrobber.finance.transactions.occurrenceOf
@@ -38,9 +54,11 @@ import skobkin.bankrobber.finance.transactions.sameFinancialFacts
 import skobkin.bankrobber.finance.transactions.suits
 import skobkin.bankrobber.finance.transactions.with
 import skobkin.bankrobber.finance.transactions.withNormalTexts
-import skobkin.bankrobber.finance.transactions.withoutAmounts
 import skobkin.bankrobber.finance.transactions.withReadableAmounts
+import skobkin.bankrobber.finance.transactions.withoutAmounts
 import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.EventRepository
+import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.NotWritableException
 import skobkin.bankrobber.storage.ReadOnlyCatalogException
@@ -49,7 +67,10 @@ import skobkin.bankrobber.storage.StaleTransactionException
 import skobkin.bankrobber.storage.TransactionEdit
 import skobkin.bankrobber.storage.TransactionGoneException
 import skobkin.bankrobber.storage.TransactionLookup
+import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.storage.UnreadableTransactionException
+import skobkin.bankrobber.ui.finance.CurrencyChoice
+import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import skobkin.bankrobber.ui.finance.institutions.Outcome
 import skobkin.bankrobber.ui.finance.institutions.draft
 import skobkin.bankrobber.ui.finance.lineInput
@@ -58,29 +79,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneOffset
-import skobkin.bankrobber.finance.AccountId
-import skobkin.bankrobber.finance.CardId
-import skobkin.bankrobber.finance.CurrencyId
-import skobkin.bankrobber.finance.FinanceCatalog
-import skobkin.bankrobber.finance.transactions.AccountOption
-import skobkin.bankrobber.finance.transactions.AmountSlot
-import skobkin.bankrobber.finance.transactions.Pick
-import skobkin.bankrobber.finance.transactions.RebaseField
-import skobkin.bankrobber.finance.transactions.SaveAs
-import skobkin.bankrobber.finance.transactions.SelectionProblem
-import skobkin.bankrobber.finance.transactions.SideRole
-import skobkin.bankrobber.finance.transactions.Transaction
-import skobkin.bankrobber.finance.transactions.TransactionId
-import skobkin.bankrobber.finance.transactions.TransactionText
-import skobkin.bankrobber.finance.transactions.TransactionType
-import skobkin.bankrobber.finance.transactions.TransactionViolation
-import skobkin.bankrobber.storage.EventRepository
-import skobkin.bankrobber.storage.FinanceRepository
-import skobkin.bankrobber.storage.TransactionRepository
-import skobkin.bankrobber.ui.finance.CurrencyChoice
-import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** What the editor was opened for. */
 sealed interface EditorTarget {
@@ -265,8 +265,7 @@ class TransactionEditorViewModel(
         val ids = (current.linked + current.events).sorted()
         viewModelScope.launch {
             try {
-                evidence = ids.map { Evidence(it, events.find(it)) }
-                    .sortedBy { (it.lookup as? EventLookup.Found)?.event?.event?.capturedAt ?: Long.MAX_VALUE }
+                evidence = events.evidenceOf(ids)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
