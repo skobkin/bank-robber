@@ -1,6 +1,8 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import skobkin.bankrobber.R
 import org.junit.Test
 import skobkin.bankrobber.finance.AccountDetails
 import skobkin.bankrobber.finance.AccountId
@@ -26,6 +28,26 @@ class EditorChoicesTest {
         .addInstitution(wallet, "Example Wallet", null)
         .addAccount(spare, wallet, AccountDetails("Spare", amd))
         .addCard(other, wallet, CardDetails("Another card"))
+
+    @Test
+    fun withoutACurrencyTheLineSaysThatItIsMissingAndRepeatsNoNumber() {
+        assertEquals(
+            AmountLine(R.string.transaction_amount_no_currency_yet, null),
+            amountLine("100", "100", null, currencyChosen = false),
+        )
+        // What was read another way than it looks is still told.
+        assertEquals(
+            AmountLine(R.string.transaction_amount_read_no_currency, "1234"),
+            amountLine("1 234", "1234", null, currencyChosen = false),
+        )
+        assertNull(amountLine("100", "100", "KZT", currencyChosen = true))
+        assertEquals(
+            AmountLine(R.string.transaction_amount_read, "1234 KZT"),
+            amountLine("1 234", "1234", "KZT", currencyChosen = true),
+        )
+        // A currency that cannot be shown is not a missing one.
+        assertEquals(AmountLine(R.string.transaction_amount_read, "100"), amountLine("100", "100", null, true))
+    }
 
     @Test
     fun theSuggestedInstitutionOnlyComesFirst() {

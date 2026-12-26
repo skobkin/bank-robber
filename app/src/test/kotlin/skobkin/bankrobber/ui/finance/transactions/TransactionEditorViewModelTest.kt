@@ -2,6 +2,7 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,6 +48,8 @@ import skobkin.bankrobber.finance.transactions.side
 import skobkin.bankrobber.finance.transactions.tenge
 import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.storage.NotWritableException
 import skobkin.bankrobber.storage.StoredTransaction
 import skobkin.bankrobber.ui.finance.CurrencyChoice
@@ -717,6 +720,22 @@ class TransactionEditorViewModelTest {
         assertEquals(R.string.finance_failed_not_writable, model.error)
         assertEquals("Example Market", model.values.merchant)
         assertNull(model.outcome)
+    }
+
+    @Test
+    fun aSaveThatMayHaveArrivedRemembersWhatItSent() {
+        val model = model()
+        model.text(TransactionText.MERCHANT, "Example Market")
+        repository.gate = CompletableDeferred()
+        repository.changeFailure = NotWritableException(RuntimeException())
+        model.save(SaveAs.DRAFT)
+
+        // The commit failed and nothing could be read back: the storage is unavailable then.
+        finance.stored = FinanceState.Unavailable(StorageProblem.NOT_WRITABLE)
+        runBlocking { finance.retry() }
+        repository.gate?.complete(Unit)
+
+        assertEquals("Example Market", model.editing?.sent?.merchant)
     }
 
     // Stale saves.

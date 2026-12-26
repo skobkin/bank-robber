@@ -48,3 +48,17 @@ internal fun saveOptions(review: Review?, factsChanged: Boolean): List<SaveOptio
         Review.IGNORED -> listOf(keep)
     }
 }
+
+/** The line below a readable amount. */
+internal data class AmountLine(@StringRes val text: Int, val read: String?)
+
+/**
+ * [typed] is the field, [read] the amount as understood, [code] that of the chosen currency. Null if the
+ * line would only repeat the field and its suffix.
+ */
+internal fun amountLine(typed: String, read: String, code: String?, currencyChosen: Boolean): AmountLine? = when {
+    !currencyChosen && typed == read -> AmountLine(R.string.transaction_amount_no_currency_yet, null)
+    !currencyChosen -> AmountLine(R.string.transaction_amount_read_no_currency, read)
+    code != null && typed == read -> null
+    else -> AmountLine(R.string.transaction_amount_read, listOfNotNull(read, code).joinToString(" "))
+}

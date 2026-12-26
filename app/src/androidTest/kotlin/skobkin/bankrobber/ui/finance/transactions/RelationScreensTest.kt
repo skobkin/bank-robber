@@ -39,7 +39,7 @@ class RelationScreensTest : TransactionUiTestBase() {
     private fun relate(choice: String, merchant: String) {
         tap("Add related operation")
         tapInDialog(choice)
-        awaitText("This is the entry itself")
+        awaitText("This is the transaction itself")
         tap(row(merchant))
     }
 
@@ -77,7 +77,7 @@ class RelationScreensTest : TransactionUiTestBase() {
         assertEquals(refund, stored(refund))
 
         tap("Remove relation")
-        awaitText("Only the relation is removed. Both entries stay as they are.")
+        awaitText("Only the relation is removed. Both transactions stay as they are.")
         tapInDialog("Cancel")
         assertEquals(1, relations(purchase).size)
         tap("Remove relation")
@@ -98,7 +98,7 @@ class RelationScreensTest : TransactionUiTestBase() {
         tap("Add related operation")
         rule.activityRule.scenario.recreate()
         tapInDialog("This is a reversal of\u2026")
-        awaitText("This is the entry itself")
+        awaitText("This is the transaction itself")
         rule.activityRule.scenario.recreate()
         tap(row("Shop"))
 

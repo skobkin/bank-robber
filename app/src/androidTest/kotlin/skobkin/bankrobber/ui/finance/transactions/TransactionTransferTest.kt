@@ -91,7 +91,7 @@ class TransactionTransferTest : TransactionUiTestBase() {
     /** From the detail screen to the preview of the merge with the only entry that fits. */
     private fun combine(amount: String, code: String = "AMD") {
         tap("Change to transfer")
-        tapInDialog("Combine with another entry")
+        tapInDialog("Combine with another transaction")
         awaitText("Combine with")
         tap(row(shown(amount, code)))
         awaitText("Merge into a transfer")
@@ -133,7 +133,7 @@ class TransactionTransferTest : TransactionUiTestBase() {
         tap("Merge and approve")
 
         awaitText("Return to review")
-        awaitText("Merged from 1 entry")
+        awaitText("Merged from 1 transaction")
         assertTransfer(out, drams, savings)
         assertEquals(out.occurrence, stored(out).occurrence)
         assertEquals(setOf(first, second), found(out).events)

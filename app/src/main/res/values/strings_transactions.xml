@@ -166,10 +166,10 @@
     <string name="transaction_relation_add">Add related operation</string>
     <string name="transaction_relation_remove">Remove relation</string>
     <string name="transaction_relation_remove_title">Remove this relation?</string>
-    <string name="transaction_relation_remove_body">Only the relation is removed. Both entries stay as they are.</string>
-    <string name="transaction_relation_this_entry">This is the entry itself</string>
+    <string name="transaction_relation_remove_body">Only the relation is removed. Both transactions stay as they are.</string>
+    <string name="transaction_relation_this_entry">This is the transaction itself</string>
     <string name="transaction_relation_replace_title">Already related</string>
-    <string name="transaction_relation_replace_body">This entry and the one you picked (%1$s) are related already: %2$s. Two entries have one relation at most. Replace it, so that %3$s? Amounts and review states stay as they are.</string>
+    <string name="transaction_relation_replace_body">This transaction and the one you picked (%1$s) are related already: %2$s. Two transactions have one relation at most. Replace it, so that %3$s? Amounts and review states stay as they are.</string>
     <string name="transaction_relation_replace">Replace</string>
     <string name="transaction_relation_picked">%1$s, %2$s</string>
     <string name="transaction_relation_changed">The relation changed in the meantime, so nothing was done.</string>
@@ -237,6 +237,8 @@
     <string name="transaction_pick_card_title">Card</string>
     <string name="transaction_no_accounts">There are no accounts yet. Add them under Institutions and accounts.</string>
 
+    <string name="transaction_amount_no_currency_yet">The currency is missing.</string>
+    <string name="transaction_amount_read_no_currency">Read as %1$s. The currency is missing.</string>
     <string name="transaction_amount_read">Read as %1$s</string>
     <string name="transaction_amount_question">The pasted text can mean two amounts. Which one is it?</string>
     <string name="transaction_amount_not_a_number">This is not a number.</string>
@@ -302,7 +304,7 @@
     <string name="transaction_missing_close">Keep editing</string>
 
     <string name="transaction_stale_title">This transaction changed in the meantime</string>
-    <string name="transaction_stale_body">Nothing was saved. The stored transaction was saved after you opened it.</string>
+    <string name="transaction_stale_body">Nothing was saved. The stored version changed after you opened it.</string>
     <string name="transaction_stale_keep">Keep my changes on the new version</string>
     <string name="transaction_stale_discard">Discard my changes and reload</string>
     <string name="transaction_conflicts_title">Both versions changed these fields</string>
@@ -328,19 +330,19 @@
     <string name="transaction_to_transfer">Change to transfer</string>
     <string name="transaction_to_transfer_body">Where does the other side of the transfer come from?</string>
     <string name="transaction_to_transfer_by_hand">Add the other side by hand</string>
-    <string name="transaction_to_transfer_combine">Combine with another entry</string>
+    <string name="transaction_to_transfer_combine">Combine with another transaction</string>
 
     <string name="merge_pick_title">Combine with</string>
     <string name="merge_pick_incomes">Pick the income that is the other side of this expense. The nearest in time are first.</string>
     <string name="merge_pick_expenses">Pick the expense that is the other side of this income. The nearest in time are first.</string>
     <plurals name="merge_pick_left_out">
-        <item quantity="one">%1$d other entry is left out: it is of the same type, a transfer, without a type, ignored or unreadable.</item>
-        <item quantity="other">%1$d other entries are left out: they are of the same type, transfers, without a type, ignored or unreadable.</item>
+        <item quantity="one">%1$d other transaction is left out: it is of the same type, a transfer, without a type, ignored or unreadable.</item>
+        <item quantity="other">%1$d other transactions are left out: they are of the same type, transfers, without a type, ignored or unreadable.</item>
     </plurals>
-    <string name="merge_pick_empty">No entry can be combined with this one.</string>
+    <string name="merge_pick_empty">No transaction can be combined with this one.</string>
 
     <string name="merge_title">Merge into a transfer</string>
-    <string name="merge_warning">The two entries become one transfer. Only one entry remains, with the notifications and relations of both. This cannot be undone.</string>
+    <string name="merge_warning">The two transactions become one transfer. Only one transaction remains, with the notifications and relations of both. This cannot be undone.</string>
     <string name="merge_side_started">Started from</string>
     <string name="merge_side_chosen">Chosen</string>
     <string name="merge_not_merged_before">Not merged before</string>
@@ -351,25 +353,25 @@
     <string name="merge_classifications_confirmed">Removing them is confirmed.</string>
     <string name="merge_classifications_title">Remove the classifications?</string>
     <string name="merge_classifications_remove">Remove</string>
-    <string name="merge_only_review">The merged entry can only be saved for review.</string>
+    <string name="merge_only_review">The merged transaction can only be saved for review.</string>
     <string name="merge_unanswered">Make every choice above to merge.</string>
     <string name="merge_for_review">Merge for review</string>
     <string name="merge_and_approve">Merge and approve</string>
 
-    <string name="merge_blocked">These entries cannot be merged</string>
-    <string name="merge_blocked_same">Both are the same entry.</string>
+    <string name="merge_blocked">These transactions cannot be merged</string>
+    <string name="merge_blocked_same">Both are the same transaction.</string>
     <string name="merge_blocked_types">A transfer is made of one expense and one income.</string>
-    <string name="merge_blocked_ignored">An ignored entry has to be restored first.</string>
+    <string name="merge_blocked_ignored">An ignored transaction has to be restored first.</string>
     <string name="merge_blocked_account">Both use the same account.</string>
     <string name="merge_blocked_related">The two are related to each other.</string>
-    <string name="merge_blocked_relations">Both are related to the same third entry, in different ways.</string>
+    <string name="merge_blocked_relations">Both are related to the same third transaction, in different ways.</string>
     <string name="merge_blocked_notes">The notes of both together are too long.</string>
 
-    <string name="merge_changed">Something changed in the meantime, so nothing was merged. Check the entries and make your choices again.</string>
-    <string name="merge_gone_started">The entry you started from no longer exists. Nothing was merged.</string>
-    <string name="merge_gone_chosen">The entry you chose no longer exists. Nothing was merged.</string>
-    <string name="merge_unreadable_started">The entry you started from cannot be read, so nothing can be merged.</string>
-    <string name="merge_unreadable_chosen">The entry you chose cannot be read, so nothing can be merged.</string>
-    <string name="merge_refused">These two entries no longer fit together. Nothing was merged.</string>
-    <string name="merge_failed">The entries were not merged.</string>
+    <string name="merge_changed">Something changed in the meantime, so nothing was merged. Check the transactions and make your choices again.</string>
+    <string name="merge_gone_started">The transaction you started from no longer exists. Nothing was merged.</string>
+    <string name="merge_gone_chosen">The transaction you chose no longer exists. Nothing was merged.</string>
+    <string name="merge_unreadable_started">The transaction you started from cannot be read, so nothing can be merged.</string>
+    <string name="merge_unreadable_chosen">The transaction you chose cannot be read, so nothing can be merged.</string>
+    <string name="merge_refused">These two transactions no longer fit together. Nothing was merged.</string>
+    <string name="merge_failed">The transactions were not merged.</string>
 </resources>

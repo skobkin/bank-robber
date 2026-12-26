@@ -312,12 +312,9 @@ private fun AmountInput(
         var local by remember { mutableStateOf(TextFieldValue(field.text, TextRange(field.text.length))) }
         fun current(text: String) = if (local.text == text) local else TextFieldValue(text, TextRange(text.length))
         // Not where it would only repeat the field and its suffix.
-        val understood = (reading as? AmountReading.Exact)
-            ?.takeIf { currency == null || field.text != plain(it.amount) }
-            ?.let {
-                val read = listOfNotNull(plain(it.amount), currency?.code).joinToString(" ")
-                stringResource(R.string.transaction_amount_read, read)
-            }
+        val line = (reading as? AmountReading.Exact)
+            ?.let { amountLine(field.text, plain(it.amount), currency?.code, currencyId != null) }
+        val understood = line?.let { if (it.read == null) stringResource(it.text) else stringResource(it.text, it.read) }
         val readOnly = LocalReadOnly.current
         OutlinedTextField(
             value = current(field.text),
