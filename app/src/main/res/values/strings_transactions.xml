@@ -255,7 +255,7 @@
     <string name="transaction_conflicts_theirs">Stored: %1$s</string>
     <string name="transaction_conflicts_confirm">Use these choices</string>
     <string name="transaction_conflict_operation">Type, accounts, cards and amounts</string>
-    <string name="transaction_gone_editing">This transaction was deleted elsewhere. Your input is still here. It is stored only if you make it a new entry and save that.</string>
+    <string name="transaction_gone_editing">This transaction was deleted elsewhere. Your input is still here. It is stored only if you make it a new transaction and save that.</string>
     <string name="transaction_gone_new">Make it a new transaction</string>
 
     <string name="transaction_create">Create transaction</string>

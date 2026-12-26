@@ -432,7 +432,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
         assertEquals(emptyList<TransactionEntry.Readable>(), entries())
 
         tap("Save draft")
-        tapInDialog("Make it a new entry")
+        tapInDialog("Make it a new transaction")
         awaitGone(isDialog())
         assertInput("Merchant text", "Changed")
         assertEquals(emptyList<TransactionEntry.Readable>(), entries())
@@ -659,6 +659,6 @@ class TransactionEditorTest : TransactionUiTestBase() {
     private companion object {
         const val QUESTION = "The pasted text can mean two amounts. Which one is it?"
         const val GONE = "This transaction was deleted elsewhere. Your input is still here. It is stored only if " +
-            "you make it a new entry and save that."
+            "you make it a new transaction and save that."
     }
 }
