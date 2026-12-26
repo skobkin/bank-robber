@@ -1,0 +1,192 @@
+package skobkin.bankrobber.storage
+
+import android.content.Context
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import skobkin.bankrobber.finance.FinanceCatalog
+import java.io.Closeable
+import java.io.File
+
+/**
+ * The [FinanceDatabase], its key and the committed catalog, shared by the repositories that use them.
+ *
+ * One mutex guards all of it, so that every change starts from the last committed catalog. [open],
+ * [retry], [reset] and [close] take it themselves. Everything else that touches the database, the key
+ * or the state is only called inside [locked].
+ */
+internal class FinanceStore(
+    context: Context,
+    private val databaseFile: File,
+    private val keys: KeySource,
+    private val io: CoroutineDispatcher,
+) {
+    private val helper = FinanceDatabase(context, databaseFile.absolutePath)
+    private val mutex = Mutex()
+    private var cipher: RecordCipher? = null
+
+    /** Why the state is [FinanceState.Unavailable]. */
+    private var failure: Exception? = null
+
+    private val mutableState = MutableStateFlow<FinanceState>(FinanceState.Loading)
+    val state: StateFlow<FinanceState> = mutableState.asStateFlow()
+
+    /** Not cancellable: an accepted change must reach the disk and the state. */
+    suspend fun <T> locked(block: suspend () -> T): T =
+        withContext(NonCancellable + io) { mutex.withLock { block() } }
+
+    suspend fun open() = locked { ensureOpened() }
+
+    suspend fun retry() = locked { reload() }
+
+    suspend fun reset() = locked {
+        // Removing the files rather than the rows also works when the database is corrupt.
+        helper.close()
+        cipher = null
+        SQLiteDatabase.deleteDatabase(databaseFile)
+        check(!databaseFile.exists()) { "The database could not be deleted" }
+        // No record is left, so a fresh key is safe and also gets rid of a broken one. Best effort.
+        try {
+            keys.delete()
+        } catch (e: Exception) {
+        }
+        load()
+    }
+
+    /** Releases the database file. */
+    suspend fun close() = locked { helper.close() }
+
+    private suspend fun ensureOpened() {
+        if (mutableState.value == FinanceState.Loading) load()
+    }
+
+    /** The committed catalog, after opening the storage if needed. Throws what made it unavailable. */
+    suspend fun ready(): FinanceState.Ready {
+        ensureOpened()
+        return mutableState.value as? FinanceState.Ready ?: throw checkNotNull(failure)
+    }
+
+    /** Only for a catalog that has been committed. */
+    fun publish(catalog: FinanceCatalog) {
+        mutableState.value = FinanceState.Ready(catalog)
+    }
+
+    /**
+     * Runs a change. A commit that failed may have reached the disk, so after a failure only the disk
+     * knows the state, and everything is read again.
+     */
+    suspend fun <T> reloadingOnFailure(change: suspend () -> T): T = try {
+        change()
+    } catch (e: Exception) {
+        reload()
+        throw e
+    }
+
+    suspend fun reload() {
+        helper.close()
+        cipher = null
+        load()
+    }
+
+    /** Never throws. */
+    private suspend fun load() {
+        mutableState.value = try {
+            read(helper.writableDatabase).also { failure = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cipher = null
+            failure = e
+            FinanceState.Unavailable(problemOf(e))
+        }
+    }
+
+    private suspend fun read(db: SQLiteDatabase): FinanceState.Ready {
+        // Before any record is judged: without the key none of them says anything about itself.
+        if (hasRecords(db)) existingCipher()
+        return readCatalog(db)
+    }
+
+    private fun hasRecords(db: SQLiteDatabase): Boolean =
+        ENCRYPTED_TABLES.any { DatabaseUtils.queryNumEntries(db, it) > 0 }
+
+    /** Tries once more with a key looked up again. A bad value throws as [RecordCipher.decrypt] does. */
+    suspend fun decrypt(payload: ByteArray, purpose: RecordPurpose, recordId: String): ByteArray {
+        val current = existingCipher()
+        return try {
+            keystore { current.decrypt(payload, purpose, recordId) }
+        } catch (e: KeystoreUnavailableException) {
+            cipher = null
+            delay(RETRY_BACKOFF_MILLIS)
+            val fresh = existingCipher()
+            keystore { fresh.decrypt(payload, purpose, recordId) }
+        }
+    }
+
+    /** The cached cipher or one lookup of the key. Never creates a key. */
+    private fun lookUpCipher(): RecordCipher? =
+        cipher ?: keystore { keys.find() }?.let { key -> RecordCipher(key).also { cipher = it } }
+
+    /**
+     * Android 11 and older answer "no such key" also when the Keystore merely failed, so a missing
+     * key is only believed after as many attempts as any other failure gets.
+     */
+    private suspend fun existingCipher(): RecordCipher {
+        var attempt = 1
+        while (true) {
+            try {
+                lookUpCipher()?.let { return it }
+                if (attempt == ATTEMPTS) throw KeyLostException()
+            } catch (e: KeystoreUnavailableException) {
+                if (attempt == ATTEMPTS) throw e
+            }
+            delay(RETRY_BACKOFF_MILLIS * attempt++)
+        }
+    }
+
+    /**
+     * Calls [seal] with the cipher for new values. While nothing is stored there is nothing a key could
+     * orphan: a missing one is created, and one that does not work is replaced, once. [seal] is then
+     * called again, so it has to encrypt everything on every call.
+     */
+    suspend fun seal(db: SQLiteDatabase, seal: (RecordCipher) -> Unit) {
+        if (hasRecords(db)) return seal(existingCipher())
+        try {
+            seal(lookUpCipher() ?: createCipher())
+        } catch (_: KeystoreUnavailableException) {
+            // All of them again: nothing sealed with the old key may be stored.
+            seal(createCipher())
+        }
+    }
+
+    private fun createCipher(): RecordCipher = RecordCipher(keystore { keys.create() }).also { cipher = it }
+
+    fun database(): SQLiteDatabase = writing { helper.writableDatabase }
+
+    /** Runs [write] in one transaction of [db]. */
+    fun transaction(db: SQLiteDatabase, write: () -> Unit) = writing {
+        db.beginTransaction()
+        // Not in a finally block: after some failures, such as a full disk, SQLite has already rolled back
+        // by itself. Ending the transaction then fails as well, which must not hide the reason.
+        Closeable(db::endTransaction).use {
+            write()
+            db.setTransactionSuccessful()
+        }
+    }
+
+    private companion object {
+        /** Every table with encrypted records. While one has a row, the key is needed and never replaced. */
+        val ENCRYPTED_TABLES = Table.entries.map { it.sqlName }
+        const val ATTEMPTS = 3
+        const val RETRY_BACKOFF_MILLIS = 100L
+    }
+}
