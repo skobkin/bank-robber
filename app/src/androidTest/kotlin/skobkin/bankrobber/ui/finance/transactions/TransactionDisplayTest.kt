@@ -58,6 +58,6 @@ class TransactionDisplayTest : TransactionUiTestBase() {
 
     private fun shell(command: String) {
         val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().size }
+        val ignored = ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 }
