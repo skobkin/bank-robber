@@ -4,7 +4,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** An item of an external list: what a [LookupRef] needs, and whether it can still be chosen. */
+/**
+ * An item of an external list: what a [LookupRef] needs, and whether it can still be chosen. The source
+ * has to keep its texts within [TransactionLimits.REFERENCE].
+ */
 data class LookupItem(
     val kind: LookupKind,
     val owner: String?,
@@ -21,6 +24,10 @@ data class LookupSnapshot(val source: String, val items: List<LookupItem>) {
     /** What a selection of [item] stores. */
     fun ref(item: LookupItem) =
         LookupRef(source, item.kind, item.owner, item.externalId, item.name, item.direction)
+
+    /** [owner] where the list has [name] under another one too, so that it is needed to tell them apart. */
+    fun ownerToShow(kind: LookupKind, name: String, owner: String?): String? =
+        owner.takeIf { items.any { it.kind == kind && it.name == name && it.owner != owner } }
 
     override fun toString(): String = "LookupSnapshot"
 }
@@ -81,12 +88,13 @@ fun resolve(ref: LookupRef, state: LookupState): Resolution {
 /** What can be chosen for an entry of [type]. */
 fun choices(kind: LookupKind, type: TransactionType?, state: LookupState): List<LookupItem> =
     state.snapshot?.items.orEmpty()
-        .filter { it.kind == kind && !it.archived && it.suits(type) }
+        .filter { it.kind == kind && !it.archived && it.direction.suits(type) }
         .sortedWith(
             compareBy<LookupItem, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
                 .thenBy { it.owner.orEmpty() }
                 .thenBy { it.externalId },
         )
 
-private fun LookupItem.suits(type: TransactionType?): Boolean =
-    kind != LookupKind.CATEGORY || type == null || direction == null || direction.name == type.name
+/** Only a category has a direction; without one, or without a type, everything suits. */
+internal fun CategoryDirection?.suits(type: TransactionType?): Boolean =
+    this == null || type == null || name == type.name

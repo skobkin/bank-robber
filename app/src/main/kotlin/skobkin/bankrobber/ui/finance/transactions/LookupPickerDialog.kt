@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,8 +47,6 @@ import skobkin.bankrobber.finance.Limits
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.finance.transactions.Transaction
-import skobkin.bankrobber.finance.transactions.choices
-import skobkin.bankrobber.finance.transactions.searchFold
 import skobkin.bankrobber.finance.transactions.snapshot
 import skobkin.bankrobber.ui.finance.currencies.SystemBarIcons
 import skobkin.bankrobber.ui.finance.lineInput
@@ -63,11 +63,9 @@ internal fun LookupPickerDialog(model: TransactionEditorViewModel, kind: LookupK
         LookupKind.LABEL -> values.labels
     }
     var query by rememberSaveable { mutableStateOf("") }
-    // A label that is there already cannot be added again.
-    val offered = choices(kind, values.type, state)
-        .filter { item -> kind != LookupKind.LABEL || chosen.none { snapshot!!.ref(item).isSameItem(it) } }
-    val repeated = offered.groupingBy { it.name }.eachCount()
-    val found = offered.filter { searchFold(query) in searchFold(it.name) }
+    val rows = remember(state, kind, values.type, chosen, query) {
+        pickerRows(state, kind, values.type, chosen, query)
+    }
     val list = rememberLazyListState()
     val title = stringResource(
         when (kind) {
@@ -116,37 +114,42 @@ internal fun LookupPickerDialog(model: TransactionEditorViewModel, kind: LookupK
                         state == LookupState.NotConfigured -> R.string.classification_not_configured
                         state is LookupState.Unavailable && snapshot != null -> R.string.classification_outdated
                         state is LookupState.Unavailable -> R.string.classification_unavailable
-                        offered.isEmpty() -> R.string.lookup_empty
-                        found.isEmpty() -> R.string.lookup_no_match
-                        else -> null
+                        rows.isNotEmpty() -> null
+                        pickerRows(state, kind, values.type, chosen, "").isEmpty() -> R.string.lookup_empty
+                        else -> R.string.lookup_no_match
                     }
                     if (notice != null) {
                         item(key = "notice") {
                             Text(stringResource(notice), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
-                    if (snapshot != null) {
-                        items(found) { item ->
-                            val ref = snapshot.ref(item)
-                            val selected = chosen.any { it.isSameItem(ref) }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .selectable(selected = selected, role = Role.RadioButton) { model.pickReference(ref) }
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = selected, onClick = null)
-                                val owner = item.owner?.takeIf { (repeated[item.name] ?: 0) > 1 }
-                                Text(
-                                    owner?.let { stringResource(R.string.lookup_owned, item.name, it) } ?: item.name,
-                                    Modifier.weight(1f),
+                    items(rows) { row ->
+                        // A label is added to the others; of the rest one is the chosen one.
+                        val adds = kind == LookupKind.LABEL
+                        val pick = { model.pickReference(row.ref) }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (adds) {
+                                        Modifier.clickable(role = Role.Button, onClick = pick)
+                                    } else {
+                                        Modifier.selectable(row.chosen, role = Role.RadioButton, onClick = pick)
+                                    },
                                 )
-                            }
-                            HorizontalDivider()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!adds) RadioButton(selected = row.chosen, onClick = null)
+                            Text(
+                                row.owner?.let { stringResource(R.string.lookup_owned, row.ref.name, it) }
+                                    ?: row.ref.name,
+                                Modifier.weight(1f),
+                            )
                         }
+                        HorizontalDivider()
                     }
                 }
             }

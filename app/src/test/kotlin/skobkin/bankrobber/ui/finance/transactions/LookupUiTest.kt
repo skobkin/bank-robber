@@ -3,7 +3,10 @@ package skobkin.bankrobber.ui.finance.transactions
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import skobkin.bankrobber.finance.transactions.LookupFixtures
+import skobkin.bankrobber.finance.transactions.LookupItem
+import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupState
+import skobkin.bankrobber.finance.transactions.TransactionType
 
 class LookupUiTest {
     private fun shown(id: String, state: LookupState) = shownReference(LookupFixtures.ref(id), state)
@@ -36,15 +39,53 @@ class LookupUiTest {
             ShownReference("Groceries", null, ReferenceMark.UNCHECKED),
             shown("c01", LookupState.Unavailable(null)),
         )
-        assertEquals(
-            ShownReference("Groceries", null, ReferenceMark.UNCHECKED),
-            shown("c01", LookupState.Available(LookupFixtures.otherSource)),
-        )
+    }
+
+    @Test
+    fun aReferenceOfAnotherSourceSaysSoWhileThatSourceIsTheActiveOne() {
+        val expected = ShownReference("Groceries", null, ReferenceMark.OTHER_SOURCE)
+
+        assertEquals(expected, shown("c01", LookupState.Available(LookupFixtures.otherSource)))
+        assertEquals(expected, shown("c01", LookupState.Unavailable(LookupFixtures.otherSource)))
     }
 
     @Test
     fun anOutOfDateListStillNamesItsItems() {
         assertEquals(ShownReference("Daily spending", null, null), shown("b01", LookupState.Unavailable(LookupFixtures.baseline)))
+    }
+
+    private fun rows(
+        kind: LookupKind,
+        state: LookupState = available,
+        chosen: List<String> = emptyList(),
+        query: String = "",
+        type: TransactionType = TransactionType.EXPENSE,
+    ) = pickerRows(state, kind, type, chosen.map(LookupFixtures::ref), query)
+        .map { Triple(it.ref.externalId, it.owner, it.chosen) }
+
+    @Test
+    fun aPickerRowNamesTheOwnerExactlyWhereTheFieldWill() {
+        val items = LookupFixtures.baseline.items + LookupItem(LookupKind.LABEL, "team-b", "l09", "Travel")
+        val state = LookupState.Available(LookupFixtures.baseline.copy(items = items))
+
+        // The namesake of team-a is on the entry already and not offered.
+        assertEquals(
+            listOf(Triple("l02", null, false), Triple("l09", "team-b", false)),
+            rows(LookupKind.LABEL, state, chosen = listOf("l01")),
+        )
+        // Archived namesakes count too.
+        val archived = LookupState.Available(LookupFixtures.archived("p02"))
+        assertEquals(listOf(Triple("p01", "team-a", false)), rows(LookupKind.PAYEE, archived))
+    }
+
+    @Test
+    fun thePickerMarksTheChosenItemAndSearchesWithoutSurroundingSpaces() {
+        assertEquals(
+            listOf(Triple("p01", "team-a", true), Triple("p02", "team-b", false)),
+            rows(LookupKind.PAYEE, chosen = listOf("p01"), query = "  market "),
+        )
+        assertEquals(emptyList<Any>(), rows(LookupKind.PAYEE, query = "former"))
+        assertEquals(emptyList<Any>(), rows(LookupKind.PAYEE, LookupState.NotConfigured))
     }
 
     @Test

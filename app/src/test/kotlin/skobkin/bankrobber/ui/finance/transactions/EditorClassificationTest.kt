@@ -24,6 +24,7 @@ import skobkin.bankrobber.finance.transactions.choices
 import skobkin.bankrobber.finance.transactions.drams
 import skobkin.bankrobber.finance.transactions.side
 import skobkin.bankrobber.finance.transactions.transaction
+import skobkin.bankrobber.storage.StoredTransaction
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import java.time.ZoneId
@@ -149,6 +150,58 @@ class EditorClassificationTest {
         assertEquals(ref("p01"), model.values.payee)
         assertEquals(ref("b01"), model.values.budgetTag)
         assertEquals(listOf(ref("l02")), model.values.labels)
+    }
+
+    private fun TransactionEditorViewModel.askStale() {
+        text(TransactionText.DESCRIPTION, "Mine")
+        val now = repository.stored.single()
+        repository.stored[0] = StoredTransaction(now.transaction.copy(category = ref("c01")), now.revision + 1)
+        save(SaveAs.KEEP)
+    }
+
+    @Test
+    fun classificationsThatArriveWithTheNewerVersionAreShown() {
+        val model = existing(transaction(primary = side(drams, "7620", amd)))
+        model.askStale()
+
+        model.keepMine()
+
+        assertEquals(ref("c01"), model.values.category)
+        assertTrue(checkNotNull(model.editing).classified)
+    }
+
+    @Test
+    fun nothingIsRemovedWhileAQuestionIsOpen() {
+        val model = existing(selected())
+        model.text(TransactionText.DESCRIPTION, "Mine")
+        val now = repository.stored.single()
+        repository.stored[0] = StoredTransaction(now.transaction.copy(notes = "Theirs"), now.revision + 1)
+        model.save(SaveAs.KEEP)
+
+        model.removeReference(ref("c01"))
+
+        assertEquals(Ask.Stale, model.ask)
+        assertEquals(ref("c01"), model.values.category)
+    }
+
+    @Test
+    fun removingAReferenceThatIsNotThereChangesNothing() {
+        val model = existing(selected())
+
+        for (id in listOf("c03", "p02")) model.removeReference(ref(id))
+
+        assertEquals(ref("c01"), model.values.category)
+        assertEquals(ref("p01"), model.values.payee)
+        assertFalse(model.isDirty())
+    }
+
+    @Test
+    fun aCategoryOfTheOtherDirectionIsNotTaken() {
+        val model = existing(transaction(primary = side(drams, "7620", amd)))
+
+        model.choose(ref("c02"))
+
+        assertNull(model.values.category)
     }
 
     @Test

@@ -7,19 +7,47 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.finance.transactions.Resolution
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.finance.transactions.choices
 import skobkin.bankrobber.finance.transactions.resolve
+import skobkin.bankrobber.finance.transactions.searchFold
 import skobkin.bankrobber.finance.transactions.snapshot
 
 /** What is said next to a name that cannot be taken as it is. */
-enum class ReferenceMark { ARCHIVED, MISSING, UNCHECKED }
+internal enum class ReferenceMark { ARCHIVED, MISSING, UNCHECKED, OTHER_SOURCE }
 
 /** A stored reference as it is shown. [owner] is set only to tell namesakes apart. */
-data class ShownReference(val name: String, val owner: String?, val mark: ReferenceMark?) {
+internal data class ShownReference(val name: String, val owner: String?, val mark: ReferenceMark?) {
     override fun toString(): String = "ShownReference"
+}
+
+/** An item as the picker offers it. */
+internal data class PickerRow(val ref: LookupRef, val owner: String?, val chosen: Boolean) {
+    override fun toString(): String = "PickerRow"
+}
+
+internal fun pickerRows(
+    state: LookupState,
+    kind: LookupKind,
+    type: TransactionType?,
+    chosen: List<LookupRef>,
+    query: String,
+): List<PickerRow> {
+    val snapshot = state.snapshot ?: return emptyList()
+    val needle = searchFold(query.trim())
+    return choices(kind, type, state)
+        .filter { needle in searchFold(it.name) }
+        .map { item ->
+            val ref = snapshot.ref(item)
+            PickerRow(ref, snapshot.ownerToShow(kind, item.name, item.owner), chosen.any { it.isSameItem(ref) })
+        }
+        // A label that is there already cannot be added again.
+        .filterNot { kind == LookupKind.LABEL && it.chosen }
 }
 
 /** The current name if the list has the item, else the stored one. Without a source nothing is marked. */
@@ -34,12 +62,16 @@ internal fun shownReference(ref: LookupRef, state: LookupState): ShownReference 
         is Resolution.Current -> null
         is Resolution.Archived -> ReferenceMark.ARCHIVED
         Resolution.Missing -> ReferenceMark.MISSING
-        Resolution.Unknown -> ReferenceMark.UNCHECKED.takeIf { state != LookupState.NotConfigured }
+        Resolution.Unknown -> when (state.snapshot?.source) {
+            // Without a list it is not known which source is the active one.
+            null -> ReferenceMark.UNCHECKED.takeIf { state != LookupState.NotConfigured }
+            ref.source -> ReferenceMark.UNCHECKED
+            else -> ReferenceMark.OTHER_SOURCE
+        }
     }
     val name = item?.name ?: ref.name
-    val namesake = state.snapshot?.takeIf { it.source == ref.source }?.items.orEmpty()
-        .any { it.kind == ref.kind && it.name == name && it.owner != ref.owner }
-    return ShownReference(name, ref.owner.takeIf { namesake }, mark)
+    val snapshot = state.snapshot?.takeIf { it.source == ref.source }
+    return ShownReference(name, snapshot?.ownerToShow(ref.kind, name, ref.owner), mark)
 }
 
 /** The lists as they are now, for every screen that names a reference. */
@@ -61,6 +93,7 @@ internal fun referenceText(ref: LookupRef): String {
         ReferenceMark.ARCHIVED -> R.string.lookup_archived
         ReferenceMark.MISSING -> R.string.lookup_missing
         ReferenceMark.UNCHECKED -> R.string.lookup_unchecked
+        ReferenceMark.OTHER_SOURCE -> R.string.lookup_other_source
     }
     return stringResource(mark, name)
 }

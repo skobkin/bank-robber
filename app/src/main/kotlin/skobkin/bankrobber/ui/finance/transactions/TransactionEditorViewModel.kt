@@ -35,6 +35,7 @@ import skobkin.bankrobber.finance.transactions.localOccurrence
 import skobkin.bankrobber.finance.transactions.occurrenceOf
 import skobkin.bankrobber.finance.transactions.rebase
 import skobkin.bankrobber.finance.transactions.sameFinancialFacts
+import skobkin.bankrobber.finance.transactions.suits
 import skobkin.bankrobber.finance.transactions.with
 import skobkin.bankrobber.finance.transactions.withNormalTexts
 import skobkin.bankrobber.finance.transactions.withoutAmounts
@@ -538,10 +539,14 @@ class TransactionEditorViewModel(
 
     fun openReference(kind: LookupKind) = ask(Ask.PickReference(kind))
 
-    /** A choice of the item already there keeps the stored reference with its name. */
+    /**
+     * A choice of the item already there keeps the stored reference with its name. A category of the
+     * other direction is not taken.
+     */
     fun pickReference(ref: LookupRef) {
         val current = changeable() ?: return
         if (current.ask != Ask.PickReference(ref.kind)) return
+        if (!ref.direction.suits(current.form.values.type)) return
         changeClassification { values ->
             fun chosen(old: LookupRef?) = old?.takeIf { it.isSameItem(ref) } ?: ref
             when (ref.kind) {
@@ -560,12 +565,14 @@ class TransactionEditorViewModel(
     }
 
     fun removeReference(ref: LookupRef) {
-        if (changeable() == null) return
+        val current = changeable() ?: return
+        if (current.ask != null) return
         changeClassification { values ->
+            fun left(old: LookupRef?) = old?.takeUnless { it.isSameItem(ref) }
             when (ref.kind) {
-                LookupKind.CATEGORY -> values.copy(category = null)
-                LookupKind.PAYEE -> values.copy(payee = null)
-                LookupKind.BUDGET_TAG -> values.copy(budgetTag = null)
+                LookupKind.CATEGORY -> values.copy(category = left(values.category))
+                LookupKind.PAYEE -> values.copy(payee = left(values.payee))
+                LookupKind.BUDGET_TAG -> values.copy(budgetTag = left(values.budgetTag))
                 LookupKind.LABEL -> values.copy(labels = values.labels.filterNot { it.isSameItem(ref) })
             }
         }
@@ -802,7 +809,13 @@ class TransactionEditorViewModel(
         val asked = editing?.ask as? Ask.Conflicts ?: return
         apply(mine, result)
         update {
-            it.copy(base = asked.theirs, revision = asked.revision, start = EditorForm.of(asked.theirs, separator))
+            it.copy(
+                base = asked.theirs,
+                revision = asked.revision,
+                start = EditorForm.of(asked.theirs, separator),
+                // What the newer version classified must not be saved unseen.
+                classified = it.classified || result.isClassified,
+            )
         }
         notice = R.string.transaction_rebased
     }

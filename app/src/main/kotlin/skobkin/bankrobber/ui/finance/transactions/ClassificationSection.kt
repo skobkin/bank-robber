@@ -14,7 +14,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -53,13 +52,9 @@ internal fun ClassificationSection(model: TransactionEditorViewModel, editing: E
     }
     if (notice != null) Text(stringResource(notice), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    val focus = LocalFocusManager.current
     val values = editing.form.values
     @Composable
-    fun opener(kind: LookupKind) = dropUnlessStarted {
-        focus.clearFocus()
-        model.openReference(kind)
-    }
+    fun opener(kind: LookupKind) = dropUnlessStarted { model.openReference(kind) }
     val lists = state.snapshot != null
 
     Choice(model, R.string.transaction_field_category, R.string.classification_remove_category, values.category,
@@ -129,7 +124,8 @@ private fun Labels(
                 Text(stringResource(R.string.classification_add_label))
             }
         }
-        if (full) {
+        // Only where it explains the button that is off.
+        if (lists && full) {
             Text(pluralStringResource(R.plurals.classification_label_limit, TransactionLimits.LABELS, TransactionLimits.LABELS))
         }
     }

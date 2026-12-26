@@ -4,6 +4,7 @@
     <string name="lookup_archived">%1$s (archived)</string>
     <string name="lookup_missing">%1$s (no longer in the list)</string>
     <string name="lookup_unchecked">%1$s (cannot be checked now)</string>
+    <string name="lookup_other_source">%1$s (from another source)</string>
 
     <string name="classification_show">Category, payee, budget tag and labels</string>
     <string name="classification_hide">Hide category, payee, budget tag and labels</string>
@@ -17,8 +18,8 @@
     <string name="classification_remove_label">Remove label %1$s</string>
     <string name="classification_add_label">Add label</string>
     <plurals name="classification_label_limit">
-        <item quantity="one">An entry can have at most %1$d label.</item>
-        <item quantity="other">An entry can have at most %1$d labels.</item>
+        <item quantity="one">A transaction can have at most %1$d label.</item>
+        <item quantity="other">A transaction can have at most %1$d labels.</item>
     </plurals>
 
     <string name="lookup_pick_category">Choose a category</string>

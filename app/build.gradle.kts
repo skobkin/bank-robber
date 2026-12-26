@@ -33,7 +33,8 @@ android {
     }
     testBuildType = "deviceTest"
 
-    // Synthetic fixtures that the JVM and the device tests share.
+    // Synthetic fixtures that the JVM and the device tests share. Never a root of main: they must not
+    // reach the app.
     sourceSets {
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")

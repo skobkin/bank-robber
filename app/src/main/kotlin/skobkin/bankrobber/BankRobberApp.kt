@@ -26,7 +26,7 @@ open class BankRobberApp : Application(), CaptureHost {
     final override lateinit var listenerMonitor: ListenerMonitor
         private set
 
-    override fun onCreate() {
+    final override fun onCreate() {
         super.onCreate()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val issues = FileIssueLog(File(noBackupFilesDir, "issues.json"), scope)
