@@ -1428,6 +1428,22 @@ class TransactionRepositoryTest {
         Review.entries.associateWith { review -> all.count { it.review == review } }
 
     @Test
+    fun aSearchFindsArmenianCapitalsAndLeavesOtherLettersAsTheyAre() = test {
+        val app = stocked()
+        // YEREVAN CITY as a bank writes it, and a Russian word with the letter Yo.
+        val armenian = app.add(expense(merchant = "\u0535\u0550\u0535\u054e\u0531\u0546 \u054d\u053b\u0539\u053b")).transaction.id
+        val russian = app.add(expense(merchant = "\u0401\u041b\u041a\u0410")).transaction.id
+
+        for (needle in listOf("\u0565\u0580\u0587\u0561\u0576", "\u0565\u0580\u0565\u0582\u0561\u0576")) {
+            assertEquals(listOf(armenian.value), app.entries(TransactionQuery(text = needle), limit = 20).map { it.id })
+        }
+        assertEquals(
+            listOf(russian.value),
+            app.entries(TransactionQuery(text = "\u0451\u043b"), limit = 20).map { it.id },
+        )
+    }
+
+    @Test
     fun aSearchFindsTheOnlyHitAmongTheOldestRows() = test {
         val app = stocked()
         val oldest = app.add(expense(occurrence = at(0), merchant = "Needle Shop")).transaction.id

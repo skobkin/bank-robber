@@ -22,8 +22,8 @@ import skobkin.bankrobber.finance.transactions.checkSelections
 import skobkin.bankrobber.finance.transactions.checked
 import skobkin.bankrobber.finance.transactions.merged
 import skobkin.bankrobber.finance.transactions.reviewAfter
+import skobkin.bankrobber.finance.transactions.searchFold
 import skobkin.bankrobber.model.LosslessJson
-import java.util.Locale
 import javax.crypto.AEADBadTagException
 
 /**
@@ -44,7 +44,7 @@ class SqliteTransactionRepository internal constructor(
     override suspend fun page(query: TransactionQuery, after: Cursor?, limit: Int): TransactionPage {
         require(limit > 0)
         return reading { db ->
-            val needle = query.text.trim().lowercase(Locale.ROOT)
+            val needle = searchFold(query.text.trim())
             // These are only in the payload, so they filter after decryption.
             val filtered = query.type != null || query.settlement != null || needle.isNotEmpty()
             val scan = if (filtered) SCAN else minOf(limit, SCAN)
@@ -336,7 +336,7 @@ class SqliteTransactionRepository internal constructor(
     }
 
     private fun matches(transaction: Transaction, query: TransactionQuery, needle: String): Boolean {
-        fun contains(text: String?) = text != null && needle in text.lowercase(Locale.ROOT)
+        fun contains(text: String?) = text != null && needle in searchFold(text)
         return (query.type == null || transaction.type == query.type) &&
             (query.settlement == null || transaction.settlement == query.settlement) &&
             (needle.isEmpty() || contains(transaction.merchant) || contains(transaction.description))
