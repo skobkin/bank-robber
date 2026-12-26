@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.requireUuid
 import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.Linked
 import skobkin.bankrobber.finance.transactions.Relation
@@ -109,6 +110,8 @@ class SqliteTransactionRepository internal constructor(
         }
 
     override suspend fun link(id: TransactionId, eventId: String) = changing { db, _ ->
+        // The one value of a caller that goes into a clear column.
+        requireUuid(eventId)
         requireRow(db, id)
         if (eventId !in eventsOf(db, id)) {
             write(db, { eventId in eventsOf(it, id) }) { insertEvent(db, id, eventId) }
@@ -233,6 +236,7 @@ class SqliteTransactionRepository internal constructor(
 
     private suspend fun save(db: SQLiteDatabase, catalog: FinanceCatalog, edit: TransactionEdit): StoredTransaction {
         val id = edit.transaction.id
+        edit.addEvents.forEach(::requireUuid)
         val stored = if (edit.base == null) {
             if (rowId(db, id) != null) throw StaleTransactionException()
             null
@@ -278,7 +282,7 @@ class SqliteTransactionRepository internal constructor(
 
     /** The stored transaction, which has to be at [base]. */
     private suspend fun current(db: SQLiteDatabase, id: TransactionId, base: Long): StoredTransaction {
-        val rowId = rowId(db, id) ?: throw TransactionGoneException()
+        val rowId = rowId(db, id) ?: throw TransactionGoneException(id)
         val stored = read(db, rowId) ?: throw UnreadableTransactionException()
         if (stored.revision != base) throw StaleTransactionException()
         return stored
@@ -311,7 +315,8 @@ class SqliteTransactionRepository internal constructor(
             requireRow(db, other)
             val pair = setOf(relation.from, relation.to)
             val existing = (relationsOf(db, other) + new).find { setOf(it.from, it.to) == pair }
-            if (existing == null) new += relation else if (existing != relation) throw RelationConflictException(existing)
+            if (existing != null && existing != relation) throw RelationConflictException(existing)
+            if (existing == null) new += relation
         }
         return new
     }
@@ -353,7 +358,9 @@ class SqliteTransactionRepository internal constructor(
 
     private fun headers(db: SQLiteDatabase, sql: String, arguments: Array<String>): List<Header> =
         db.rawQuery(sql, arguments).use {
-            buildList { while (it.moveToNext()) add(Header(it.getLong(0), it.getString(1), it.getLong(2), it.getLong(3))) }
+            buildList {
+                while (it.moveToNext()) add(Header(it.getLong(0), it.getString(1), it.getLong(2), it.getLong(3)))
+            }
         }
 
     private fun rowId(db: SQLiteDatabase, id: TransactionId): Long? =
@@ -362,7 +369,7 @@ class SqliteTransactionRepository internal constructor(
         }
 
     private fun requireRow(db: SQLiteDatabase, id: TransactionId) {
-        rowId(db, id) ?: throw TransactionGoneException()
+        rowId(db, id) ?: throw TransactionGoneException(id)
     }
 
     private class Row(val id: String, val revision: Long, val clear: List<String?>, val payload: ByteArray)

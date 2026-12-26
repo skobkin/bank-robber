@@ -89,7 +89,8 @@ data class MergeRequest(
 /** The transaction was saved by somebody else in the meantime, or exists already. */
 class StaleTransactionException : IllegalStateException("The transaction was changed")
 
-class TransactionGoneException : IllegalStateException("The transaction does not exist")
+/** [id] is the one that is gone, of the two where a call involves two. */
+class TransactionGoneException(val id: TransactionId) : IllegalStateException("The transaction does not exist")
 
 /** A transaction, its evidence or its relations changed since the merge was previewed. */
 class StaleMergeException : IllegalStateException("A transaction to be merged was changed")
@@ -142,7 +143,10 @@ interface TransactionRepository {
 
     suspend fun settle(id: TransactionId, base: Long, settlement: Settlement): StoredTransaction
 
-    /** Links and relations are sets: adding what is there and removing what is not change nothing. */
+    /**
+     * Links and relations are sets: adding what is there and removing what is not change nothing. An
+     * [eventId] to add has to be a canonical UUID, as that of every recorded event is.
+     */
     suspend fun link(id: TransactionId, eventId: String)
 
     suspend fun unlink(id: TransactionId, eventId: String)
