@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -92,6 +93,7 @@ private fun TransactionRows(
     takenNote: Int,
 ) {
     val state = rememberLazyListState()
+    val focus = LocalFocusManager.current
     val locale = currentLocale()
     val unknownDay = stringResource(R.string.transactions_unknown_date)
     // What belongs to another chip is not shown while the chosen one loads.
@@ -150,7 +152,11 @@ private fun TransactionRows(
                     // What cannot be read cannot be picked: nothing shows what it is.
                     val pickable = linked == null || !taken && entry is TransactionEntry.Readable
                     val open = Modifier.fillMaxWidth()
-                        .clickable(enabled = pickable, role = Role.Button) { onOpen(entry.id) }
+                        .clickable(enabled = pickable, role = Role.Button) {
+                            // What a tap opens, a dialog too, is not to be under the keyboard of the search.
+                            focus.clearFocus()
+                            onOpen(entry.id)
+                        }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                     when (entry) {
