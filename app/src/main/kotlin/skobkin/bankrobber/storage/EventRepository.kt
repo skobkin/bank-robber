@@ -49,7 +49,9 @@ data class HistorySnapshot(
 
 /** What became of the notification that something refers to. */
 sealed interface EventLookup {
-    data class Found(val event: StoredEvent) : EventLookup
+    data class Found(val event: StoredEvent) : EventLookup {
+        override fun toString(): String = "Found"
+    }
 
     /** No record with this ID is stored. */
     data object Missing : EventLookup
