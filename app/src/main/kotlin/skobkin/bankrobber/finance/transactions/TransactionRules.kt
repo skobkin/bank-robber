@@ -38,6 +38,8 @@ sealed interface TransactionViolation {
     /** A lookup reference of the wrong kind, without identity, too long or repeated. */
     data object InvalidReference : TransactionViolation
     data object MergedFromItself : TransactionViolation
+    data class AccountCurrencyMismatch(val role: SideRole) : TransactionViolation
+    data class CurrencyMissing(val slot: AmountSlot) : TransactionViolation
     data class NotApprovable(val issues: List<Issue>) : TransactionViolation
 
     /** Financial facts of an approved transaction changed: approve again or send to review. */
@@ -94,6 +96,27 @@ fun checked(transaction: Transaction): Transaction {
         description = limited(line(transaction.description), TransactionText.DESCRIPTION, TransactionLimits.DESCRIPTION),
         notes = limited(transaction.notes?.takeUnless(::showsNothing), TransactionText.NOTES, TransactionLimits.NOTES),
     )
+}
+
+/** [checked] with what only the catalog can tell. Missing accounts and cards are for [checkSelections]. */
+fun checked(transaction: Transaction, catalog: FinanceCatalog): Transaction {
+    val result = checked(transaction)
+    val sides = listOf(
+        Triple(SideRole.PRIMARY, AmountSlot.PRIMARY, result.primary),
+        Triple(SideRole.DESTINATION, AmountSlot.DESTINATION, result.destination),
+    )
+    val currencies = sides.map { (_, slot, side) -> slot to side.money.currencyId } +
+        (AmountSlot.ORIGINAL to result.original.currencyId)
+    for ((slot, currencyId) in currencies) {
+        if (currencyId != null && currencyId !in catalog.currencies) refuse(TransactionViolation.CurrencyMissing(slot))
+    }
+    for ((role, _, side) in sides) {
+        val account = side.accountId?.let(catalog.accounts::get)
+        if (account != null && account.currencyId != side.money.currencyId) {
+            refuse(TransactionViolation.AccountCurrencyMismatch(role))
+        }
+    }
+    return result
 }
 
 internal val Transaction.isClassified: Boolean

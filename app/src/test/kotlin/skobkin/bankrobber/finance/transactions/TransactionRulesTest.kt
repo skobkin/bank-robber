@@ -54,6 +54,41 @@ class TransactionRulesTest {
     }
 
     @Test
+    fun amountsAreInTheCurrencyOfTheirAccountEvenInADraft() {
+        assertEquals(
+            TransactionViolation.AccountCurrencyMismatch(SideRole.PRIMARY),
+            refusal { checked(transaction(primary = side(drams, "5", rub)), catalog) },
+        )
+        assertEquals(
+            TransactionViolation.AccountCurrencyMismatch(SideRole.DESTINATION),
+            refusal { checked(transfer.copy(destination = side(tenge, null, rub)), catalog) },
+        )
+    }
+
+    @Test
+    fun everyCurrencyOfADraftIsInTheCatalog() {
+        val gone = CurrencyId.random()
+        val cases = mapOf(
+            AmountSlot.PRIMARY to transaction(primary = side(null, "1", gone)),
+            AmountSlot.DESTINATION to transfer.copy(destination = side(null, "1", gone)),
+            AmountSlot.ORIGINAL to expense.copy(original = money("1", gone)),
+        )
+        for ((slot, draft) in cases) {
+            assertEquals(TransactionViolation.CurrencyMissing(slot), refusal { checked(draft, catalog) })
+        }
+    }
+
+    @Test
+    fun theCatalogCheckLeavesMissingAccountsAndCardsToTheSelectionsAndKeepsTheOtherRules() {
+        val draft = transaction(primary = side(AccountId.random(), "1", rub, CardId.random()))
+        assertEquals(draft.copy(merchant = "Shop"), checked(draft.copy(merchant = " Shop "), catalog))
+        assertEquals(
+            TransactionViolation.AmountNotPositive(AmountSlot.PRIMARY),
+            refusal { checked(transaction(primary = side(drams, "0", amd)), catalog) },
+        )
+    }
+
+    @Test
     fun onlyATransferHasADestinationAndItHasNoClassifications() {
         for (type in listOf(TransactionType.EXPENSE, TransactionType.INCOME, null)) {
             assertEquals(
