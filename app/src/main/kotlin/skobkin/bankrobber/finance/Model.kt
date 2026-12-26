@@ -52,7 +52,7 @@ value class CurrencyId(val value: String) {
     }
 }
 
-private fun requireUuid(value: String) =
+internal fun requireUuid(value: String) =
     require(value.length == 36 && UUID.fromString(value).toString() == value) { "Not a canonical UUID" }
 
 @Serializable

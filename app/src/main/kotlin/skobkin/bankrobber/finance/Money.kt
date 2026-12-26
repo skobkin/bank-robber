@@ -47,7 +47,7 @@ class Money private constructor(
     }
 }
 
-private fun normalizeAmount(amount: BigDecimal): BigDecimal {
+internal fun normalizeAmount(amount: BigDecimal): BigDecimal {
     if (amount.signum() == 0) return BigDecimal.ZERO
     // Checked first: writing out a huge exponent would exhaust memory, and stripping it can overflow.
     require(amount.precision().toLong() - amount.scale() <= MAX_INTEGER_DIGITS) { "Amount out of range" }
