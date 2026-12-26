@@ -133,12 +133,15 @@ belong together, but no name, code, digit or package.
   unreadable as well, so that an older version cannot drop it. Readable records are not checked
   against the rules for input again: they are authenticated, and a rule made stricter later must not
   lock existing data.
-- **Lost key.** A key is only ever created or replaced while the database is empty. A save then
+- **Lost key.** A key is only ever created or replaced while no table holds an encrypted record. A save then
   creates a missing key, and replaces once a key that cannot be looked up or used. If records exist
   and the key is missing or does not work, the app reports it and offers to try again or, after a
   confirmation, to erase the financial data and start over. Erasing leaves the events alone.
-- **Database that cannot be opened.** It is reported like one that cannot be read, also when the
-  cause is a full disk or a lock, and can be erased after a confirmation.
+- **Database that cannot be opened.** A corrupt or unusable file is reported like one that cannot
+  be read, and can be erased after a confirmation. A full disk, an I/O error, a read-only file or a
+  lock is reported as storage that cannot be written, which offers no erase.
+- **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
+  between them, and rewrites no existing row. An older version of the app cannot open the file.
 
 ### For later phases
 

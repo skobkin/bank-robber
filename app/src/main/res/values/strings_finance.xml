@@ -22,7 +22,7 @@
     <string name="finance_database_title">Financial data cannot be read</string>
     <string name="finance_database_body">The file with the financial data could not be opened or read. The app never deletes it by itself. Free some storage space or restart the phone, then retry. Erasing the financial data is only a last resort. Recorded notifications are not affected.</string>
     <string name="finance_not_writable_title">Financial data cannot be saved</string>
-    <string name="finance_not_writable_body">The storage for financial data cannot be written. Nothing was deleted. Free some storage space or restart the phone, then retry. Recorded notifications are not affected.</string>
+    <string name="finance_not_writable_body">The storage for financial data cannot be written, so nothing can be saved and the data may not open at all. Nothing was deleted. Free some storage space or restart the phone, then retry. Recorded notifications are not affected.</string>
     <string name="finance_read_only_title">Financial data is read-only</string>
     <string name="finance_read_only_body">Nothing was deleted, but nothing can be changed while some records cannot be read. Retry, or restart the phone. Recorded notifications are not affected.</string>
     <plurals name="finance_unreadable">
@@ -32,8 +32,8 @@
 
     <string name="finance_erase">Erase financial data</string>
     <string name="finance_erase_title">Erase all financial data?</string>
-    <string name="finance_erase_body">All institutions, accounts, cards and currencies are deleted permanently. Recorded notifications are not affected.</string>
-    <string name="finance_erase_intact_body">Financial data that cannot be read right now may still be intact. Erasing destroys all institutions, accounts, cards and currencies permanently, readable or not. Try Retry and restarting the phone first. Recorded notifications are not affected.</string>
+    <string name="finance_erase_body">All institutions, accounts, cards, currencies and transactions, with their links to notifications, are deleted permanently. Recorded notifications are not affected.</string>
+    <string name="finance_erase_intact_body">Financial data that cannot be read right now may still be intact. Erasing destroys all institutions, accounts, cards, currencies and transactions, with their links to notifications, permanently, readable or not. Try Retry and restarting the phone first. Recorded notifications are not affected.</string>
     <string name="finance_erase_ack">I understand that the financial data will be destroyed</string>
     <string name="finance_erase_confirm">Erase</string>
 
