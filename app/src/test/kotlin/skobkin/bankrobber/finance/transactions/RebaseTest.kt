@@ -1,7 +1,9 @@
 package skobkin.bankrobber.finance.transactions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.finance.CardId
 
@@ -179,6 +181,30 @@ class RebaseTest {
         // The account was taken off again after the amount had moved.
         val mine = from.copy(primary = side(null, null, amd), original = money("10", kzt))
         conflict(RebaseField.OPERATION, mine, from.copy(primary = side(null, "11", kzt)), from)
+    }
+
+    @Test
+    fun aRebaseSaysWhetherTheOperationChoiceDecidesTheOriginalToo() {
+        val moved = base.copy(primary = side(drams, null, amd), original = money("10", kzt))
+        assertTrue(rebase(base, moved, base.copy(primary = side(tenge, "11", kzt))).operationIncludesOriginal)
+
+        // An operation conflict without a move leaves the original to be merged on its own.
+        val typed = rebase(base, base.copy(type = TransactionType.INCOME), base.copy(primary = side(tenge, "11", kzt)))
+        assertEquals(listOf(RebaseField.OPERATION), typed.conflicts)
+        assertFalse(typed.operationIncludesOriginal)
+
+        // A move without any conflict has no operation choice.
+        assertFalse(rebase(base, moved, base).operationIncludesOriginal)
+    }
+
+    @Test
+    fun theSameOriginalOnBothSidesNeverMakesAConflict() {
+        val from = transaction(TransactionType.TRANSFER, side(tenge, "10", kzt), side(rubles, "60", rub))
+        val theirs = from.copy(original = money("6", rub))
+        val mine = theirs.copy(type = TransactionType.EXPENSE, destination = Side.EMPTY)
+        val rebase = rebase(from, mine, theirs)
+        assertEquals(emptyList<RebaseField>(), rebase.conflicts)
+        assertEquals(mine, rebase.result(emptyMap()))
     }
 
     @Test

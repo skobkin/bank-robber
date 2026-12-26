@@ -36,6 +36,9 @@ class Rebase(
     private val merged: Transaction,
     private val withOriginal: Boolean,
 ) {
+    /** Whether the choice of [RebaseField.OPERATION] decides the original amount too. */
+    val operationIncludesOriginal: Boolean get() = withOriginal && RebaseField.OPERATION in conflicts
+
     /** Null until every conflict has a choice. */
     fun result(choices: Map<RebaseField, Pick>): Transaction? {
         if (!conflicts.all(choices::containsKey)) return null
@@ -59,7 +62,8 @@ fun rebase(base: Transaction, mine: Transaction, theirs: Transaction): Rebase {
     // Moving an amount to the original changes both, which then only make sense together.
     fun moved(version: Transaction) = version.original != base.original &&
         (version.primary.money != base.primary.money || version.destination.money != base.destination.money)
-    val withOriginal = moved(mine) || moved(theirs)
+    // Where both agree on the original there is nothing to bundle.
+    val withOriginal = mine.original != theirs.original && (moved(mine) || moved(theirs))
 
     fun merge(field: RebaseField) {
         when {
