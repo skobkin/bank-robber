@@ -127,10 +127,13 @@ interface TransactionRepository {
     /** The transactions that the event is linked to. */
     suspend fun ofEvent(eventId: String): List<TransactionEntry>
 
-    /** How many transactions the event is linked to, null if not known. Never opens the storage or throws. */
+    /**
+     * How many transactions the event is linked to, null if not known. Never opens the storage or fails.
+     * It waits for a running operation; the caller can cancel the wait, for example by a timeout.
+     */
     suspend fun linkCount(eventId: String): Int?
 
-    /** How many events are linked to a transaction, null if not known. Never opens the storage or throws. */
+    /** How many events are linked to a transaction, null if not known. As [linkCount] otherwise. */
     suspend fun linkedEvents(): Int?
 
     suspend fun save(edit: TransactionEdit): StoredTransaction

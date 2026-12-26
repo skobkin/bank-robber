@@ -4,18 +4,23 @@ import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteFullException
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -280,6 +285,37 @@ class TransactionRepositoryTest {
         app.transactions.counts()
         assertEquals(0, app.transactions.linkCount("event"))
         assertEquals(0, app.transactions.linkedEvents())
+    }
+
+    @Test
+    fun countingLinksStopsWaitingWhenTheCallerGivesUp() = test {
+        val app = stocked()
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val holder = scope.launch {
+            app.store.locked {
+                held.complete(Unit)
+                // Far longer than the callers wait, unless they are through first.
+                withTimeoutOrNull(5_000) { release.await() }
+            }
+        }
+        held.await()
+        for (count in listOf<suspend () -> Int?>(
+            { app.transactions.linkCount("event") },
+            { app.transactions.linkedEvents() },
+        )) {
+            val started = SystemClock.elapsedRealtime()
+            // Giving up is not the answer "not known".
+            val outcome = runCatching { withTimeout(300) { count() } }
+            assertTrue("$outcome", outcome.exceptionOrNull() is TimeoutCancellationException)
+            val waited = SystemClock.elapsedRealtime() - started
+            assertTrue("waited $waited ms", waited < 2_000)
+        }
+        release.complete(Unit)
+        holder.join()
+        assertEquals(0, app.transactions.linkCount("event"))
+        assertEquals(0, app.transactions.linkedEvents())
+        app.add(expense())
     }
 
     @Test

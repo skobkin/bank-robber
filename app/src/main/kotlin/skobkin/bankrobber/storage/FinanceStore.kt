@@ -28,7 +28,7 @@ import javax.crypto.AEADBadTagException
  *
  * One mutex guards all of it, so that every change starts from the last committed catalog. [open],
  * [retry], [reset] and [close] take it themselves. Everything else that touches the database, the key
- * or the state is only called inside [locked].
+ * or the state is only called inside [locked], or [reading] if it changes none of them.
  */
 internal class FinanceStore(
     context: Context,
@@ -57,6 +57,9 @@ internal class FinanceStore(
     /** Not cancellable: an accepted change must reach the disk and the state. */
     suspend fun <T> locked(block: suspend () -> T): T =
         withContext(NonCancellable + io) { mutex.withLock { block() } }
+
+    /** For a read that changes nothing: the caller can give up while it waits for the lock. */
+    suspend fun <T> reading(block: () -> T): T = withContext(io) { mutex.withLock { block() } }
 
     suspend fun open() = locked { ensureOpened() }
 

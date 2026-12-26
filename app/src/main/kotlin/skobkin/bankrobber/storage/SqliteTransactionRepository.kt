@@ -495,12 +495,10 @@ class SqliteTransactionRepository internal constructor(
     private suspend fun count(sql: String, arguments: Array<String>?): Int? {
         // Checked before the lock too, so that nothing waits for a store that is still opening.
         if (store.state.value !is FinanceState.Ready) return null
-        return store.locked {
-            if (store.state.value !is FinanceState.Ready) return@locked null
+        return store.reading {
+            if (store.state.value !is FinanceState.Ready) return@reading null
             try {
                 DatabaseUtils.longForQuery(store.database(), sql, arguments).toInt()
-            } catch (e: CancellationException) {
-                throw e
             } catch (_: Exception) {
                 null
             }
