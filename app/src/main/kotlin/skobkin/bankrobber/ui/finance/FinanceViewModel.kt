@@ -111,7 +111,8 @@ abstract class FinanceViewModel(protected val finance: FinanceRepository) : Acti
         refusals++
     }
 
-    private fun exclusive(@StringRes failure: Int, block: suspend () -> Unit) {
+    /** Runs [block] unless another change, retry or reset is running. */
+    protected fun exclusive(@StringRes failure: Int, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         action(failure) {

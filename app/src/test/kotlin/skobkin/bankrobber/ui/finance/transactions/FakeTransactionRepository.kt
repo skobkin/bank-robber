@@ -1,0 +1,164 @@
+package skobkin.bankrobber.ui.finance.transactions
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import skobkin.bankrobber.capture.FakeEvents
+import skobkin.bankrobber.finance.transactions.Relation
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.storage.Cursor
+import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.EventRepository
+import skobkin.bankrobber.storage.MergeRequest
+import skobkin.bankrobber.storage.StaleTransactionException
+import skobkin.bankrobber.storage.StoredTransaction
+import skobkin.bankrobber.storage.TransactionEdit
+import skobkin.bankrobber.storage.TransactionEntry
+import skobkin.bankrobber.storage.TransactionGoneException
+import skobkin.bankrobber.storage.TransactionLookup
+import skobkin.bankrobber.storage.TransactionPage
+import skobkin.bankrobber.storage.TransactionQuery
+import skobkin.bankrobber.storage.TransactionRepository
+
+/** In memory, in the order of the list. Only what the screens use. */
+class FakeTransactionRepository : TransactionRepository {
+    private val mutableChanges = MutableStateFlow(0L)
+    override val changes = mutableChanges.asStateFlow()
+
+    val stored = mutableListOf<StoredTransaction>()
+    val events = mutableMapOf<TransactionId, Set<String>>()
+    val relations = mutableMapOf<TransactionId, Set<Relation>>()
+
+    /** The most entries in one page, to have more pages than asked for. */
+    var perPage = Int.MAX_VALUE
+
+    /** How many pages come back empty before the first entry, as a search with a long scan does. */
+    var emptyPages = 0
+    var failure: Exception? = null
+
+    /** While set, changes wait for it. */
+    var gate: CompletableDeferred<Unit>? = null
+    var countGate: CompletableDeferred<Unit>? = null
+    var eventLinks = mutableMapOf<String, Int?>()
+
+    var pages = 0
+        private set
+    val calls = mutableListOf<String>()
+
+    fun add(vararg transactions: Transaction, revision: Long = 1) {
+        stored += transactions.map { StoredTransaction(it, revision) }
+        changed()
+    }
+
+    fun changed() {
+        mutableChanges.value++
+    }
+
+    private fun sorted() = stored.sortedWith(
+        compareByDescending<StoredTransaction> { it.transaction.sortKey.day }
+            .thenByDescending { it.transaction.sortKey.at }
+            .thenByDescending { it.transaction.id.value },
+    )
+
+    override suspend fun page(query: TransactionQuery, after: Cursor?, limit: Int): TransactionPage {
+        pages++
+        failure?.let { throw it }
+        if (emptyPages > 0 && after == null) return TransactionPage(emptyList(), Cursor(0, 0, "start"))
+        val all = sorted().filter { query.review == null || it.transaction.review == query.review }
+        val from = if (after == null || after.id == "start") 0 else all.indexOfFirst { it.transaction.id.value == after.id } + 1
+        val entries = all.drop(from).take(minOf(limit, perPage))
+        val last = entries.lastOrNull()?.transaction
+        val next = if (last != null && from + entries.size < all.size) {
+            Cursor(last.sortKey.day, last.sortKey.at, last.id.value)
+        } else {
+            null
+        }
+        return TransactionPage(entries.map(TransactionEntry::Readable), next)
+    }
+
+    override suspend fun counts(): Map<Review, Int> {
+        failure?.let { throw it }
+        return Review.entries.associateWith { review -> stored.count { it.transaction.review == review } }
+    }
+
+    override suspend fun find(id: TransactionId): TransactionLookup {
+        failure?.let { throw it }
+        val found = stored.find { it.transaction.id == id } ?: return TransactionLookup.Missing
+        return TransactionLookup.Found(found, events[id].orEmpty(), relations[id].orEmpty())
+    }
+
+    override suspend fun linkCount(eventId: String): Int? {
+        countGate?.await()
+        return eventLinks[eventId]
+    }
+
+    override suspend fun linkedEvents(): Int? = eventLinks.size
+
+    override suspend fun review(id: TransactionId, base: Long, saveAs: SaveAs): StoredTransaction =
+        change("review $saveAs $base", id, base) {
+            it.copy(
+                review = when (saveAs) {
+                    SaveAs.APPROVED -> Review.APPROVED
+                    SaveAs.IGNORED -> Review.IGNORED
+                    else -> Review.NEEDS_REVIEW
+                },
+            )
+        }
+
+    override suspend fun settle(id: TransactionId, base: Long, settlement: Settlement): StoredTransaction =
+        change("settle $settlement $base", id, base) { it.copy(settlement = settlement) }
+
+    override suspend fun delete(id: TransactionId, base: Long) {
+        calls += "delete $base"
+        gate?.await()
+        val index = check(id, base)
+        stored.removeAt(index)
+        changed()
+    }
+
+    private suspend fun change(
+        call: String,
+        id: TransactionId,
+        base: Long,
+        transform: (Transaction) -> Transaction,
+    ): StoredTransaction {
+        calls += call
+        gate?.await()
+        val index = check(id, base)
+        val result = StoredTransaction(transform(stored[index].transaction), base + 1)
+        stored[index] = result
+        changed()
+        return result
+    }
+
+    private fun check(id: TransactionId, base: Long): Int {
+        failure?.let { throw it }
+        val index = stored.indexOfFirst { it.transaction.id == id }
+        if (index < 0) throw TransactionGoneException()
+        if (stored[index].revision != base) throw StaleTransactionException()
+        return index
+    }
+
+    override suspend fun ofEvent(eventId: String): List<TransactionEntry> = error("Not used")
+    override suspend fun save(edit: TransactionEdit): StoredTransaction = error("Not used")
+    override suspend fun link(id: TransactionId, eventId: String) = error("Not used")
+    override suspend fun unlink(id: TransactionId, eventId: String) = error("Not used")
+    override suspend fun relate(relation: Relation) = error("Not used")
+    override suspend fun unrelate(relation: Relation) = error("Not used")
+    override suspend fun merge(request: MergeRequest): StoredTransaction = error("Not used")
+}
+
+class FakeEventLookups : EventRepository by FakeEvents() {
+    val lookups = mutableMapOf<String, EventLookup>()
+    val deleted = mutableListOf<String>()
+
+    override suspend fun find(eventId: String): EventLookup = lookups[eventId] ?: EventLookup.Missing
+
+    override suspend fun delete(eventId: String) {
+        deleted += eventId
+    }
+}

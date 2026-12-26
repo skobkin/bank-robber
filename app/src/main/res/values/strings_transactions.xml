@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_transactions">Transactions</string>
+    <string name="transactions_title">Transactions</string>
+    <string name="transaction_title">Transaction</string>
+
+    <string name="transactions_filter_needs_review">Needs review (%1$d)</string>
+    <string name="transactions_filter_drafts">Drafts (%1$d)</string>
+    <string name="transactions_filter_approved">Approved</string>
+    <string name="transactions_filter_ignored">Ignored</string>
+    <string name="transactions_filter_all">All</string>
+
+    <string name="transactions_empty_needs_review">Nothing is waiting for review.</string>
+    <string name="transactions_empty_drafts">There are no drafts.</string>
+    <string name="transactions_empty_approved">Nothing is approved yet.</string>
+    <string name="transactions_empty_ignored">Nothing is ignored.</string>
+    <string name="transactions_empty_all">There are no transactions yet.</string>
+    <string name="transactions_loading">Loading transactions…</string>
+    <string name="transactions_failed_load">The transactions could not be loaded.</string>
+    <string name="transactions_no_date">No date</string>
+    <string name="transactions_unreadable_row">This entry cannot be read</string>
+    <string name="transactions_unreadable_body">This entry is stored but cannot be read. It is kept, cannot be edited, and the accounts, cards and currencies it uses cannot be deleted.</string>
+
+    <string name="transaction_type_expense">Expense</string>
+    <string name="transaction_type_income">Income</string>
+    <string name="transaction_type_transfer">Transfer</string>
+    <string name="transaction_type_none">No type yet</string>
+    <string name="transaction_review_draft">Draft</string>
+    <string name="transaction_review_needs_review">Needs review</string>
+    <string name="transaction_review_approved">Approved</string>
+    <string name="transaction_review_ignored">Ignored</string>
+    <string name="transaction_settlement_unknown">Unknown</string>
+    <string name="transaction_settlement_pending">Pending</string>
+    <string name="transaction_settlement_settled">Settled</string>
+
+    <string name="transaction_no_amount">No amount</string>
+    <string name="transaction_amount_no_currency">%1$s (no currency)</string>
+    <string name="transaction_amount_unknown_currency">%1$s (unknown currency)</string>
+    <string name="transaction_currency_no_amount">No amount, %1$s</string>
+    <string name="transaction_unknown_currency">unknown currency</string>
+    <string name="transaction_transfer_amounts">Sent: %1$s. Received: %2$s.</string>
+    <string name="transaction_original_line">Original amount: %1$s</string>
+    <string name="transaction_from_to">From %1$s to %2$s</string>
+    <string name="transaction_no_account">no account</string>
+    <string name="transaction_unknown_account">Unknown account</string>
+    <string name="transaction_unknown_card">Unknown card</string>
+
+    <string name="transaction_issues_line">Missing: %1$s</string>
+    <string name="transaction_issue_type">type</string>
+    <string name="transaction_issue_time">time</string>
+    <string name="transaction_issue_account">account</string>
+    <string name="transaction_issue_amount">amount</string>
+    <string name="transaction_issue_currency">currency</string>
+    <string name="transaction_issue_source_account">source account</string>
+    <string name="transaction_issue_source_amount">sent amount</string>
+    <string name="transaction_issue_source_currency">sent currency</string>
+    <string name="transaction_issue_destination_account">destination account</string>
+    <string name="transaction_issue_destination_amount">received amount</string>
+    <string name="transaction_issue_destination_currency">received currency</string>
+    <string name="transaction_issue_original">complete original amount</string>
+    <string name="transaction_issue_unequal">equal amounts in one currency</string>
+    <string name="transaction_issue_category">category that fits the type</string>
+    <string name="transaction_issue_unknown_account">existing account</string>
+    <string name="transaction_issue_unknown_card">existing card</string>
+    <string name="transaction_issue_unknown_currency">existing currency</string>
+    <string name="transaction_issue_mismatch">currency of the account</string>
+
+    <string name="transaction_missing_title">Missing for approval</string>
+    <string name="transaction_field_type">Type</string>
+    <string name="transaction_field_review">Review state</string>
+    <string name="transaction_field_time">Time</string>
+    <string name="transaction_field_amount">Amount</string>
+    <string name="transaction_field_sent">Sent amount</string>
+    <string name="transaction_field_received">Received amount</string>
+    <string name="transaction_field_account_expense">Paid from account</string>
+    <string name="transaction_field_account_income">Received on account</string>
+    <string name="transaction_field_account">Account</string>
+    <string name="transaction_field_source_account">From account</string>
+    <string name="transaction_field_destination_account">To account</string>
+    <string name="transaction_field_card">Card</string>
+    <string name="transaction_field_source_card">Card of the source</string>
+    <string name="transaction_field_destination_card">Card of the destination</string>
+    <string name="transaction_field_original">Original amount</string>
+    <string name="transaction_field_merchant">Merchant text</string>
+    <string name="transaction_field_payee">Payee</string>
+    <string name="transaction_field_category">Category</string>
+    <string name="transaction_field_budget_tag">Budget tag</string>
+    <string name="transaction_field_labels">Labels</string>
+    <string name="transaction_field_description">Description</string>
+    <string name="transaction_field_notes">Notes</string>
+    <string name="transaction_field_settlement">Settlement</string>
+    <string name="transaction_field_created">Created</string>
+    <string name="transaction_field_changed">Changed</string>
+    <string name="transaction_not_set">Not set</string>
+    <plurals name="transaction_merged_from">
+        <item quantity="one">Merged from %1$d entry</item>
+        <item quantity="other">Merged from %1$d entries</item>
+    </plurals>
+
+    <string name="transaction_approve">Approve</string>
+    <string name="transaction_send_to_review">Send to review</string>
+    <string name="transaction_return_to_review">Return to review</string>
+    <string name="transaction_ignore">Ignore</string>
+    <string name="transaction_restore">Restore</string>
+    <string name="transaction_delete">Delete</string>
+    <string name="transaction_delete_title">Delete this transaction?</string>
+    <string name="transaction_delete_body">The entry is removed, with its links to notifications and its relations to other entries. The notifications and the other entries stay. This cannot be undone.</string>
+    <string name="transaction_changed">This entry changed in the meantime, so nothing was done. Check it and try again.</string>
+    <string name="transaction_gone">This transaction no longer exists.</string>
+    <string name="transaction_failed_change">The change was not saved.</string>
+    <string name="transaction_not_approvable">This entry cannot be approved yet, so nothing was changed.</string>
+
+    <string name="transaction_evidence_title">Notifications</string>
+    <string name="transaction_evidence_none">No notification is linked.</string>
+    <string name="transaction_evidence_deleted">The notification was deleted. The link stays, but its text is gone.</string>
+    <string name="transaction_evidence_unreadable">The notification is stored but cannot be read.</string>
+    <string name="transaction_evidence_unavailable">Notification storage is unavailable, so the notification cannot be shown right now.</string>
+
+    <string name="transaction_relations_title">Related operations</string>
+    <string name="transaction_relation_fee_of">This is a fee for: %1$s</string>
+    <string name="transaction_relation_refund_of">This is a refund of: %1$s</string>
+    <string name="transaction_relation_reversal_of">This reverses: %1$s</string>
+    <string name="transaction_relation_has_fee">Its fee: %1$s</string>
+    <string name="transaction_relation_has_refund">Its refund: %1$s</string>
+    <string name="transaction_relation_has_reversal">Reversed by: %1$s</string>
+    <string name="transaction_relation_related">Related to: %1$s</string>
+    <string name="transaction_relation_unreadable">an entry that cannot be read</string>
+    <string name="transaction_summary">%1$s, %2$s, %3$s</string>
+
+    <plurals name="delete_event_links">
+        <item quantity="one">%1$d transaction is linked to this notification. It stays, but loses its source text.</item>
+        <item quantity="other">%1$d transactions are linked to this notification. They stay, but lose their source text.</item>
+    </plurals>
+    <plurals name="clear_links">
+        <item quantity="one">Transactions are linked to %1$d notification. The transactions stay, but lose that source text.</item>
+        <item quantity="other">Transactions are linked to %1$d notifications. The transactions stay, but lose that source text.</item>
+    </plurals>
+    <string name="delete_links_unknown">Transactions linked to notifications stay, but lose their source text.</string>
+</resources>
