@@ -4,16 +4,22 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import skobkin.bankrobber.capture.FakeEvents
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.checkSelections
+import skobkin.bankrobber.finance.transactions.checked
+import skobkin.bankrobber.finance.transactions.reviewAfter
 import skobkin.bankrobber.storage.Cursor
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.MergeRequest
+import skobkin.bankrobber.storage.SelectionRefused
 import skobkin.bankrobber.storage.StaleTransactionException
 import skobkin.bankrobber.storage.StoredTransaction
 import skobkin.bankrobber.storage.TransactionEdit
@@ -162,10 +168,68 @@ class FakeTransactionRepository : TransactionRepository {
         return index
     }
 
-    override suspend fun ofEvent(eventId: String): List<TransactionEntry> = error("Not used")
-    override suspend fun save(edit: TransactionEdit): StoredTransaction = error("Not used")
-    override suspend fun link(id: TransactionId, eventId: String) = error("Not used")
-    override suspend fun unlink(id: TransactionId, eventId: String) = error("Not used")
+    override suspend fun ofEvent(eventId: String): List<TransactionEntry> {
+        failure?.let { throw it }
+        return sorted().filter { eventId in events[it.transaction.id].orEmpty() }.map(TransactionEntry::Readable)
+    }
+
+    /** What the rules of saving look at. */
+    var catalog: () -> FinanceCatalog = { FinanceCatalog() }
+
+    val saves = mutableListOf<TransactionEdit>()
+
+    /** Thrown by the next save after it has stored the change, as a commit that cannot be verified. */
+    var failureAfterSave: Exception? = null
+
+    /** As the real one, with the rules of the domain. */
+    override suspend fun save(edit: TransactionEdit): StoredTransaction {
+        saves += edit
+        gate?.await()
+        changeFailure?.let { throw it }
+        val id = edit.transaction.id
+        val index = stored.indexOfFirst { it.transaction.id == id }
+        if (edit.base == null) {
+            if (index >= 0) throw StaleTransactionException()
+        } else {
+            if (index < 0) throw TransactionGoneException(id)
+            if (stored[index].revision != edit.base) throw StaleTransactionException()
+        }
+        val old = stored.getOrNull(index)?.transaction
+        val next = checked(
+            edit.transaction.copy(createdAt = old?.createdAt ?: 5_000, editedAt = 6_000),
+            catalog(),
+        )
+        val problems = checkSelections(next, old?.let { Associations.of(it) } ?: Associations.of(), catalog())
+        if (problems.isNotEmpty()) throw SelectionRefused(problems)
+        val record = next.copy(review = reviewAfter(old, next, edit.saveAs, catalog()))
+        val result = StoredTransaction(record, (edit.base ?: 0) + 1)
+        if (index >= 0) stored[index] = result else stored += result
+        events[id] = events[id].orEmpty() + edit.addEvents
+        changed()
+        failureAfterSave?.let {
+            failureAfterSave = null
+            throw it
+        }
+        return result
+    }
+
+    override suspend fun link(id: TransactionId, eventId: String) {
+        calls += "link $eventId"
+        changeFailure?.let { throw it }
+        if (stored.none { it.transaction.id == id }) throw TransactionGoneException(id)
+        events[id] = events[id].orEmpty() + eventId
+        changed()
+    }
+
+    override suspend fun unlink(id: TransactionId, eventId: String) {
+        calls += "unlink $eventId"
+        gate?.await()
+        changeFailure?.let { throw it }
+        if (stored.none { it.transaction.id == id }) throw TransactionGoneException(id)
+        events[id] = events[id].orEmpty() - eventId
+        changed()
+    }
+
     override suspend fun relate(relation: Relation) = error("Not used")
     override suspend fun unrelate(relation: Relation) = error("Not used")
     override suspend fun merge(request: MergeRequest): StoredTransaction = error("Not used")

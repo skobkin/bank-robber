@@ -137,4 +137,10 @@
         <item quantity="other">Up to %1$d of these notifications have linked transactions. They stay, but lose that source text.</item>
     </plurals>
     <string name="delete_links_unknown">Transactions linked to notifications stay, but lose their source text.</string>
+
+    <string name="transaction_failed_link_card">The card was not linked.</string>
+    <string name="transaction_failed_currency">The currency was not added.</string>
+    <string name="transaction_copy_needs_currency">Both sides need the same currency and there has to be a sent amount.</string>
+    <string name="transaction_unreadable_save">The stored entry cannot be read, so nothing was saved. Your input is still here.</string>
+    <string name="transaction_rebased">Your changes were moved onto the new version. Nothing is saved yet. Check them and save.</string>
 </resources>
