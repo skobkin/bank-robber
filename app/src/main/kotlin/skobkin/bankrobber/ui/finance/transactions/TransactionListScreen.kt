@@ -157,7 +157,7 @@ private fun TransactionRow(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier) {
         // A boxed word, so that it stands apart without relying on color.
-        if (ignored) IgnoredMark()
+        if (ignored) IgnoredMark(Modifier.padding(bottom = 4.dp))
         Text(stringResource(typeText(transaction.type)), style = MaterialTheme.typography.labelLarge, color = muted)
         Text(amountsText(transaction, catalog), style = MaterialTheme.typography.titleMedium)
         moneyText(transaction.original, catalog)?.let {

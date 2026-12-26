@@ -38,9 +38,9 @@
     <string name="transaction_amount_unknown_currency">%1$s (unknown currency)</string>
     <string name="transaction_currency_no_amount">No amount, %1$s</string>
     <string name="transaction_unknown_currency">unknown currency</string>
-    <string name="transaction_transfer_amounts">Sent: %1$s. Received: %2$s.</string>
+    <string name="transaction_transfer_amounts">Sent: %1$s\nReceived: %2$s</string>
     <string name="transaction_original_line">Original amount: %1$s</string>
-    <string name="transaction_from_to">From %1$s to %2$s</string>
+    <string name="transaction_from_to">From: %1$s\nTo: %2$s</string>
     <string name="transaction_no_account">no account</string>
     <string name="transaction_unknown_account">Unknown account</string>
     <string name="transaction_unknown_card">Unknown card</string>
