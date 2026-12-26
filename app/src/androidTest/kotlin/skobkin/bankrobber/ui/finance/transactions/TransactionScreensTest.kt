@@ -242,8 +242,8 @@ class TransactionScreensTest : TransactionUiTestBase() {
         damage("transactions", purchase.id.value)
 
         openTransactions()
-        await(row("This entry cannot be read"))
-        tap(row("This entry cannot be read"))
+        await(row("This transaction cannot be read"))
+        tap(row("This transaction cannot be read"))
 
         awaitPart("This transaction is stored but cannot be read.")
         for (action in listOf("Approve", "Ignore", "Delete")) rule.onNode(hasText(action)).assertDoesNotExist()
@@ -295,7 +295,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
         openTransactions()
 
         awaitText("Unknown date")
-        await(row("This entry cannot be read"))
+        await(row("This transaction cannot be read"))
     }
 
     @Test

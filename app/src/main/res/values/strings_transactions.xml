@@ -30,15 +30,15 @@
     <string name="transactions_searching">Searching…</string>
     <string name="transactions_end_of_results">End of results.</string>
     <string name="transactions_no_results">Nothing matches the search and filters.</string>
-    <string name="transactions_undated_left_out">Entries without a date are not shown while a date range is set.</string>
-    <string name="transactions_unreadable_not_searched">Entries that cannot be read are not searched. There may be some.</string>
+    <string name="transactions_undated_left_out">Transactions without a date are not shown while a date range is set.</string>
+    <string name="transactions_unreadable_not_searched">Transactions that cannot be read are not searched. There may be some.</string>
     <plurals name="transactions_skipped">
-        <item quantity="one">%1$d entry cannot be read and was not searched.</item>
-        <item quantity="other">%1$d entries cannot be read and were not searched.</item>
+        <item quantity="one">%1$d transaction cannot be read and was not searched.</item>
+        <item quantity="other">%1$d transactions cannot be read and were not searched.</item>
     </plurals>
     <plurals name="transactions_skipped_so_far">
-        <item quantity="one">At least %1$d entry cannot be read and was not searched.</item>
-        <item quantity="other">At least %1$d entries cannot be read and were not searched.</item>
+        <item quantity="one">At least %1$d transaction cannot be read and was not searched.</item>
+        <item quantity="other">At least %1$d transactions cannot be read and were not searched.</item>
     </plurals>
 
     <string name="transactions_empty_needs_review">Nothing is waiting for review.</string>
@@ -50,7 +50,7 @@
     <string name="transactions_failed_load">The transactions could not be loaded.</string>
     <string name="transactions_no_date">No date</string>
     <string name="transactions_unknown_date">Unknown date</string>
-    <string name="transactions_unreadable_row">This entry cannot be read</string>
+    <string name="transactions_unreadable_row">This transaction cannot be read</string>
     <string name="transactions_unreadable_body">This transaction is stored but cannot be read. It is kept, cannot be edited, and the accounts, cards and currencies it uses cannot be deleted.</string>
 
     <string name="transaction_type_expense">Expense</string>
@@ -139,7 +139,7 @@
     <string name="transaction_restore">Restore</string>
     <string name="transaction_delete">Delete</string>
     <string name="transaction_delete_title">Delete this transaction?</string>
-    <string name="transaction_delete_body">The transaction is removed, with its links to notifications and its relations to other transactions. The notifications and the other transactions stay. This cannot be undone.</string>
+    <string name="transaction_delete_body">The transaction is removed, with its links to notifications and to related operations. The notifications and the other transactions stay. This cannot be undone.</string>
     <string name="transaction_changed">This transaction changed in the meantime, so nothing was done. Check it and try again.</string>
     <string name="transaction_gone">This transaction no longer exists.</string>
     <string name="transaction_other_gone">Another transaction that this change needs no longer exists, so nothing was done.</string>
@@ -334,19 +334,19 @@
     <string name="transaction_to_transfer">Change to transfer</string>
     <string name="transaction_to_transfer_body">Where does the other side of the transfer come from?</string>
     <string name="transaction_to_transfer_by_hand">Add the other side by hand</string>
-    <string name="transaction_to_transfer_combine">Combine with another transaction</string>
+    <string name="transaction_to_transfer_combine">Merge with another transaction</string>
 
-    <string name="merge_pick_title">Combine with</string>
-    <string name="merge_pick_incomes">Pick the income that is the other side of this expense. The nearest in time are first.</string>
-    <string name="merge_pick_expenses">Pick the expense that is the other side of this income. The nearest in time are first.</string>
+    <string name="merge_pick_title">Merge with</string>
+    <string name="merge_pick_incomes">Pick the income that is the other side of this expense. Those of the nearest days come first.</string>
+    <string name="merge_pick_expenses">Pick the expense that is the other side of this income. Those of the nearest days come first.</string>
     <plurals name="merge_pick_left_out">
         <item quantity="one">%1$d other transaction is left out: it is of the same type, a transfer, without a type, ignored or unreadable.</item>
         <item quantity="other">%1$d other transactions are left out: they are of the same type, transfers, without a type, ignored or unreadable.</item>
     </plurals>
-    <string name="merge_pick_empty">No transaction can be combined with this one.</string>
+    <string name="merge_pick_empty">No transaction can be merged with this one.</string>
 
     <string name="merge_title">Merge into a transfer</string>
-    <string name="merge_warning">The two transactions become one transfer. Only one transaction remains, with the notifications and relations of both. This cannot be undone.</string>
+    <string name="merge_warning">The two transactions become one transfer. Only one transaction remains, with the notifications and related operations of both. This cannot be undone.</string>
     <string name="merge_side_started">Started from</string>
     <string name="merge_side_chosen">Chosen</string>
     <string name="merge_not_merged_before">Not merged before</string>

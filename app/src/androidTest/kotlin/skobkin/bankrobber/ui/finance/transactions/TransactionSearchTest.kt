@@ -89,7 +89,7 @@ class TransactionSearchTest : TransactionUiTestBase() {
         search("nothing like it")
 
         awaitText("Nothing matches the search and filters.")
-        awaitText("1 entry cannot be read and was not searched.")
+        awaitText("1 transaction cannot be read and was not searched.")
     }
 
     @Test
@@ -134,7 +134,7 @@ class TransactionSearchTest : TransactionUiTestBase() {
         tap(inDialog(pickerDay(today)))
         tapInDialog("OK")
         tapInDialog("Done")
-        awaitText("Entries without a date are not shown while a date range is set.")
+        awaitText("Transactions without a date are not shown while a date range is set.")
         await(row("Cash income"))
         awaitGone(row("Tenge expense"))
         awaitGone(row("Undated"))

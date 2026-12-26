@@ -390,8 +390,8 @@ class TransactionEditorTest : TransactionUiTestBase() {
         openTransactions()
         tap(row())
 
-        tap("Attach notification")
-        awaitText("Attach notification")
+        tap("Link notification")
+        awaitText("Link notification")
         tap(hasText(TITLE) and hasClickAction())
 
         await(hasText(TEXT) and hasClickAction())

@@ -91,8 +91,8 @@ class TransactionTransferTest : TransactionUiTestBase() {
     /** From the detail screen to the preview of the merge with the only entry that fits. */
     private fun combine(amount: String, code: String = "AMD") {
         tap("Change to transfer")
-        tapInDialog("Combine with another transaction")
-        awaitText("Combine with")
+        tapInDialog("Merge with another transaction")
+        awaitText("Merge with")
         tap(row(shown(amount, code)))
         awaitText("Merge into a transfer")
     }
@@ -204,7 +204,7 @@ class TransactionTransferTest : TransactionUiTestBase() {
         combine("20000")
         tap(choice("From"))
         tapIcon("Back")
-        awaitText("Combine with")
+        awaitText("Merge with")
         tapIcon("Back")
         awaitText("Change to transfer")
 

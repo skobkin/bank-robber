@@ -287,8 +287,8 @@ class ClassificationScreensTest : TransactionUiTestBase() {
         openEntry()
 
         tap("Change to transfer")
-        tapInDialog("Combine with another transaction")
-        awaitText("Combine with")
+        tapInDialog("Merge with another transaction")
+        awaitText("Merge with")
         tap(row(shown("10072.38", "KZT")))
 
         awaitText("Merge into a transfer")
