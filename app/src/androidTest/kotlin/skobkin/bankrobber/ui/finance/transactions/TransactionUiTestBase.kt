@@ -32,19 +32,19 @@ import skobkin.bankrobber.ui.finance.FinanceUiTest
 import java.math.BigDecimal
 import java.util.UUID
 
-/** A bank with a drams account, and transactions and notifications stored as the app stores them. */
+/** A bank with a tenge account, and transactions and notifications stored as the app stores them. */
 @OptIn(ExperimentalTestApi::class)
 abstract class TransactionUiTestBase : FinanceUiTest() {
     protected val institution = InstitutionId.random()
-    protected val drams = AccountId.random()
+    protected val tenge = AccountId.random()
 
     @Before
     fun prepare() {
         runBlocking { container.events.deleteAll() }
         seed {
             it.addInstitution(institution, "Example Bank", null)
-                .account(drams, institution, "Everyday", "AMD")
-                .useTemplate(checkNotNull(IsoCurrencies.find("KZT")), CurrencyId.random())
+                .account(tenge, institution, "Everyday", "KZT")
+                .useTemplate(checkNotNull(IsoCurrencies.find("AMD")), CurrencyId.random())
         }
     }
 
@@ -62,16 +62,16 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
         rule.activity.resources.configuration.locales[0],
     )
 
-    /** 7 620 AMD paid for something that cost 10 072,38 KZT. */
-    protected fun purchase(account: AccountId? = drams) = Transaction(
+    /** 10 072,38 KZT debited for something that cost 7 620 AMD. */
+    protected fun purchase(account: AccountId? = tenge) = Transaction(
         id = TransactionId.random(),
         type = TransactionType.EXPENSE,
         occurrence = Occurrence(1_780_000_000_000, 14_400, "Asia/Yerevan"),
         createdAt = 0,
         editedAt = 0,
         review = Review.DRAFT,
-        primary = Side(account, null, money("7620", "AMD")),
-        original = money("10072.38", "KZT"),
+        primary = Side(account, null, money("10072.38", "KZT")),
+        original = money("7620", "AMD"),
         merchant = MERCHANT,
     )
 

@@ -5,18 +5,24 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.SqliteEventRepository
 import skobkin.bankrobber.storage.SqliteFinanceRepository
@@ -25,20 +31,20 @@ import skobkin.bankrobber.storage.TransactionLookup
 @RunWith(AndroidJUnit4::class)
 class TransactionScreensTest : TransactionUiTestBase() {
     @Test
-    fun foreignPurchaseShowsBothAmountsInListAndDetail() {
+    fun aForeignDebitShowsBothAmountsInListAndDetail() {
         val purchase = purchase()
         store(purchase)
 
         openTransactions()
         awaitText("Needs review (1)")
-        await(row() and hasText(shown("7620", "AMD")))
-        await(row() and hasText("Original amount: ${shown("10072.38", "KZT")}"))
-        await(row() and hasText("Example Bank \u00b7 Everyday \u00b7 AMD"))
+        await(row() and hasText(shown("10072.38", "KZT")))
+        await(row() and hasText("Original amount: ${shown("7620", "AMD")}"))
+        await(row() and hasText("Example Bank \u00b7 Everyday \u00b7 KZT"))
 
         tap(row())
         awaitText("Paid from account")
-        awaitText("Example Bank \u00b7 Everyday \u00b7 AMD")
-        awaitText(shown("10072.38", "KZT"))
+        awaitText("Example Bank \u00b7 Everyday \u00b7 KZT")
+        awaitText(shown("7620", "AMD"))
         awaitPart("Asia/Yerevan (UTC+04:00)")
         awaitText("Merchant text")
         awaitText("No notification is linked.")
@@ -52,13 +58,13 @@ class TransactionScreensTest : TransactionUiTestBase() {
         openTransactions()
         await(row() and hasText("Missing: account"))
         tap(row())
-        awaitText("Missing for approval")
+        awaitText("Needed for approval")
         awaitText("\u2022 account")
         node(hasText("Approve") and hasClickAction()).assertIsNotEnabled()
 
         store(purchase().copy(id = purchase.id), SaveAs.KEEP, base = stored.revision)
 
-        awaitGone(hasText("Missing for approval"))
+        awaitGone(hasText("Needed for approval"))
         node(hasText("Approve") and hasClickAction()).assertIsEnabled()
         tap("Approve")
         awaitText("Return to review")
@@ -98,7 +104,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
         await(hasText("Pending") and isSelectable() and isSelected())
         assertEquals(Settlement.PENDING, stored(purchase).settlement)
         tapIcon("Back")
-        await(row() and hasText("Pending"))
+        await(row() and hasText("Settlement: Pending"))
     }
 
     @Test
@@ -161,7 +167,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
 
         tap("History")
         tap("Clear all")
-        awaitPart("Transactions are linked to up to 1 of these notifications.")
+        awaitPart("Up to 1 of these notifications has linked transactions.")
         tapInDialog("Delete all")
 
         awaitText("Nothing recorded yet.")
@@ -220,7 +226,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
     @Test
     fun aReadOnlyCatalogLeavesEntriesReadableAndDisablesTheActions() {
         store(purchase())
-        damage("accounts", drams.value)
+        damage("accounts", tenge.value)
 
         openTransactions()
         awaitText("Financial data is read-only")
@@ -247,26 +253,71 @@ class TransactionScreensTest : TransactionUiTestBase() {
         awaitText("Nothing recorded yet.")
     }
 
-    /** Changes the last byte of a payload, so that it no longer authenticates. */
-    private fun damage(table: String, id: String) = runBlocking {
-        val finance = container.finance as SqliteFinanceRepository
-        finance.close()
-        val file = File(app.noBackupFilesDir, "finance.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
-                check(it.moveToFirst())
-                it.getBlob(0)
-            }
-            payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
-            db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
-        }
-        finance.retry()
-    }
-
     private fun breakFinance() = runBlocking {
         (container.finance as SqliteFinanceRepository).close()
         File(app.noBackupFilesDir, "finance.db-journal").delete()
         File(app.noBackupFilesDir, "finance.db").writeText("This is not a database. ".repeat(100))
         container.finance.retry()
+    }
+
+    @Test
+    fun anUnreadableEntryWithAnImpossibleDayHasAHeaderOfItsOwn() {
+        val purchase = purchase()
+        store(purchase)
+        changeDatabase { it.execSQL("UPDATE transactions SET day = 1000000000000000") }
+
+        openTransactions()
+
+        awaitText("Unknown date")
+        await(row("This entry cannot be read"))
+    }
+
+    @Test
+    fun scrollingLoadsOlderEntriesAndAnActionKeepsThePlace() {
+        val entries = (1..130).map { number ->
+            purchase().copy(
+                id = TransactionId.random(),
+                occurrence = Occurrence(1_780_000_000_000 + number * 1_000L, 14_400, "Asia/Yerevan"),
+                merchant = "Entry $number.",
+            ).also { store(it, SaveAs.DRAFT) }
+        }
+        openTransactions()
+        await(row("Entry 130."))
+
+        val oldest = row("Entry 1.")
+        // Each step goes to the end of what is loaded, which loads more.
+        rule.waitUntil(TIMEOUT) {
+            rule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(durationMillis = 100) }
+            rule.onAllNodes(oldest).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(oldest)
+        tap(oldest)
+        tap("Ignore")
+        awaitText("Restore")
+        tapIcon("Back")
+
+        await(oldest and hasText("Ignored"))
+        rule.onNode(oldest).assertIsDisplayed()
+        rule.onNode(row("Entry 130.")).assertDoesNotExist()
+        assertEquals(Review.IGNORED, stored(entries.first()).review)
+    }
+
+    /** Changes the last byte of a payload, so that it no longer authenticates. */
+    private fun damage(table: String, id: String) = changeDatabase { db ->
+        val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
+            check(it.moveToFirst())
+            it.getBlob(0)
+        }
+        payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
+        db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+    }
+
+    /** Changes the file behind the back of the app and has it read again. */
+    private fun changeDatabase(change: (SQLiteDatabase) -> Unit) = runBlocking {
+        val finance = container.finance as SqliteFinanceRepository
+        finance.close()
+        val file = File(app.noBackupFilesDir, "finance.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(change)
+        finance.retry()
     }
 }
