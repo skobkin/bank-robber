@@ -69,7 +69,12 @@ sealed interface Ask {
     data class WhichSide(val to: TransactionType) : Ask
 
     @Serializable
-    data class Clear(val to: TransactionType, val filled: SideRole?) : Ask
+    data class Clear(
+        val to: TransactionType,
+        val filled: SideRole?,
+        /** The editor was opened for this change, so declining it closes the editor. */
+        val closes: Boolean = false,
+    ) : Ask
 
     @Serializable
     data object PickDate : Ask

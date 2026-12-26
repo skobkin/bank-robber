@@ -201,7 +201,10 @@ class TransactionEditorViewModel(
         // A second load may have finished first.
         if (editing == null) {
             set(opened)
-            if ((target as? EditorTarget.Existing)?.toTransfer == true) setType(TransactionType.TRANSFER)
+            if ((target as? EditorTarget.Existing)?.toTransfer == true) {
+                setType(TransactionType.TRANSFER)
+                (editing?.ask as? Ask.Clear)?.let { ask(it.copy(closes = true)) }
+            }
         }
         if (inputLost) notice = R.string.transaction_input_lost
         status = EditorStatus.READY
@@ -782,7 +785,9 @@ class TransactionEditorViewModel(
         )
     }
 
-    fun dismiss() = ask(null)
+    fun dismiss() {
+        if ((editing?.ask as? Ask.Clear)?.closes == true) discard() else ask(null)
+    }
 
     fun clearNotice() {
         notice = null

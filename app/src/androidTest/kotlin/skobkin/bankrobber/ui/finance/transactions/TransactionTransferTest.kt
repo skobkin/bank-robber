@@ -21,6 +21,8 @@ import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.transactions.LookupKind
+import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.PartialMoney
 import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.RelationKind
@@ -208,6 +210,21 @@ class TransactionTransferTest : TransactionUiTestBase() {
 
         assertEquals(first, found(out).stored)
         assertEquals(second, found(into).stored)
+    }
+
+    @Test
+    fun decliningWhatWouldBeClearedReturnsToTheEntry() {
+        val out = expense().copy(category = LookupRef("test", LookupKind.CATEGORY, null, "c1", "Groceries"))
+        val before = store(out)
+        open(out)
+
+        tap("Change to transfer")
+        tapInDialog("Add the other side by hand")
+        awaitText("Change the type?")
+        tapInDialog("Cancel")
+
+        awaitText("Change to transfer")
+        assertEquals(before, found(out).stored)
     }
 
     @Test

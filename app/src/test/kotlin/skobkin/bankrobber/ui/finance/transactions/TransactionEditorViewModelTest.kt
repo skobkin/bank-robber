@@ -146,13 +146,40 @@ class TransactionEditorViewModelTest {
 
         val model = model(EditorTarget.Existing(expense.id, toTransfer = true))
 
-        assertEquals(Ask.Clear(TransactionType.TRANSFER, null), model.editing?.ask)
+        assertEquals(TransactionType.TRANSFER, (model.editing?.ask as Ask.Clear).to)
         assertEquals(TransactionType.EXPENSE, model.preview()?.type)
 
         model.confirmClear()
 
         assertEquals(TransactionType.TRANSFER, model.preview()?.type)
         assertNull(model.preview()?.category)
+    }
+
+    @Test
+    fun decliningWhatATransferWouldClearLeavesTheEditorWithNothingChanged() {
+        val expense = transaction(primary = side(drams, "20000", amd)).copy(category = groceries)
+        existing(expense)
+        val target = EditorTarget.Existing(expense.id, toTransfer = true)
+        model(target)
+
+        // Also after the process died with the question on screen.
+        val model = restarted(target)
+        model.dismiss()
+
+        assertEquals(Outcome.CLOSED, model.outcome)
+        assertTrue(repository.saves.isEmpty())
+    }
+
+    @Test
+    fun decliningAChangeOfTypeChosenInTheEditorStaysThere() {
+        val expense = transaction(primary = side(drams, "20000", amd)).copy(category = groceries)
+        val model = model(existing(expense))
+        model.setType(TransactionType.TRANSFER)
+
+        model.dismiss()
+
+        assertNull(model.outcome)
+        assertEquals(TransactionType.EXPENSE, model.preview()?.type)
     }
 
     @Test
