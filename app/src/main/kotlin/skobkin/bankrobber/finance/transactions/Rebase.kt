@@ -39,15 +39,20 @@ class Rebase(
     /** Null until every conflict has a choice. */
     fun result(choices: Map<RebaseField, Pick>): Transaction? {
         if (!conflicts.all(choices::containsKey)) return null
-        return conflicts.filter { choices[it] == Pick.FIRST }.fold(merged) { result, field -> field.take(result, mine, withOriginal) }
+        return conflicts.filter { choices[it] == Pick.FIRST }.fold(merged) { result, field ->
+            field.take(result, mine, withOriginal)
+        }
     }
 }
 
 /**
  * Moves the changes [mine] made to [base] onto [theirs], the newer stored version, field by field.
  * Review state, history and times of [theirs] stay, so the rules of saving apply to the result anew.
+ * Texts of [mine] are normalized as saving does it, so that a stray space is no change.
  */
 fun rebase(base: Transaction, mine: Transaction, theirs: Transaction): Rebase {
+    @Suppress("NAME_SHADOWING")
+    val mine = mine.withNormalTexts()
     var merged = theirs
     val conflicts = mutableListOf<RebaseField>()
 

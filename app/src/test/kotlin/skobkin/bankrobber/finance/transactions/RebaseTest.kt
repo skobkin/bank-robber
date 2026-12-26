@@ -96,6 +96,14 @@ class RebaseTest {
     }
 
     @Test
+    fun aStraySpaceInATextIsNoChange() {
+        val from = base.copy(merchant = "Shop")
+        val rebase = rebase(from, from.copy(merchant = "Shop "), from.copy(merchant = "Market"))
+        assertEquals(emptyList<RebaseField>(), rebase.conflicts)
+        assertEquals("Market", rebase.result(emptyMap())!!.merchant)
+    }
+
+    @Test
     fun everyConflictNeedsAChoice() {
         val rebase = rebase(base, base.copy(merchant = "a", notes = "a"), base.copy(merchant = "b", notes = "b"))
         assertEquals(listOf(RebaseField.MERCHANT, RebaseField.NOTES), rebase.conflicts)

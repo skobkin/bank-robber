@@ -10,8 +10,6 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
-private const val MAX_OFFSET = 18 * 60 * 60
-
 private fun zoneOf(id: String): ZoneId? = try {
     ZoneId.of(id)
 } catch (_: DateTimeException) {
@@ -31,7 +29,8 @@ fun occurrenceOf(event: CapturedEvent): Occurrence {
 /**
  * A local time entered in the recorded zone. When clocks went back, [offsetSeconds] is kept if it
  * is one of the two that fit; a time that clocks skipped moves forward. A zone this device does not
- * know keeps its name and the offset.
+ * know keeps its name and the offset. Meant for the years a date picker can give: at the ends of
+ * [LocalDateTime] the instant has no epoch milliseconds, and this throws.
  */
 fun localOccurrence(dateTime: LocalDateTime, zone: String?, offsetSeconds: Int): Occurrence {
     val zoneId = zone?.let(::zoneOf)
@@ -41,7 +40,7 @@ fun localOccurrence(dateTime: LocalDateTime, zone: String?, offsetSeconds: Int):
     }
     val valid = zoneId.rules.getValidOffsets(dateTime)
     val offset = valid.find { it.totalSeconds == offsetSeconds } ?: valid.firstOrNull()
-    val result = if (offset != null) dateTime.atOffset(offset) else ZonedDateTime.of(dateTime, zoneId).toOffsetDateTime()
+    val result = offset?.let(dateTime::atOffset) ?: ZonedDateTime.of(dateTime, zoneId).toOffsetDateTime()
     return Occurrence(result.toInstant().toEpochMilli(), result.offset.totalSeconds, zone)
 }
 

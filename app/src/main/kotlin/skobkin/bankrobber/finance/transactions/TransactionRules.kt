@@ -38,6 +38,9 @@ sealed interface TransactionViolation {
     /** A lookup reference of the wrong kind, without identity, too long or repeated. */
     data object InvalidReference : TransactionViolation
     data object MergedFromItself : TransactionViolation
+
+    /** An offset beyond any zone, or a zone name too long to be one. */
+    data object InvalidOccurrence : TransactionViolation
     data class AccountCurrencyMismatch(val role: SideRole) : TransactionViolation
     data class CurrencyMissing(val slot: AmountSlot) : TransactionViolation
     data class NotApprovable(val issues: List<Issue>) : TransactionViolation
@@ -84,18 +87,36 @@ fun checked(transaction: Transaction): Transaction {
         refuse(TransactionViolation.ClassificationOnTransfer)
     }
     checkReferences(transaction)
+    checkOccurrence(transaction.occurrence)
     if (transaction.id in transaction.mergedFrom) refuse(TransactionViolation.MergedFromItself)
 
-    fun limited(text: String?, field: TransactionText, limit: Int): String? {
+    fun limited(text: String?, field: TransactionText, limit: Int) {
         if (text != null && text.length > limit) refuse(TransactionViolation.TooLong(field, limit))
-        return text
     }
+    val result = transaction.withNormalTexts()
+    limited(result.merchant, TransactionText.MERCHANT, TransactionLimits.MERCHANT)
+    limited(result.description, TransactionText.DESCRIPTION, TransactionLimits.DESCRIPTION)
+    limited(result.notes, TransactionText.NOTES, TransactionLimits.NOTES)
+    return result
+}
+
+/** Blank texts are none; merchant and description are trimmed, notes stay as typed. */
+internal fun Transaction.withNormalTexts(): Transaction {
     fun line(text: String?) = text?.trim()?.takeUnless(::showsNothing)
-    return transaction.copy(
-        merchant = limited(line(transaction.merchant), TransactionText.MERCHANT, TransactionLimits.MERCHANT),
-        description = limited(line(transaction.description), TransactionText.DESCRIPTION, TransactionLimits.DESCRIPTION),
-        notes = limited(transaction.notes?.takeUnless(::showsNothing), TransactionText.NOTES, TransactionLimits.NOTES),
+    return copy(
+        merchant = line(merchant),
+        description = line(description),
+        notes = notes?.takeUnless(::showsNothing),
     )
+}
+
+private fun checkOccurrence(occurrence: Occurrence?) {
+    if (occurrence == null) return
+    if (occurrence.offsetSeconds !in -MAX_OFFSET..MAX_OFFSET ||
+        (occurrence.zone?.length ?: 0) > TransactionLimits.ZONE
+    ) {
+        refuse(TransactionViolation.InvalidOccurrence)
+    }
 }
 
 /** [checked] with what only the catalog can tell. Missing accounts and cards are for [checkSelections]. */

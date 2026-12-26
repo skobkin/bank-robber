@@ -35,6 +35,9 @@ enum class Review { DRAFT, NEEDS_REVIEW, APPROVED, IGNORED }
 @Serializable
 enum class Settlement { UNKNOWN, PENDING, SETTLED }
 
+/** The widest offset a zone can have, in seconds. */
+internal const val MAX_OFFSET = 18 * 60 * 60
+
 /** When the money moved: the instant with the offset and, if known, the zone it was recorded in. */
 @Serializable
 data class Occurrence(val at: Long, val offsetSeconds: Int, val zone: String?) {
@@ -54,10 +57,7 @@ class PartialMoney private constructor(
     val isEmpty: Boolean get() = amount == null && currencyId == null
 
     fun copy(amount: BigDecimal? = this.amount, currencyId: CurrencyId? = this.currencyId) =
-        PartialMoney(amount, currencyId, normalize = true)
-
-    private constructor(amount: BigDecimal?, currencyId: CurrencyId?, normalize: Boolean) :
-        this(if (normalize) amount?.let(::normalizeAmount) else amount, currencyId)
+        PartialMoney(amount?.let(::normalizeAmount), currencyId)
 
     // The normal form makes BigDecimal's scale-sensitive equality an equality of values.
     override fun equals(other: Any?): Boolean =
@@ -71,7 +71,7 @@ class PartialMoney private constructor(
         val NONE = PartialMoney(null, null)
 
         operator fun invoke(amount: BigDecimal? = null, currencyId: CurrencyId? = null) =
-            PartialMoney(amount, currencyId, normalize = true)
+            PartialMoney(amount?.let(::normalizeAmount), currencyId)
     }
 }
 
@@ -154,6 +154,7 @@ object TransactionLimits {
     const val DESCRIPTION = 500
     const val NOTES = Limits.NOTES
     const val LABELS = 50
+    const val ZONE = 100
 
     /** Each text of a [LookupRef]. */
     const val REFERENCE = 200

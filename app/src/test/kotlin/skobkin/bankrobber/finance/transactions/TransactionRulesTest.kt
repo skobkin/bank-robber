@@ -137,6 +137,20 @@ class TransactionRulesTest {
     }
 
     @Test
+    fun anOccurrenceNeedsAPossibleOffsetAndZoneName() {
+        fun at(occurrence: Occurrence) = expense.copy(occurrence = occurrence)
+        for (offset in listOf(-64_800, 64_800)) checked(at(Occurrence(Long.MIN_VALUE, offset, "z".repeat(100))))
+        checked(at(Occurrence(Long.MAX_VALUE, 0, null)))
+        val bad = listOf(
+            Occurrence(0, 64_801, null),
+            Occurrence(0, -64_801, null),
+            Occurrence(0, Int.MAX_VALUE, null),
+            Occurrence(0, 0, "z".repeat(101)),
+        )
+        for (one in bad) assertEquals(TransactionViolation.InvalidOccurrence, refusal { checked(at(one)) })
+    }
+
+    @Test
     fun referencesMustFitTheirPlaceAndNotRepeat() {
         val bad = listOf(
             expense.copy(category = market),
