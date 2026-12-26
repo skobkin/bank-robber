@@ -37,6 +37,7 @@
     <string name="transaction_no_amount">No amount</string>
     <string name="transaction_amount_no_currency">%1$s (no currency)</string>
     <string name="transaction_amount_unknown_currency">%1$s (unknown currency)</string>
+    <string name="transaction_amount_unread_currency">%1$s (currency cannot be read)</string>
     <string name="transaction_currency_no_amount">No amount, %1$s</string>
     <string name="transaction_unknown_currency">unknown currency</string>
     <string name="transaction_transfer_amounts">Sent: %1$s\nReceived: %2$s</string>
@@ -47,6 +48,8 @@
     <string name="transaction_no_account">no account</string>
     <string name="transaction_unknown_account">Unknown account</string>
     <string name="transaction_unknown_card">Unknown card</string>
+    <string name="transaction_cannot_be_read">Cannot be read</string>
+    <string name="transaction_unread_currency">currency cannot be read</string>
 
     <string name="transaction_issues_line">Missing: %1$s</string>
     <string name="transaction_issue_type">type</string>
@@ -70,6 +73,7 @@
 
     <string name="transaction_unchecked">some of it cannot be checked, because not all financial data can be read</string>
     <string name="transaction_needed_title">Needed for approval</string>
+    <string name="transaction_field_type">Type</string>
     <string name="transaction_field_review">Review state</string>
     <string name="transaction_field_time">Time</string>
     <string name="transaction_field_account_expense">Paid from account</string>
@@ -133,8 +137,8 @@
         <item quantity="other">%1$d transactions are linked to this notification. They stay, but lose their source text.</item>
     </plurals>
     <plurals name="clear_links">
-        <item quantity="one">Up to %1$d of these notifications has linked transactions. They stay, but lose that source text.</item>
-        <item quantity="other">Up to %1$d of these notifications have linked transactions. They stay, but lose that source text.</item>
+        <item quantity="one">Up to %1$d of these notifications has linked transactions. The transactions stay, but lose that source text.</item>
+        <item quantity="other">Up to %1$d of these notifications have linked transactions. The transactions stay, but lose that source text.</item>
     </plurals>
     <string name="delete_links_unknown">Transactions linked to notifications stay, but lose their source text.</string>
 
@@ -143,4 +147,123 @@
     <string name="transaction_copy_needs_currency">Both sides need the same currency and there has to be a sent amount.</string>
     <string name="transaction_unreadable_save">The stored entry cannot be read, so nothing was saved. Your input is still here.</string>
     <string name="transaction_rebased">Your changes were moved onto the new version. Nothing is saved yet. Check them and save.</string>
+
+    <string name="transaction_new_title">New transaction</string>
+    <string name="transaction_edit_title">Edit transaction</string>
+    <string name="transaction_new">New</string>
+    <string name="transaction_edit">Edit</string>
+    <string name="transaction_save">Save</string>
+    <string name="transaction_save_draft">Save draft</string>
+    <string name="transaction_save_for_review">Save for review</string>
+    <string name="transaction_save_approved_again">Save and approve again</string>
+
+    <string name="transaction_section_from">From</string>
+    <string name="transaction_section_to">To</string>
+    <string name="transaction_edit_amount">Amount</string>
+    <string name="transaction_edit_amount_from">From amount</string>
+    <string name="transaction_edit_amount_to">To amount</string>
+    <string name="transaction_edit_original">Original amount</string>
+    <string name="transaction_edit_account">Account: %1$s</string>
+    <string name="transaction_edit_account_expense">Paid from account: %1$s</string>
+    <string name="transaction_edit_account_income">Received on account: %1$s</string>
+    <string name="transaction_edit_account_from">From account: %1$s</string>
+    <string name="transaction_edit_account_to">To account: %1$s</string>
+    <string name="transaction_edit_card">Card: %1$s</string>
+    <string name="transaction_edit_card_from">From card: %1$s</string>
+    <string name="transaction_edit_card_to">To card: %1$s</string>
+    <string name="transaction_edit_currency">Currency of %1$s: %2$s</string>
+    <string name="transaction_edit_remove_currency">Remove currency of %1$s</string>
+    <string name="transaction_same_amount">Same amount</string>
+    <string name="transaction_no_choice">not chosen</string>
+    <string name="transaction_no_account_choice">No account</string>
+    <string name="transaction_no_card_choice">No card</string>
+    <string name="transaction_pick_account_title">Account</string>
+    <string name="transaction_pick_card_title">Card</string>
+    <string name="transaction_no_accounts">There are no accounts yet. Add them under Institutions and accounts.</string>
+
+    <string name="transaction_amount_read">Read as %1$s</string>
+    <string name="transaction_amount_question">The pasted text can mean two amounts. Which one is it?</string>
+    <string name="transaction_amount_not_a_number">This is not a number.</string>
+    <string name="transaction_amount_sign">Write the amount without a sign. The type says which way the money went.</string>
+    <string name="transaction_amount_separators">Use one decimal separator. Only spaces group thousands.</string>
+    <string name="transaction_amount_missing_digit">A digit is missing next to the separator.</string>
+    <string name="transaction_amount_groups">Spaces group thousands, in groups of three.</string>
+    <string name="transaction_amount_not_positive">The amount has to be above zero.</string>
+    <string name="transaction_amount_range">The amount has too many digits.</string>
+    <plurals name="transaction_input_too_long">
+        <item quantity="one">Not taken over: at most %1$d character fits here.</item>
+        <item quantity="other">Not taken over: at most %1$d characters fit here.</item>
+    </plurals>
+
+    <string name="transaction_change_date">Change date</string>
+    <string name="transaction_change_time">Change time</string>
+    <string name="transaction_clear_time">Clear time</string>
+    <string name="transaction_set_time">Set date and time</string>
+    <string name="transaction_time_line">Time: %1$s</string>
+    <string name="transaction_pick_time_title">Time of day</string>
+
+    <string name="transaction_details_show">Card, original amount and texts</string>
+    <string name="transaction_details_hide">Hide card, original amount and texts</string>
+    <string name="transaction_source_show">Show source text</string>
+    <string name="transaction_source_hide">Hide source text</string>
+
+    <string name="transaction_account_currency_title">The account has another currency</string>
+    <string name="transaction_account_currency_account">Account: %1$s</string>
+    <string name="transaction_account_currency_amount">Entered amount: %1$s</string>
+    <string name="transaction_account_currency_original">Original amount: %1$s</string>
+    <string name="transaction_option_use_currency">Use the currency of the account</string>
+    <string name="transaction_option_move">Move to original amount</string>
+    <string name="transaction_option_clear">Clear the amount</string>
+    <string name="transaction_option_replace">Replace the original amount</string>
+    <string name="transaction_option_keep">Keep the original and drop this amount</string>
+
+    <string name="transaction_link_card">Link card to account</string>
+    <string name="transaction_link_card_title">Link card to account?</string>
+    <string name="transaction_link_card_body">%1$s will be linked to %2$s in your catalog. This is saved at once, whether or not you save the transaction.</string>
+    <string name="transaction_card_not_linked">This card is not linked to the account.</string>
+    <string name="transaction_account_missing">This account no longer exists.</string>
+    <string name="transaction_account_archived">This account is archived.</string>
+    <string name="transaction_card_missing">This card no longer exists.</string>
+    <string name="transaction_card_archived">This card is archived.</string>
+    <string name="transaction_same_account">Both sides use the same account.</string>
+    <string name="transaction_account_other_currency">The account has another currency than the amount. Choose the account again.</string>
+    <string name="transaction_currency_gone">This currency no longer exists.</string>
+    <string name="transaction_time_refused">This time cannot be stored.</string>
+    <string name="transaction_too_long">This text is too long.</string>
+    <string name="transaction_needs_approval_choice">Financial details of an approved entry changed. Choose Save and approve again or Save for review.</string>
+    <string name="transaction_refused">This entry cannot be saved like this.</string>
+
+    <string name="transaction_side_title">Was this money paid or received?</string>
+    <string name="transaction_side_body">A transfer keeps what is filled in on the side you choose.</string>
+    <string name="transaction_side_paid">Paid (From)</string>
+    <string name="transaction_side_received">Received (To)</string>
+    <string name="transaction_change_type_title">Change the type?</string>
+    <string name="transaction_change_type_body">This removes:</string>
+    <string name="transaction_change_type_confirm">Change</string>
+    <string name="transaction_cleared_destination">account, card and amount of the destination</string>
+    <string name="transaction_cleared_primary">account, card and amount of the source</string>
+
+    <string name="transaction_missing_close">Keep editing</string>
+
+    <string name="transaction_stale_title">This entry changed in the meantime</string>
+    <string name="transaction_stale_body">Nothing was saved. Somebody or something else saved this entry after you opened it.</string>
+    <string name="transaction_stale_keep">Keep my changes on the new version</string>
+    <string name="transaction_stale_discard">Discard my changes and reload</string>
+    <string name="transaction_conflicts_title">Both changed the same</string>
+    <string name="transaction_conflicts_body">Choose for each which one to keep. Nothing is saved yet.</string>
+    <string name="transaction_conflicts_mine">Mine: %1$s</string>
+    <string name="transaction_conflicts_theirs">Stored: %1$s</string>
+    <string name="transaction_conflicts_confirm">Use these choices</string>
+    <string name="transaction_conflict_operation">Type, accounts, cards and amounts</string>
+    <string name="transaction_gone_editing">This transaction was deleted elsewhere. Your input is still here. It is stored only if you make it a new entry and save that.</string>
+    <string name="transaction_gone_new">Make it a new entry</string>
+
+    <string name="transaction_create">Create transaction</string>
+    <string name="transaction_add_another">Add another</string>
+    <string name="transaction_link_existing">Link to existing</string>
+    <string name="transaction_unlink">Unlink</string>
+    <string name="transaction_unlink_title">Unlink this transaction?</string>
+    <string name="transaction_unlink_body">Only the link is removed. The transaction and the notification both stay.</string>
+    <string name="transaction_attach">Attach notification</string>
+    <string name="transaction_already_linked">Already linked</string>
 </resources>

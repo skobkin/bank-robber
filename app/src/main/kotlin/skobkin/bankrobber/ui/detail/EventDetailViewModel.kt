@@ -6,11 +6,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.ActionViewModel
 import skobkin.bankrobber.ui.knownCount
@@ -21,7 +25,7 @@ class EventDetailViewModel(
     val eventId: String,
     private val events: EventRepository,
     finance: FinanceRepository,
-    transactions: TransactionRepository,
+    private val transactions: TransactionRepository,
     private val saved: SavedStateHandle,
 ) : ActionViewModel() {
     /**
@@ -30,6 +34,50 @@ class EventDetailViewModel(
      */
     var linkedTransactions: Int? by mutableStateOf(null)
         private set
+
+    /** The transactions this event is linked to, null while or if that is not known. */
+    var links: List<TransactionEntry>? by mutableStateOf(null)
+        private set
+
+    var linksFailed by mutableStateOf(false)
+        private set
+
+    val financeState: StateFlow<FinanceState> = finance.state
+
+    private var unlinking = false
+
+    /** The value of changes after the last failed load, which may have caused it itself. */
+    private var failedAt: Long? = null
+
+    fun retryLinks() {
+        viewModelScope.launch { loadLinks() }
+    }
+
+    private suspend fun loadLinks() {
+        try {
+            links = transactions.ofEvent(eventId)
+            linksFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failedAt = transactions.changes.value
+            links = null
+            linksFailed = true
+        }
+    }
+
+    /** Both stay; only the link goes. */
+    fun unlink(id: String) {
+        if (unlinking) return
+        unlinking = true
+        action(R.string.transaction_failed_change) {
+            try {
+                transactions.unlink(TransactionId(id), eventId)
+            } finally {
+                unlinking = false
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -40,6 +88,9 @@ class EventDetailViewModel(
             } catch (_: Exception) {
                 // Not this screen's storage: the count stays unknown.
             }
+        }
+        viewModelScope.launch {
+            transactions.changes.collect { if (it != failedAt) loadLinks() }
         }
         viewModelScope.launch {
             transactions.changes.collectLatest {

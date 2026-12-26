@@ -46,8 +46,15 @@ import skobkin.bankrobber.ui.StorageProblemCard
 import skobkin.bankrobber.ui.rememberLinkedEvents
 import skobkin.bankrobber.ui.selectedMark
 
+/** With [linked] it picks a notification to attach to a transaction; those have it already. */
 @Composable
-fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onExport: () -> Unit) {
+fun HistoryScreen(
+    model: HistoryViewModel,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onExport: () -> Unit,
+    linked: Set<String>? = null,
+) {
     val history by model.history.collectAsStateWithLifecycle()
     val filter by model.filter.collectAsStateWithLifecycle()
     val storage by model.status.collectAsStateWithLifecycle()
@@ -61,11 +68,13 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
     }
 
     Screen(
-        title = stringResource(R.string.nav_history),
+        title = stringResource(if (linked == null) R.string.nav_history else R.string.transaction_attach),
         onBack = onBack,
         actions = {
-            TextButton(onClick = onExport) { Text(stringResource(R.string.history_export)) }
-            TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.history_clear)) }
+            if (linked == null) {
+                TextButton(onClick = onExport) { Text(stringResource(R.string.history_export)) }
+                TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.history_clear)) }
+            }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -124,13 +133,16 @@ fun HistoryScreen(model: HistoryViewModel, onBack: () -> Unit, onOpen: (String) 
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.event.id }) { stored ->
-                    EventSummary(
-                        stored,
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpen(stored.event.id) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    val taken = linked != null && stored.event.id in linked
+                    Column(Modifier.fillMaxWidth().clickable(enabled = !taken) { onOpen(stored.event.id) }) {
+                        EventSummary(stored, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                        if (taken) {
+                            Text(
+                                stringResource(R.string.transaction_already_linked),
+                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            )
+                        }
+                    }
                     HorizontalDivider()
                 }
             }

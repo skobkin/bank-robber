@@ -50,7 +50,6 @@ import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.FinanceContent
-import skobkin.bankrobber.ui.finance.describeCard
 import skobkin.bankrobber.ui.finance.institutions.LeaveEffect
 import skobkin.bankrobber.ui.finance.institutions.SectionTitle
 import skobkin.bankrobber.ui.formatTime
@@ -60,7 +59,13 @@ import skobkin.bankrobber.ui.history.preview
 import skobkin.bankrobber.ui.selectedMark
 
 @Composable
-fun TransactionDetailScreen(model: TransactionDetailViewModel, onBack: () -> Unit, onOpenEvent: (String) -> Unit) {
+fun TransactionDetailScreen(
+    model: TransactionDetailViewModel,
+    onBack: () -> Unit,
+    onOpenEvent: (String) -> Unit,
+    onEdit: () -> Unit,
+    onAttach: () -> Unit,
+) {
     LeaveEffect(model) { onBack() }
     LifecycleResumeEffect(Unit) {
         model.refresh()
@@ -84,7 +89,7 @@ fun TransactionDetailScreen(model: TransactionDetailViewModel, onBack: () -> Uni
                     // The dialog below says it.
                     TransactionDetail.Gone -> Unit
                     TransactionDetail.Unreadable -> Text(stringResource(R.string.transactions_unreadable_body))
-                    is TransactionDetail.Found -> FoundTransaction(model, detail, ready, onOpenEvent)
+                    is TransactionDetail.Found -> FoundTransaction(model, detail, ready, onOpenEvent, onEdit, onAttach)
                 }
             }
         }
@@ -104,6 +109,8 @@ private fun FoundTransaction(
     detail: TransactionDetail.Found,
     ready: FinanceState.Ready,
     onOpenEvent: (String) -> Unit,
+    onEdit: () -> Unit,
+    onAttach: () -> Unit,
 ) {
     val catalog = ready.catalog
     val transaction = detail.stored.transaction
@@ -152,6 +159,9 @@ private fun FoundTransaction(
                 Text(stringResource(R.string.transaction_ignore))
             }
         }
+        OutlinedButton(onClick = dropUnlessStarted(block = onEdit), enabled = canChange) {
+            Text(stringResource(R.string.transaction_edit))
+        }
         TextButton(onClick = dropUnlessStarted { confirmDelete = revision }, enabled = canChange) {
             Text(stringResource(R.string.transaction_delete))
         }
@@ -163,6 +173,9 @@ private fun FoundTransaction(
     SectionTitle(stringResource(R.string.transaction_evidence_title))
     if (detail.evidence.isEmpty()) Text(stringResource(R.string.transaction_evidence_none))
     for (evidence in detail.evidence) EvidenceCard(evidence, onOpenEvent)
+    OutlinedButton(onClick = dropUnlessStarted(block = onAttach), enabled = canChange) {
+        Text(stringResource(R.string.transaction_attach))
+    }
 
     if (detail.relations.isNotEmpty()) {
         HorizontalDivider()
@@ -256,7 +269,7 @@ private fun SideFields(side: Side, catalog: FinanceCatalog, account: Int, card: 
     OptionalField(
         card,
         side.cardId?.let { id ->
-            catalog.cards[id]?.let { describeCard(it, catalog) } ?: stringResource(R.string.transaction_unknown_card)
+            cardText(id, catalog)
         },
     )
 }

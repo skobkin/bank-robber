@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Money
 import skobkin.bankrobber.finance.formatMoney
@@ -20,7 +21,9 @@ import skobkin.bankrobber.finance.transactions.SortKey
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.describeAccount
+import skobkin.bankrobber.ui.finance.describeCard
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
@@ -52,17 +55,17 @@ internal fun moneyText(money: PartialMoney, catalog: FinanceCatalog): String? {
     return when {
         amount != null && currency != null -> formatMoney(Money.of(amount, currency.id), currency, locale)
         amount != null -> stringResource(
-            if (money.currencyId == null) {
-                R.string.transaction_amount_no_currency
-            } else {
-                R.string.transaction_amount_unknown_currency
+            when {
+                money.currencyId == null -> R.string.transaction_amount_no_currency
+                LocalReadOnly.current -> R.string.transaction_amount_unread_currency
+                else -> R.string.transaction_amount_unknown_currency
             },
             plainAmount(amount, locale),
         )
         money.currencyId == null -> null
         else -> stringResource(
             R.string.transaction_currency_no_amount,
-            currency?.code ?: stringResource(R.string.transaction_unknown_currency),
+            currency?.code ?: unknownText(R.string.transaction_unknown_currency, R.string.transaction_unread_currency),
         )
     }
 }
@@ -81,9 +84,20 @@ internal fun amountsText(
     return stringResource(transfer, paid, received)
 }
 
+/** A catalog that is not read completely cannot tell that something no longer exists. */
+@Composable
+private fun unknownText(@StringRes unknown: Int, @StringRes unread: Int): String =
+    stringResource(if (LocalReadOnly.current) unread else unknown)
+
 @Composable
 internal fun accountText(id: AccountId, catalog: FinanceCatalog): String =
-    catalog.accounts[id]?.let { describeAccount(it, catalog) } ?: stringResource(R.string.transaction_unknown_account)
+    catalog.accounts[id]?.let { describeAccount(it, catalog) }
+        ?: unknownText(R.string.transaction_unknown_account, R.string.transaction_cannot_be_read)
+
+@Composable
+internal fun cardText(id: CardId, catalog: FinanceCatalog): String =
+    catalog.cards[id]?.let { describeCard(it, catalog) }
+        ?: unknownText(R.string.transaction_unknown_card, R.string.transaction_cannot_be_read)
 
 /** Null if no account is chosen. */
 @Composable

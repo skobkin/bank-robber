@@ -82,7 +82,7 @@
     <string name="clear_unreadable_ack">I understand that the recorded notifications will be destroyed</string>
     <string name="history_export">Export</string>
     <string name="history_empty">Nothing recorded yet.</string>
-    <string name="history_empty_filtered">No records match the filter.</string>
+    <string name="history_empty_filtered">No notifications match the filter.</string>
     <string name="history_loading">Loading records…</string>
     <plurals name="unreadable">
         <item quantity="one">%1$d record cannot be read. It is kept in storage.</item>
@@ -106,7 +106,7 @@
     <string name="detail_comment_saving">Saving…</string>
     <string name="detail_comment_saved">Saved</string>
     <string name="detail_comment_unsaved">Unsaved changes</string>
-    <string name="detail_delete">Delete record</string>
+    <string name="detail_delete">Delete notification</string>
     <string name="detail_delete_title">Delete this notification?</string>
     <string name="detail_delete_body">The notification and its comment are deleted permanently.</string>
     <string name="detail_delete_confirm">Delete</string>

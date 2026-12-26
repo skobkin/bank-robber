@@ -19,6 +19,7 @@ import skobkin.bankrobber.finance.transactions.RebaseField
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.SelectionProblem
+import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
@@ -311,24 +312,62 @@ class TransactionEditorViewModelTest {
     }
 
     @Test
-    fun theForeignPurchaseMovesItsAmountToTheOriginalAndIsApprovedAsOneEntry() {
+    fun theForeignPurchaseStaysOneEntryThroughApprovalCorrectionAndSettlement() {
         events.lookups[EVENT] = EventLookup.Found(storedEvent(1))
         val model = model(EditorTarget.New(EVENT))
         model.setType(TransactionType.EXPENSE)
-        model.paste(AmountSlot.PRIMARY, "10 072,38")
-        model.openCurrency(AmountSlot.PRIMARY)
-        model.pickCurrency(CurrencyChoice.Stored(kzt))
-
-        model.pickAccount(SideRole.PRIMARY, drams)
-        assertEquals(Ask.AccountCurrency(SideRole.PRIMARY, drams), model.ask)
-        model.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL)
         model.type(AmountSlot.PRIMARY, "7620")
+        model.openCurrency(AmountSlot.PRIMARY)
+        model.pickCurrency(CurrencyChoice.Stored(amd))
+
+        model.pickAccount(SideRole.PRIMARY, tenge)
+        assertEquals(Ask.AccountCurrency(SideRole.PRIMARY, tenge), model.ask)
+        model.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL)
+        model.paste(AmountSlot.PRIMARY, "10 072,38")
+        model.setSettlement(Settlement.PENDING)
         model.save(SaveAs.APPROVED)
+        val id = stored.id
+        assertEquals(1, repository.saves.size)
+        assertEquals(Review.APPROVED, stored.review)
+        assertEquals(Settlement.PENDING, stored.settlement)
+        assertEquals(setOf(EVENT), repository.events[id])
+
+        saved = SavedStateHandle()
+        val editor = model(EditorTarget.Existing(id))
+        editor.type(AmountSlot.PRIMARY, "10080.01")
+        assertTrue(editor.factsChanged())
+        editor.setSettlement(Settlement.SETTLED)
+        editor.save(SaveAs.APPROVED)
+
+        assertEquals(id, stored.id)
+        assertEquals(Review.APPROVED, stored.review)
+        assertEquals(Settlement.SETTLED, stored.settlement)
+        assertEquals(side(tenge, "10080.01", kzt), stored.primary)
+        assertEquals(money("7620", amd), stored.original)
+    }
+
+    @Test
+    fun theAmbiguousCreditShowsItsGapAndIsApprovedOnceTheAccountIsKnown() {
+        val model = model()
+        model.setType(TransactionType.INCOME)
+        model.paste(AmountSlot.PRIMARY, "2 103,10")
+        model.openCurrency(AmountSlot.PRIMARY)
+        model.pickCurrency(CurrencyChoice.Stored(rub))
+        model.save(SaveAs.NEEDS_REVIEW)
+        assertEquals(money("2103.1", rub), stored.primary.money)
+        assertNull(stored.primary.accountId)
+
+        val id = stored.id
+        saved = SavedStateHandle()
+        val editor = model(EditorTarget.Existing(id))
+        editor.save(SaveAs.APPROVED)
+        assertEquals(Ask.Missing, editor.ask)
+        editor.dismiss()
+        editor.pickAccount(SideRole.PRIMARY, rubles)
+        editor.save(SaveAs.APPROVED)
 
         assertEquals(Review.APPROVED, stored.review)
-        assertEquals(side(drams, "7620", amd), stored.primary)
-        assertEquals(money("10072.38", kzt), stored.original)
-        assertEquals(setOf(EVENT), repository.events[stored.id])
+        assertEquals(side(rubles, "2103.1", rub), stored.primary)
     }
 
     @Test
@@ -544,6 +583,48 @@ class TransactionEditorViewModelTest {
     }
 
     // Stale saves.
+
+    @Test
+    fun theSettlementAloneIsSavedWithoutAQuestionAboutApproval() {
+        val model = model(existing(complete(Review.APPROVED)))
+
+        model.setSettlement(Settlement.SETTLED)
+
+        assertTrue(model.isDirty())
+        assertFalse(model.factsChanged())
+        model.save(SaveAs.KEEP)
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertEquals(Settlement.SETTLED, stored.settlement)
+        assertEquals(Review.APPROVED, stored.review)
+    }
+
+    @Test
+    fun theChosenSettlementSurvivesTheProcess() {
+        val target = existing(complete())
+        model(target).setSettlement(Settlement.PENDING)
+
+        val model = restarted(target)
+
+        assertEquals(Settlement.PENDING, model.values.settlement)
+        assertTrue(model.isDirty())
+    }
+
+    @Test
+    fun aSettlementChangedOnBothSidesIsAConflict() {
+        val model = model(existing(complete()))
+        model.setSettlement(Settlement.PENDING)
+        changeElsewhere { it.copy(settlement = Settlement.SETTLED) }
+        model.save(SaveAs.KEEP)
+
+        model.keepMine()
+
+        assertEquals(listOf(RebaseField.SETTLEMENT), model.rebaseOf()?.conflicts)
+        assertEquals(Settlement.SETTLED, stored.settlement)
+        model.choose(RebaseField.SETTLEMENT, Pick.FIRST)
+        model.confirmConflicts()
+        assertEquals(Settlement.PENDING, model.values.settlement)
+        assertEquals(Settlement.SETTLED, stored.settlement)
+    }
 
     private fun changeElsewhere(change: (Transaction) -> Transaction) {
         val now = repository.stored.single()

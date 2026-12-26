@@ -1,5 +1,9 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -7,8 +11,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.ui.MessageDialog
+import skobkin.bankrobber.ui.finance.NEW_CURRENCY_ROUTE
+import skobkin.bankrobber.ui.finance.PICKED_CURRENCY
+import skobkin.bankrobber.ui.finance.institutions.LeaveEffect
 import skobkin.bankrobber.ui.from
 
 const val TRANSACTIONS_ROUTE = "transactions"
@@ -16,9 +26,39 @@ const val TRANSACTIONS_ROUTE = "transactions"
 // Route arguments share the saved state of a screen's view model, hence the prefix.
 private const val TRANSACTION_ID = "routeTransaction"
 private const val DETAIL = "transaction/{$TRANSACTION_ID}"
+private const val EVENT_ID = "routeEvent"
+
+/** The editor: of a stored transaction, or of a new one, which may start from a notification. */
+internal const val EDITOR_ROUTE = "transaction-editor?$TRANSACTION_ID={$TRANSACTION_ID}&$EVENT_ID={$EVENT_ID}"
+
+private const val ATTACH = "attach-notification/{$TRANSACTION_ID}"
+private const val LINK = "link-transaction/{$EVENT_ID}"
+
+private fun editorRoute(id: String) = "transaction-editor?$TRANSACTION_ID=$id"
+
+internal fun linkTransactionRoute(eventId: String) = "link-transaction/$eventId"
+
+internal fun transactionRoute(id: String) = "transaction/$id"
+
+@Composable
+private fun linkModel(container: AppContainer, target: LinkTarget): LinkViewModel = viewModel(
+    factory = viewModelFactory {
+        initializer { LinkViewModel(container.finance, container.transactions, target) }
+    },
+)
+
+/** The editor of a new transaction. */
+internal fun newTransactionRoute(eventId: String? = null) =
+    "transaction-editor" + if (eventId == null) "" else "?$EVENT_ID=$eventId"
 
 /** The transaction list and the screens of one transaction. */
-fun NavGraphBuilder.transactionGraph(nav: NavController, container: AppContainer, onEvent: (String) -> Unit) {
+fun NavGraphBuilder.transactionGraph(
+    nav: NavController,
+    container: AppContainer,
+    onEvent: (String) -> Unit,
+    /** The history as a picker: it shows what is linked already and hands back the picked one. */
+    eventPicker: @Composable (linked: Set<String>, onPick: (String) -> Unit, onBack: () -> Unit) -> Unit,
+) {
     composable(TRANSACTIONS_ROUTE) { entry ->
         val model: TransactionListViewModel = viewModel(
             factory = viewModelFactory {
@@ -31,6 +71,7 @@ fun NavGraphBuilder.transactionGraph(nav: NavController, container: AppContainer
             model = model,
             onBack = { nav.from(entry) { popBackStack() } },
             onOpen = { id -> nav.from(entry) { navigate("transaction/$id") } },
+            onNew = { nav.from(entry) { navigate(newTransactionRoute()) } },
         )
     }
     composable(DETAIL) { entry ->
@@ -46,6 +87,75 @@ fun NavGraphBuilder.transactionGraph(nav: NavController, container: AppContainer
             model = model,
             onBack = { nav.from(entry) { popBackStack() } },
             onOpenEvent = { event -> nav.from(entry) { onEvent(event) } },
+            onEdit = { nav.from(entry) { navigate(editorRoute(id.value)) } },
+            onAttach = { nav.from(entry) { navigate("attach-notification/${id.value}") } },
+        )
+    }
+    composable(ATTACH) { entry ->
+        val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))
+        val link = linkModel(container, LinkTarget.Entry(id))
+        LeaveEffect(link) { nav.from(entry) { popBackStack() } }
+        eventPicker(link.marked, link::link) { nav.from(entry) { popBackStack() } }
+        MessageDialog(link.error, link::clearError)
+    }
+    composable(LINK) { entry ->
+        val eventId = checkNotNull(entry.arguments?.getString(EVENT_ID))
+        val link = linkModel(container, LinkTarget.Event(eventId))
+        val list: TransactionListViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer {
+                    TransactionListViewModel(
+                        container.finance,
+                        container.transactions,
+                        createSavedStateHandle(),
+                        ListFilter.ALL,
+                    )
+                }
+            },
+        )
+        LeaveEffect(link) { nav.from(entry) { popBackStack() } }
+        TransactionListScreen(
+            model = list,
+            onBack = { nav.from(entry) { popBackStack() } },
+            onOpen = link::link,
+            linked = link.marked,
+        )
+        MessageDialog(link.error, link::clearError)
+    }
+    composable(
+        EDITOR_ROUTE,
+        arguments = listOf(TRANSACTION_ID, EVENT_ID).map { navArgument(it) { nullable = true } },
+    ) { entry ->
+        val target = entry.arguments?.getString(TRANSACTION_ID)?.let { EditorTarget.Existing(TransactionId(it)) }
+            ?: EditorTarget.New(entry.arguments?.getString(EVENT_ID))
+        val locale = currentLocale()
+        val model: TransactionEditorViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer {
+                    TransactionEditorViewModel(
+                        container.finance,
+                        container.transactions,
+                        container.events,
+                        createSavedStateHandle(),
+                        target,
+                        decimalSeparator(locale),
+                    )
+                }
+            },
+        )
+        val picked by entry.savedStateHandle.getStateFlow<String?>(PICKED_CURRENCY, null)
+            .collectAsStateWithLifecycle()
+        LaunchedEffect(picked) {
+            picked?.let {
+                model.currencyCreated(CurrencyId(it))
+                entry.savedStateHandle[PICKED_CURRENCY] = null
+            }
+        }
+        TransactionEditorScreen(
+            model = model,
+            isNew = target is EditorTarget.New,
+            onDone = { nav.from(entry) { popBackStack() } },
+            onNewCurrency = { nav.from(entry) { navigate(NEW_CURRENCY_ROUTE) } },
         )
     }
 }

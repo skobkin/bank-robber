@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -36,6 +37,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.Review
@@ -49,9 +52,29 @@ import skobkin.bankrobber.ui.finance.FinanceContent
 import skobkin.bankrobber.ui.selectedMark
 
 @Composable
-fun TransactionListScreen(model: TransactionListViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    Screen(title = stringResource(R.string.transactions_title), onBack = onBack) { padding ->
-        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen) }
+fun TransactionListScreen(
+    model: TransactionListViewModel,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onNew: (() -> Unit)? = null,
+    /** With these, one is picked to link a notification to; they have it already. */
+    linked: Set<String>? = null,
+) {
+    Screen(
+        title = stringResource(if (linked == null) R.string.transactions_title else R.string.transaction_link_existing),
+        onBack = onBack,
+        actions = {
+            val state by model.state.collectAsStateWithLifecycle()
+            val ready = state as? FinanceState.Ready
+            if (onNew != null) {
+                TextButton(
+                    onClick = dropUnlessStarted(block = onNew),
+                    enabled = ready != null && model.canChange(ready),
+                ) { Text(stringResource(R.string.transaction_new)) }
+            }
+        },
+    ) { padding ->
+        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen, linked) }
     }
 }
 
@@ -60,6 +83,7 @@ private fun TransactionRows(
     model: TransactionListViewModel,
     ready: FinanceState.Ready,
     onOpen: (String) -> Unit,
+    linked: Set<String>?,
 ) {
     val state = rememberLazyListState()
     val locale = currentLocale()
@@ -102,8 +126,11 @@ private fun TransactionRows(
                     )
                 }
                 items(entries, key = { it.id }) { entry ->
+                    val taken = linked != null && entry.id in linked
+                    // What cannot be read cannot be picked: nothing shows what it is.
+                    val pickable = linked == null || !taken && entry is TransactionEntry.Readable
                     val open = Modifier.fillMaxWidth()
-                        .clickable(role = Role.Button) { onOpen(entry.id) }
+                        .clickable(enabled = pickable, role = Role.Button) { onOpen(entry.id) }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                     when (entry) {
@@ -115,6 +142,12 @@ private fun TransactionRows(
                         )
                         is TransactionEntry.Unreadable ->
                             Column(open) { Text(stringResource(R.string.transactions_unreadable_row)) }
+                    }
+                    if (taken) {
+                        Text(
+                            stringResource(R.string.transaction_already_linked),
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        )
                     }
                     HorizontalDivider()
                 }

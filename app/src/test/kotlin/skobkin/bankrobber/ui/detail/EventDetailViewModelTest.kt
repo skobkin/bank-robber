@@ -9,7 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.transactions.FakeEventLookups
@@ -74,5 +76,45 @@ class EventDetailViewModelTest {
         assertEquals(listOf("shown"), events.deleted)
         assertTrue(model.deleted)
         assertNull(model.linkedTransactions)
+    }
+
+    @Test
+    fun linkedTransactionsAreListedAndFollowChanges() {
+        val model = model()
+        assertEquals(emptyList<TransactionEntry>(), model.links)
+
+        val entry = transaction()
+        transactions.events[entry.id] = setOf("shown")
+        transactions.add(entry)
+
+        assertEquals(listOf(entry), model.links?.map { (it as TransactionEntry.Readable).stored.transaction })
+    }
+
+    @Test
+    fun aFailedLoadOfTheLinksSaysSo() {
+        transactions.failure = IllegalStateException()
+
+        val model = model()
+
+        assertNull(model.links)
+        assertTrue(model.linksFailed)
+    }
+
+    @Test
+    fun unlinkingKeepsBothAndRunsOnce() {
+        val entry = transaction()
+        transactions.events[entry.id] = setOf("shown")
+        transactions.add(entry)
+        val model = model()
+        val gate = CompletableDeferred<Unit>().also { transactions.gate = it }
+
+        model.unlink(entry.id.value)
+        model.unlink(entry.id.value)
+        gate.complete(Unit)
+
+        assertEquals(listOf("unlink shown"), transactions.calls)
+        assertEquals(emptyList<TransactionEntry>(), model.links)
+        assertEquals(1, transactions.stored.size)
+        assertTrue(events.deleted.isEmpty())
     }
 }

@@ -42,6 +42,7 @@ import skobkin.bankrobber.ui.finance.institutions.InstitutionListScreen
 import skobkin.bankrobber.ui.finance.institutions.InstitutionListViewModel
 import skobkin.bankrobber.ui.finance.sources.LinkedAppsScreen
 import skobkin.bankrobber.ui.finance.sources.LinkedAppsViewModel
+import skobkin.bankrobber.ui.finance.transactions.EDITOR_ROUTE
 import skobkin.bankrobber.ui.from
 
 /** Where the finance screens start. */
@@ -61,8 +62,10 @@ private const val APPS = "finance/institution/{$INSTITUTION_ID}/apps"
 private const val CURRENCIES = "finance/currencies"
 private const val CURRENCY_FORM = "finance/currency-form?$CURRENCY_ID={$CURRENCY_ID}"
 
-/** A currency made from the account form, on its way back there. */
-private const val PICKED_CURRENCY = "pickedCurrency"
+internal const val NEW_CURRENCY_ROUTE = "finance/currency-form"
+
+/** A currency made from the account form or the transaction editor, on its way back there. */
+internal const val PICKED_CURRENCY = "pickedCurrency"
 
 private fun institutionRoute(id: InstitutionId) = "finance/institution/${id.value}"
 private fun institutionFormRoute(id: InstitutionId) = "finance/institution-form?$INSTITUTION_ID=${id.value}"
@@ -171,7 +174,8 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
             onSaved = { id ->
                 nav.from(entry) {
                     val previous = previousBackStackEntry
-                    if (previous?.destination?.route == ACCOUNT_FORM) {
+                    val route = previous?.destination?.route
+                    if (previous != null && (route == ACCOUNT_FORM || route == EDITOR_ROUTE)) {
                         previous.savedStateHandle[PICKED_CURRENCY] = id.value
                     }
                     popBackStack()

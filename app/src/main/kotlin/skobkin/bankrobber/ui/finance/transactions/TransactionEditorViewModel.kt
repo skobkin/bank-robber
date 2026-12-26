@@ -18,6 +18,7 @@ import skobkin.bankrobber.finance.transactions.FormAmounts
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.Rebase
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
 import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.TransactionRefused
@@ -530,6 +531,13 @@ class TransactionEditorViewModel(
             val values = it.form.values.copy(occurrence = occurrence)
             it.copy(form = it.form.copy(values = values), ask = null)
         }
+        refused = null
+    }
+
+    /** No financial fact, so it asks neither about amounts nor about the approval. */
+    fun setSettlement(settlement: Settlement) {
+        if (changeable() == null) return
+        update { it.copy(form = it.form.copy(values = it.form.values.copy(settlement = settlement))) }
         refused = null
     }
 

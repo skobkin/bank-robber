@@ -20,12 +20,16 @@ import skobkin.bankrobber.ui.dashboard.DashboardScreen
 import skobkin.bankrobber.ui.dashboard.DashboardViewModel
 import skobkin.bankrobber.ui.detail.EventDetailScreen
 import skobkin.bankrobber.ui.detail.EventDetailViewModel
+import skobkin.bankrobber.ui.detail.TransactionActions
 import skobkin.bankrobber.ui.export.ExportScreen
 import skobkin.bankrobber.ui.export.ExportViewModel
 import skobkin.bankrobber.ui.finance.FINANCE_ROUTE
 import skobkin.bankrobber.ui.finance.financeGraph
 import skobkin.bankrobber.ui.finance.transactions.TRANSACTIONS_ROUTE
+import skobkin.bankrobber.ui.finance.transactions.linkTransactionRoute
+import skobkin.bankrobber.ui.finance.transactions.newTransactionRoute
 import skobkin.bankrobber.ui.finance.transactions.transactionGraph
+import skobkin.bankrobber.ui.finance.transactions.transactionRoute
 import skobkin.bankrobber.ui.history.HistoryScreen
 import skobkin.bankrobber.ui.history.HistoryViewModel
 
@@ -94,7 +98,12 @@ fun AppNavigation(container: AppContainer) {
                     }
                 },
             )
-            EventDetailScreen(model, history, onBack = { nav.from(entry) { popBackStack() } })
+            val actions = TransactionActions(
+                open = { nav.from(entry) { navigate(transactionRoute(it)) } },
+                create = { nav.from(entry) { navigate(newTransactionRoute(id)) } },
+                link = { nav.from(entry) { navigate(linkTransactionRoute(id)) } },
+            )
+            EventDetailScreen(model, history, actions, onBack = { nav.from(entry) { popBackStack() } })
         }
         composable(
             Route.EXPORT,
@@ -114,7 +123,14 @@ fun AppNavigation(container: AppContainer) {
             )
         }
         financeGraph(nav, container, context)
-        transactionGraph(nav, container, onEvent = { nav.navigate(Route.event(it)) })
+        transactionGraph(
+            nav,
+            container,
+            onEvent = { nav.navigate(Route.event(it)) },
+            eventPicker = { linked, onPick, onBack ->
+                HistoryScreen(history, onBack = onBack, onOpen = onPick, onExport = {}, linked = linked)
+            },
+        )
     }
 }
 

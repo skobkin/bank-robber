@@ -49,9 +49,10 @@ class TransactionListViewModel(
     finance: FinanceRepository,
     private val transactions: TransactionRepository,
     private val saved: SavedStateHandle,
+    defaultFilter: ListFilter? = null,
 ) : FinanceViewModel(finance) {
     /** Null until it is known whether something waits for review. */
-    var filter: ListFilter? by mutableStateOf(saved.get<String>(FILTER)?.let(ListFilter::valueOf))
+    var filter: ListFilter? by mutableStateOf(saved.get<String>(FILTER)?.let(ListFilter::valueOf) ?: defaultFilter)
         private set
 
     var list: TransactionList? by mutableStateOf(null)

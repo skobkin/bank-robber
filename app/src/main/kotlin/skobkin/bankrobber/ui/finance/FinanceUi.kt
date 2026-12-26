@@ -198,15 +198,17 @@ private fun EraseDialog(needsTick: Boolean, busy: Boolean, onConfirm: () -> Unit
 
 /**
  * A form with a save action. Leaving it asks first while [dirty], and is not possible during a save.
- * [content] is laid out in a scrolling column.
+ * [content] is laid out in a scrolling column. A form with several ways to save passes a [bottomBar]
+ * instead of [onSave].
  */
 @Composable
 fun FormScreen(
     title: String,
     model: FinanceViewModel,
     dirty: Boolean,
-    onSave: () -> Unit,
+    onSave: (() -> Unit)? = null,
     onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.(FinanceState.Ready) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -227,13 +229,16 @@ fun FormScreen(
         onBack = dropUnlessStarted(block = leave),
         actions = {
             val ready = state as? FinanceState.Ready
-            TextButton(
-                onClick = dropUnlessStarted(block = onSave),
-                enabled = ready != null && model.canChange(ready),
-            ) {
-                Text(stringResource(R.string.finance_save))
+            if (onSave != null) {
+                TextButton(
+                    onClick = dropUnlessStarted(block = onSave),
+                    enabled = ready != null && model.canChange(ready),
+                ) {
+                    Text(stringResource(R.string.finance_save))
+                }
             }
         },
+        bottomBar = bottomBar,
     ) { padding ->
         FinanceContent(model, padding) { ready ->
             Column(

@@ -49,7 +49,12 @@ import skobkin.bankrobber.ui.history.appName
 import skobkin.bankrobber.ui.linkWarning
 
 @Composable
-fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, onBack: () -> Unit) {
+fun EventDetailScreen(
+    model: EventDetailViewModel,
+    history: HistoryViewModel,
+    transactions: TransactionActions,
+    onBack: () -> Unit,
+) {
     val snapshot by history.history.collectAsStateWithLifecycle()
     val stored = remember(snapshot.events) { snapshot.events.firstOrNull { it.event.id == model.eventId } }
     val storage by history.status.collectAsStateWithLifecycle()
@@ -86,7 +91,7 @@ fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, on
         val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
         val problem = storage.problem
         if (stored != null) {
-            EventContent(model, stored, dirty, modifier)
+            EventContent(model, stored, dirty, transactions, modifier)
         } else {
             Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 if (problem != null) StorageProblemCard(problem, onRetry = history::retry)
@@ -136,9 +141,19 @@ fun EventDetailScreen(model: EventDetailViewModel, history: HistoryViewModel, on
 }
 
 @Composable
-private fun EventContent(model: EventDetailViewModel, stored: StoredEvent, dirty: Boolean, modifier: Modifier) {
+private fun EventContent(
+    model: EventDetailViewModel,
+    stored: StoredEvent,
+    dirty: Boolean,
+    transactions: TransactionActions,
+    modifier: Modifier,
+) {
     val fields = remember(stored.event) { detailFields(stored.event) }
     LazyColumn(modifier) {
+        item(key = "transactions") {
+            EventTransactions(model, transactions)
+            HorizontalDivider()
+        }
         item(key = "comment") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

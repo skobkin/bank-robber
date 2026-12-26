@@ -118,7 +118,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
 
         tap(hasText(TITLE) and hasClickAction())
         awaitText("Save comment")
-        tapIcon("Delete record")
+        tapIcon("Delete notification")
         awaitPart("1 transaction is linked to this notification.")
         tapInDialog("Delete")
 
@@ -232,7 +232,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
         awaitText("Financial data is read-only")
         tap(row())
 
-        awaitText("Unknown account")
+        awaitText("Cannot be read")
         for (action in listOf("Approve", "Ignore", "Delete")) {
             node(hasText(action) and hasClickAction()).assertIsNotEnabled()
         }
@@ -246,7 +246,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
 
         tap("History")
         tap(hasText(TITLE) and hasClickAction())
-        tapIcon("Delete record")
+        tapIcon("Delete notification")
 
         awaitPart("Transactions linked to notifications stay, but lose their source text.")
         tapInDialog("Delete")

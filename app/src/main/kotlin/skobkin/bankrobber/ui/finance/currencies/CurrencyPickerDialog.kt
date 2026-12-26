@@ -135,7 +135,7 @@ fun CurrencyPickerDialog(
 
 /** A dialog window does not take over the icon colors of the activity's system bars. */
 @Composable
-private fun SystemBarIcons() {
+internal fun SystemBarIcons() {
     val view = LocalView.current
     val dark = isSystemInDarkTheme()
     SideEffect {
