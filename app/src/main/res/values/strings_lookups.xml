@@ -29,5 +29,7 @@
     <string name="lookup_search">Search by name</string>
     <string name="lookup_close">Close the list</string>
     <string name="lookup_empty">Nothing to choose from.</string>
+    <string name="lookup_all_labels_on">Every label is on this transaction already.</string>
+    <string name="lookup_matching_labels_on">Every label that matches is on this transaction already.</string>
     <string name="lookup_no_match">No name matches.</string>
 </resources>

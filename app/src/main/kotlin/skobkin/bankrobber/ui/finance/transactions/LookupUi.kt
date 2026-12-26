@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -7,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.transactions.LookupItem
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupRef
 import skobkin.bankrobber.finance.transactions.LookupSource
@@ -48,6 +50,28 @@ internal fun pickerRows(
         }
         // A label that is there already cannot be added again.
         .filterNot { kind == LookupKind.LABEL && it.chosen }
+}
+
+/** What an empty picker says about a list that could be read. */
+@StringRes
+internal fun emptyPickerText(
+    state: LookupState,
+    kind: LookupKind,
+    type: TransactionType?,
+    chosen: List<LookupRef>,
+    query: String,
+): Int {
+    val offered = choices(kind, type, state)
+    fun isOn(item: LookupItem) = state.snapshot?.ref(item)?.let { ref -> chosen.any { it.isSameItem(ref) } } == true
+    val needle = searchFold(query.trim())
+    val matching = offered.filter { needle in searchFold(it.name) }
+    return when {
+        offered.isEmpty() -> R.string.lookup_empty
+        // Only labels are left out of the rows for being chosen.
+        kind != LookupKind.LABEL || matching.isEmpty() -> R.string.lookup_no_match
+        offered.all(::isOn) -> R.string.lookup_all_labels_on
+        else -> R.string.lookup_matching_labels_on
+    }
 }
 
 /** The current name if the list has the item, else the stored one. Without a source nothing is marked. */

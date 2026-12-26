@@ -2,9 +2,11 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.transactions.LookupFixtures
 import skobkin.bankrobber.finance.transactions.LookupItem
 import skobkin.bankrobber.finance.transactions.LookupKind
+import skobkin.bankrobber.finance.transactions.LookupSnapshot
 import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.finance.transactions.TransactionType
 
@@ -86,6 +88,21 @@ class LookupUiTest {
         )
         assertEquals(emptyList<Any>(), rows(LookupKind.PAYEE, query = "former"))
         assertEquals(emptyList<Any>(), rows(LookupKind.PAYEE, LookupState.NotConfigured))
+    }
+
+    private fun emptyText(chosen: List<String>, query: String = "", state: LookupState = available) =
+        emptyPickerText(state, LookupKind.LABEL, TransactionType.EXPENSE, chosen.map(LookupFixtures::ref), query)
+
+    @Test
+    fun anEmptyLabelPickerSaysWhetherAllAreOnAlreadyOrNothingMatches() {
+        val both = listOf("l01", "l02")
+
+        assertEquals(R.string.lookup_all_labels_on, emptyText(both))
+        assertEquals(R.string.lookup_no_match, emptyText(both, "nothing like it"))
+        assertEquals(R.string.lookup_no_match, emptyText(listOf("l01"), "nothing like it"))
+        // The one that matches is on already, another one is not.
+        assertEquals(R.string.lookup_matching_labels_on, emptyText(listOf("l01"), "travel"))
+        assertEquals(R.string.lookup_empty, emptyText(emptyList(), state = LookupState.Available(LookupSnapshot("s", emptyList()))))
     }
 
     @Test

@@ -115,8 +115,7 @@ internal fun LookupPickerDialog(model: TransactionEditorViewModel, kind: LookupK
                         state is LookupState.Unavailable && snapshot != null -> R.string.classification_outdated
                         state is LookupState.Unavailable -> R.string.classification_unavailable
                         rows.isNotEmpty() -> null
-                        pickerRows(state, kind, values.type, chosen, "").isEmpty() -> R.string.lookup_empty
-                        else -> R.string.lookup_no_match
+                        else -> emptyPickerText(state, kind, values.type, chosen, query)
                     }
                     if (notice != null) {
                         item(key = "notice") {
