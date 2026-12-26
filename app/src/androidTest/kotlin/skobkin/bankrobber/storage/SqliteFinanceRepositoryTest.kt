@@ -934,7 +934,7 @@ class SqliteFinanceRepositoryTest {
     }
 
     @Test
-    fun aDatabaseThatCannotBeOpenedIsReportedAsUnreadable() = test {
+    fun aLockedDatabaseIsReportedAsNotWritable() = test {
         val all = stored()
         val repository = open()
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { other ->
@@ -942,7 +942,7 @@ class SqliteFinanceRepositoryTest {
             other.beginTransaction()
             try {
                 repository.open()
-                assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
+                assertEquals(StorageProblem.NOT_WRITABLE, repository.problem)
                 assertTrue(runCatching { repository.update { it } }.isFailure)
             } finally {
                 other.endTransaction()

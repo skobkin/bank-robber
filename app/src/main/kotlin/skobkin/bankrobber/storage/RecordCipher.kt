@@ -5,7 +5,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** The names are part of what is authenticated, so they must never change. */
-enum class RecordPurpose { PAYLOAD, COMMENT, INSTITUTION, ACCOUNT, CARD, CURRENCY }
+enum class RecordPurpose { PAYLOAD, COMMENT, INSTITUTION, ACCOUNT, CARD, CURRENCY, TRANSACTION }
 
 /**
  * AES-GCM for single database values. A value only decrypts for the record and purpose it was written

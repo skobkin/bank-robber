@@ -3,6 +3,7 @@ package skobkin.bankrobber.storage
 import android.content.Context
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import skobkin.bankrobber.finance.FinanceCatalog
 import java.io.Closeable
 import java.io.File
+import javax.crypto.AEADBadTagException
 
 /**
  * The [FinanceDatabase], its key and the committed catalog, shared by the repositories that use them.
@@ -29,8 +31,8 @@ internal class FinanceStore(
     private val databaseFile: File,
     private val keys: KeySource,
     private val io: CoroutineDispatcher,
+    private val helper: FinanceDatabase = FinanceDatabase(context, databaseFile.absolutePath),
 ) {
-    private val helper = FinanceDatabase(context, databaseFile.absolutePath)
     private val mutex = Mutex()
     private var cipher: RecordCipher? = null
 
@@ -100,7 +102,7 @@ internal class FinanceStore(
     /** Never throws. */
     private suspend fun load() {
         mutableState.value = try {
-            read(helper.writableDatabase).also { failure = null }
+            read(openDatabase()).also { failure = null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -110,10 +112,48 @@ internal class FinanceStore(
         }
     }
 
+    /** Opening may write, for an upgrade, so it can fail for lack of space as a change does. */
+    private fun openDatabase(): SQLiteDatabase = try {
+        writing { helper.open() }
+    } catch (e: SQLiteException) {
+        // Android has no type of its own for a file it may only read.
+        if (databaseFile.isFile && !databaseFile.canWrite()) throw NotWritableException(e)
+        throw e
+    }
+
     private suspend fun read(db: SQLiteDatabase): FinanceState.Ready {
         // Before any record is judged: without the key none of them says anything about itself.
         if (hasRecords(db)) existingCipher()
+        probeKeyOnTransactions(db)
         return readCatalog(db)
+    }
+
+    /**
+     * Transactions are not read here, but one is decrypted to learn whether the key works, which an
+     * empty catalog would not tell. A bad record says nothing about the key, so a few may be tried.
+     */
+    private suspend fun probeKeyOnTransactions(db: SQLiteDatabase) {
+        val rowIds = db.query(TRANSACTIONS, arrayOf("rowid"), null, null, null, null, null, "$PROBES").use {
+            buildList { while (it.moveToNext()) add(it.getLong(0)) }
+        }
+        for (rowId in rowIds) {
+            val (id, payload) = sealedTransaction(db, rowId) ?: continue
+            try {
+                decrypt(payload, RecordPurpose.TRANSACTION, id)
+                return
+            } catch (_: AEADBadTagException) {
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    /** The ID and payload of one row, null when it cannot be fetched. */
+    private fun sealedTransaction(db: SQLiteDatabase, rowId: Long): Pair<String, ByteArray>? = try {
+        db.query(TRANSACTIONS, arrayOf("id", "payload"), "rowid = $rowId", null, null, null, null).use {
+            if (it.moveToFirst()) it.getString(0) to it.getBlob(1) else null
+        }
+    } catch (_: RuntimeException) {
+        null
     }
 
     private fun hasRecords(db: SQLiteDatabase): Boolean =
@@ -184,8 +224,11 @@ internal class FinanceStore(
     }
 
     private companion object {
+        const val TRANSACTIONS = "transactions"
+        const val PROBES = 8
+
         /** Every table with encrypted records. While one has a row, the key is needed and never replaced. */
-        val ENCRYPTED_TABLES = Table.entries.map { it.sqlName }
+        val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS
         const val ATTEMPTS = 3
         const val RETRY_BACKOFF_MILLIS = 100L
     }

@@ -3,17 +3,41 @@ package skobkin.bankrobber.storage
 import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 
 private const val RESTRICT = "ON DELETE RESTRICT ON UPDATE RESTRICT"
 
 /**
- * One row per entity, its payload encrypted. Only the random IDs that tie the rows together are in
- * the clear, so that the database itself can hold them together.
+ * One row per entity or transaction, its payload encrypted. In the clear are the random IDs that tie
+ * the rows together, so that the database itself can hold them together, and of transactions also
+ * what lists are sorted and filtered by.
  */
-internal class FinanceDatabase(context: Context, path: String) :
+internal open class FinanceDatabase(context: Context, path: String) :
     // The default error handler deletes a corrupt database; this one leaves the file alone.
-    SQLiteOpenHelper(context, path, null, 1, DatabaseErrorHandler { }) {
+    SQLiteOpenHelper(context, path, null, 2, DatabaseErrorHandler { }) {
+    private var failure: SQLiteException? = null
+
+    /**
+     * As [getWritableDatabase], but throws what made creating or upgrading fail. SQLite may have rolled
+     * back by itself then, after which the helper's own rollback fails and would be all that shows.
+     */
+    fun open(): SQLiteDatabase {
+        failure = null
+        return try {
+            writableDatabase
+        } catch (e: SQLiteException) {
+            throw failure ?: e
+        }
+    }
+
+    private fun remembering(write: () -> Unit) = try {
+        write()
+    } catch (e: SQLiteException) {
+        failure = e
+        throw e
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         // Rollback journal, and every commit is synced before the change returns.
@@ -21,7 +45,7 @@ internal class FinanceDatabase(context: Context, path: String) :
         db.execSQL("PRAGMA synchronous = FULL")
     }
 
-    override fun onCreate(db: SQLiteDatabase) {
+    override fun onCreate(db: SQLiteDatabase) = remembering {
         db.execSQL("CREATE TABLE institutions (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         db.execSQL("CREATE TABLE currencies (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         db.execSQL(
@@ -46,7 +70,63 @@ internal class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX accounts_currency ON accounts (currency_id)")
         db.execSQL("CREATE INDEX cards_institution ON cards (institution_id)")
         db.execSQL("CREATE INDEX card_accounts_account ON card_accounts (account_id, institution_id)")
+        createVersion2(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    /** The helper runs this in one transaction with the version number, so it happens as a whole or not at all. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        remembering { createVersion2(db) }
+
+    /** Only adds to version 1: no existing row is read or written. */
+    protected open fun createVersion2(db: SQLiteDatabase) {
+        // What the keys of transactions refer to, so that the currency of a used account cannot change.
+        db.execSQL("CREATE UNIQUE INDEX accounts_id_currency ON accounts (id, currency_id)")
+        db.execSQL(
+            "CREATE TABLE transactions (id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, " +
+                "review TEXT NOT NULL CHECK (review IN ('DRAFT', 'NEEDS_REVIEW', 'APPROVED', 'IGNORED')), " +
+                "day INTEGER NOT NULL, occurred_at INTEGER NOT NULL, " +
+                "account_id TEXT, currency_id TEXT REFERENCES currencies(id) $RESTRICT, " +
+                "card_id TEXT REFERENCES cards(id) $RESTRICT, " +
+                "to_account_id TEXT, to_currency_id TEXT REFERENCES currencies(id) $RESTRICT, " +
+                "to_card_id TEXT REFERENCES cards(id) $RESTRICT, " +
+                "original_currency_id TEXT REFERENCES currencies(id) $RESTRICT, " +
+                "payload BLOB NOT NULL, " +
+                // A key with a null column is not checked, so an account must not come without a currency.
+                "CHECK (account_id IS NULL OR currency_id IS NOT NULL), " +
+                "CHECK (to_account_id IS NULL OR to_currency_id IS NOT NULL), " +
+                "CHECK (account_id IS NULL OR to_account_id IS NULL OR account_id <> to_account_id), " +
+                "FOREIGN KEY (account_id, currency_id) REFERENCES accounts(id, currency_id) $RESTRICT, " +
+                "FOREIGN KEY (to_account_id, to_currency_id) REFERENCES accounts(id, currency_id) $RESTRICT)",
+        )
+        // No key into the database of events: it is a file of its own.
+        db.execSQL(
+            "CREATE TABLE transaction_events (" +
+                "transaction_id TEXT NOT NULL REFERENCES transactions(id) $RESTRICT, " +
+                "event_id TEXT NOT NULL, PRIMARY KEY (transaction_id, event_id))",
+        )
+        db.execSQL(
+            "CREATE TABLE transaction_relations (" +
+                "from_id TEXT NOT NULL REFERENCES transactions(id) $RESTRICT, " +
+                "to_id TEXT NOT NULL REFERENCES transactions(id) $RESTRICT, " +
+                "kind TEXT NOT NULL CHECK (kind IN ('FEE', 'REFUND', 'REVERSAL', 'RELATED')), " +
+                "PRIMARY KEY (from_id, to_id), CHECK (from_id <> to_id), " +
+                "CHECK (kind <> 'RELATED' OR from_id < to_id))",
+        )
+        // One relation for a pair, whichever way round it is.
+        db.execSQL(
+            "CREATE UNIQUE INDEX transaction_relations_pair " +
+                "ON transaction_relations (min(from_id, to_id), max(from_id, to_id))",
+        )
+        db.execSQL("CREATE INDEX transaction_relations_to ON transaction_relations (to_id)")
+        db.execSQL("CREATE INDEX transaction_events_event ON transaction_events (event_id)")
+        db.execSQL("CREATE INDEX transactions_day ON transactions (day, occurred_at, id)")
+        db.execSQL("CREATE INDEX transactions_review ON transactions (review, day, occurred_at, id)")
+        db.execSQL("CREATE INDEX transactions_account ON transactions (account_id, currency_id)")
+        db.execSQL("CREATE INDEX transactions_to_account ON transactions (to_account_id, to_currency_id)")
+        db.execSQL("CREATE INDEX transactions_currency ON transactions (currency_id)")
+        db.execSQL("CREATE INDEX transactions_to_currency ON transactions (to_currency_id)")
+        db.execSQL("CREATE INDEX transactions_original_currency ON transactions (original_currency_id)")
+        db.execSQL("CREATE INDEX transactions_card ON transactions (card_id)")
+        db.execSQL("CREATE INDEX transactions_to_card ON transactions (to_card_id)")
+    }
 }
