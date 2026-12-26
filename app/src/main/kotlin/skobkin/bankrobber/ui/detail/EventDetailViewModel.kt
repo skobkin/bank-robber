@@ -24,7 +24,7 @@ private const val DRAFT = "commentDraft"
 class EventDetailViewModel(
     val eventId: String,
     private val events: EventRepository,
-    finance: FinanceRepository,
+    private val finance: FinanceRepository,
     private val transactions: TransactionRepository,
     private val saved: SavedStateHandle,
 ) : ActionViewModel() {
@@ -51,6 +51,20 @@ class EventDetailViewModel(
 
     fun retryLinks() {
         viewModelScope.launch { loadLinks() }
+    }
+
+    /** Also opens the finance storage again, which the links need. */
+    fun retryFinance() {
+        viewModelScope.launch {
+            try {
+                finance.retry()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The state says what is wrong.
+            }
+            loadLinks()
+        }
     }
 
     private suspend fun loadLinks() {

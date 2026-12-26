@@ -1,5 +1,9 @@
 package skobkin.bankrobber.ui.detail
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +31,9 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.ConfirmDialog
+import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.ui.finance.institutions.SectionTitle
+import skobkin.bankrobber.ui.finance.problemTitle
 import skobkin.bankrobber.ui.finance.transactions.amountsText
 import skobkin.bankrobber.ui.finance.transactions.id
 import skobkin.bankrobber.ui.finance.transactions.reviewText
@@ -46,9 +52,23 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(stringResource(R.string.transactions_title))
+        val problem = (finance as? FinanceState.Unavailable)?.problem
+        if (problem != null) {
+            Text(stringResource(problemTitle(problem)))
+            // A lost key does not come back by trying again.
+            if (problem != StorageProblem.KEY_LOST) {
+                TextButton(onClick = model::retryFinance) { Text(stringResource(R.string.retry)) }
+            }
+            return@Column
+        }
         if (model.linksFailed) {
             Text(stringResource(R.string.transactions_failed_load))
             TextButton(onClick = model::retryLinks) { Text(stringResource(R.string.retry)) }
+        } else if (ready == null || links == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+                Text(stringResource(R.string.transactions_loading))
+            }
         }
         if (ready == null || links == null) return@Column
         for (entry in links) {

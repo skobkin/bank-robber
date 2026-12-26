@@ -5,12 +5,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
@@ -116,5 +118,20 @@ class EventDetailViewModelTest {
         assertEquals(emptyList<TransactionEntry>(), model.links)
         assertEquals(1, transactions.stored.size)
         assertTrue(events.deleted.isEmpty())
+    }
+
+    @Test
+    fun anUnavailableStorageIsOpenedAgainOnRequest() {
+        finance.stored = FinanceState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
+        transactions.failure = IllegalStateException()
+        val model = model()
+        assertTrue(model.linksFailed)
+
+        transactions.failure = null
+        model.retryFinance()
+
+        assertEquals(1, finance.retries)
+        assertFalse(model.linksFailed)
+        assertEquals(emptyList<TransactionEntry>(), model.links)
     }
 }

@@ -141,17 +141,21 @@ fun FinanceContent(
 
 @Composable
 private fun ProblemCard(problem: StorageProblem, model: FinanceViewModel, onErase: (() -> Unit)?) {
-    val (title, body) = when (problem) {
-        StorageProblem.KEY_LOST ->
-            R.string.finance_key_lost_title to R.string.finance_key_lost_body
-        StorageProblem.KEYSTORE_UNAVAILABLE ->
-            R.string.finance_keystore_title to R.string.finance_keystore_body
-        StorageProblem.DATABASE_UNAVAILABLE ->
-            R.string.finance_database_title to R.string.finance_database_body
-        StorageProblem.NOT_WRITABLE ->
-            R.string.finance_not_writable_title to R.string.finance_not_writable_body
+    val body = when (problem) {
+        StorageProblem.KEY_LOST -> R.string.finance_key_lost_body
+        StorageProblem.KEYSTORE_UNAVAILABLE -> R.string.finance_keystore_body
+        StorageProblem.DATABASE_UNAVAILABLE -> R.string.finance_database_body
+        StorageProblem.NOT_WRITABLE -> R.string.finance_not_writable_body
     }
-    AttentionCard(title, body) { ProblemActions(model, onErase) }
+    AttentionCard(problemTitle(problem), body) { ProblemActions(model, onErase) }
+}
+
+/** What the finance screens call each failure of the storage. */
+internal fun problemTitle(problem: StorageProblem): Int = when (problem) {
+    StorageProblem.KEY_LOST -> R.string.finance_key_lost_title
+    StorageProblem.KEYSTORE_UNAVAILABLE -> R.string.finance_keystore_title
+    StorageProblem.DATABASE_UNAVAILABLE -> R.string.finance_database_title
+    StorageProblem.NOT_WRITABLE -> R.string.finance_not_writable_title
 }
 
 @Composable
@@ -214,15 +218,21 @@ fun FormScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val leave = {
         // During a save it is too late to discard and too early to know that the text is safe.
         if (!model.busy) {
-            if (dirty) confirmDiscard = true else onBack()
+            if (dirty) {
+                // Or the keyboard comes back with the form, and what is below it moves.
+                focusManager.clearFocus()
+                confirmDiscard = true
+            } else {
+                onBack()
+            }
         }
     }
     BackHandler(enabled = dirty || model.busy, onBack = leave)
     val refusalFocus = remember { RefusalFocus(model.refusals) }
-    val focusManager = LocalFocusManager.current
 
     // The form still takes taps while it fades out, when what was typed may have been discarded.
     Screen(
