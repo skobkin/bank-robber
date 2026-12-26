@@ -91,7 +91,7 @@ class AmountField private constructor(
      * resembles the old text looks like typing. Identical text pasted over itself cannot be told from
      * a moved cursor and changes nothing.
      */
-    fun edited(newText: String, replaced: Int = 0): AmountField {
+    fun edited(newText: String, replaced: Int): AmountField {
         if (newText == text) return this
         val selected = replaced.coerceIn(0, text.length)
         val shortest = minOf(text.length, newText.length)

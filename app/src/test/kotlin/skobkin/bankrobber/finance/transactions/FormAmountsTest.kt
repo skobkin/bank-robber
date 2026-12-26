@@ -10,8 +10,8 @@ import java.math.BigDecimal
 /** No action can get a [Transaction] from a form with an open question or with invalid input. */
 class FormAmountsTest {
     private val empty = AmountField.of(null, ',')
-    private val pasted = empty.edited("1,234")
-    private val invalid = empty.edited("-1")
+    private val pasted = empty.edited("1,234", replaced = 0)
+    private val invalid = empty.edited("-1", replaced = 0)
 
     private fun AmountField.restored() =
         Json.decodeFromString(AmountField.serializer(), Json.encodeToString(AmountField.serializer(), this))
@@ -114,7 +114,7 @@ class FormAmountsTest {
 
     @Test
     fun theTextFormHidesTheAmounts() {
-        val shown = confirm(empty.edited("987"), empty, empty).toString()
+        val shown = confirm(empty.edited("987", replaced = 0), empty, empty).toString()
         assertFalse(shown.contains("987"))
     }
 }

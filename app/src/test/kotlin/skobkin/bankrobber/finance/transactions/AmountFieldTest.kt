@@ -15,9 +15,9 @@ class AmountFieldTest {
     private val asked = AmountReading.Unresolved(BigDecimal("1.234"), BigDecimal("1234"))
 
     private fun AmountField.typed(text: String): AmountField =
-        text.fold(this) { field, char -> field.edited(field.text + char) }
+        text.fold(this) { field, char -> field.edited(field.text + char, replaced = 0) }
 
-    private fun pasted(text: String) = empty.edited(text)
+    private fun pasted(text: String) = empty.edited(text, replaced = 0)
 
     /** As after the process was recreated. */
     private fun AmountField.restored() =
@@ -84,21 +84,22 @@ class AmountFieldTest {
     @Test
     fun anAnswerLapsesWithAnyChange() {
         val answered = pasted("1,234").answered(grouped = false)
-        assertEquals(asked, answered.edited("1,23").typed("4").read())
-        assertEquals(exact("1.235"), answered.edited("1,23").typed("5").edited("1,235").run {
+        assertEquals(asked, answered.edited("1,23", replaced = 0).typed("4").read())
+        val retyped = answered.edited("1,23", replaced = 0).typed("5")
+        assertEquals(exact("1.235"), retyped.edited("1,235", replaced = 0).run {
             assertEquals(AmountReading.Unresolved(BigDecimal("1.235"), BigDecimal("1235")), read())
             answered(false).read()
         })
-        assertEquals(exact("1.234"), answered.edited("1,234").read())
+        assertEquals(exact("1.234"), answered.edited("1,234", replaced = 0).read())
     }
 
     @Test
     fun thePasteMarkStaysUntilEverythingIsReplacedByTyping() {
         assertEquals(asked, pasted("1,23").typed("4").read())
-        assertEquals(asked, pasted("11,234").edited("1,234").read())
-        assertEquals(exact("1.234"), pasted("55").edited("").typed("1,234").read())
-        assertEquals(exact("1.234"), pasted("55").edited("1").typed(",234").read())
-        assertEquals(asked, empty.typed("14").edited("1,234").read())
+        assertEquals(asked, pasted("11,234").edited("1,234", replaced = 0).read())
+        assertEquals(exact("1.234"), pasted("55").edited("", replaced = 0).typed("1,234").read())
+        assertEquals(exact("1.234"), pasted("55").edited("1", replaced = 0).typed(",234").read())
+        assertEquals(asked, empty.typed("14").edited("1,234", replaced = 0).read())
     }
 
     /** Selects the whole text and pastes [text] over it. */
@@ -124,10 +125,10 @@ class AmountFieldTest {
     fun typingAndDeletingOverASelectionAsksNothing() {
         val stored = AmountField.of(BigDecimal("1234"), ',')
         // A comma typed into the stored amount.
-        assertEquals(exact("1.234"), stored.edited("1,234").read())
+        assertEquals(exact("1.234"), stored.edited("1,234", replaced = 0).read())
         assertEquals(exact("154"), stored.edited("154", replaced = 2).read())
         assertEquals(exact("14"), stored.edited("14", replaced = 2).read())
-        assertEquals(exact("123"), stored.edited("123").read())
+        assertEquals(exact("123"), stored.edited("123", replaced = 0).read())
         assertEquals(exact("5"), stored.edited("5", replaced = 4).read())
     }
 
@@ -158,8 +159,9 @@ class AmountFieldTest {
                 assertEquals(AmountReading.Exact(amount), field.read())
                 assertEquals(AmountReading.Exact(amount), field.restored().read())
                 // Retyped and pasted identically, it is still the stored amount.
-                assertEquals(AmountReading.Exact(amount), field.edited("").typed(field.text).read())
-                assertEquals(AmountReading.Exact(amount), field.edited("").edited(field.text).read())
+                assertEquals(AmountReading.Exact(amount), field.edited("", replaced = 0).typed(field.text).read())
+                val pastedAgain = field.edited("", replaced = 0).edited(field.text, replaced = 0)
+                assertEquals(AmountReading.Exact(amount), pastedAgain.read())
             }
         }
         assertEquals(AmountReading.Empty, empty.read())
@@ -171,7 +173,7 @@ class AmountFieldTest {
         val field = AmountField.of(BigDecimal("1.234"), ',')
         assertEquals(
             AmountReading.Unresolved(BigDecimal("5.678"), BigDecimal("5678")),
-            field.edited("5,678").read(),
+            field.edited("5,678", replaced = 0).read(),
         )
     }
 
@@ -179,7 +181,7 @@ class AmountFieldTest {
     fun invalidInputStaysInvalidAndCanBeCleared() {
         val field = pasted("-1")
         assertEquals(AmountReading.Invalid(AmountFault.SIGN), field.read())
-        assertEquals(AmountReading.Empty, field.edited("").read())
+        assertEquals(AmountReading.Empty, field.edited("", replaced = 0).read())
     }
 
     @Test
