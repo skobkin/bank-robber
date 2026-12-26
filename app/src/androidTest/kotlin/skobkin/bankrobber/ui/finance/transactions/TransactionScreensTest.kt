@@ -218,7 +218,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
         await(row("This entry cannot be read"))
         tap(row("This entry cannot be read"))
 
-        awaitPart("This entry is stored but cannot be read.")
+        awaitPart("This transaction is stored but cannot be read.")
         for (action in listOf("Approve", "Ignore", "Delete")) rule.onNode(hasText(action)).assertDoesNotExist()
     }
 

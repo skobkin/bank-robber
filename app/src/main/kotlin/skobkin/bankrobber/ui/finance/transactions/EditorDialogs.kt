@@ -26,6 +26,7 @@ import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -127,6 +128,8 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                     onDismiss = model::dismiss,
                     enabled = enabled,
                 )
+            } else {
+                CloseUnshown(model)
             }
         }
         is Ask.PickCurrency -> {
@@ -191,7 +194,10 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             confirmButton = {},
             dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
-        is Ask.Conflicts -> model.rebaseOf()?.let { ConflictDialog(model, ask, it, preview, catalog, enabled) }
+        is Ask.Conflicts -> {
+            val moved = model.rebaseOf()
+            if (moved == null) CloseUnshown(model) else ConflictDialog(model, ask, moved, preview, catalog, enabled)
+        }
         Ask.Gone -> AlertDialog(
             onDismissRequest = model::dismiss,
             text = {
@@ -208,6 +214,12 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** A dialog that cannot be shown must not stay open: saving waits for it. */
+@Composable
+private fun CloseUnshown(model: TransactionEditorViewModel) {
+    LaunchedEffect(model.busy) { model.dismiss() }
 }
 
 /** An answer in a dialog. Not a pill: that cuts off the corners of a text that wraps. */
@@ -250,8 +262,12 @@ private fun AccountCurrencyDialog(
     preview: Transaction,
     catalog: FinanceCatalog,
 ) {
-    val account = catalog.accounts[ask.account] ?: return
-    val change = chooseAccount(preview, ask.role, account) as? AccountChange.NeedsChoice ?: return
+    val account = catalog.accounts[ask.account]
+    val change = account?.let { chooseAccount(preview, ask.role, it) as? AccountChange.NeedsChoice }
+    if (account == null || change == null) {
+        CloseUnshown(model)
+        return
+    }
     val money = side.money
     val original = preview.original
     AlertDialog(

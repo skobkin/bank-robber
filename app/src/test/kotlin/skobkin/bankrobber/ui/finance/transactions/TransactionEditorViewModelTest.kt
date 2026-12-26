@@ -10,6 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import skobkin.bankrobber.R
+import skobkin.bankrobber.storage.ReadOnlyCatalogException
+import skobkin.bankrobber.finance.transactions.TransactionViolation
+import skobkin.bankrobber.finance.transactions.TransactionRefused
+import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.finance.EntityKind
+import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountReading
 import skobkin.bankrobber.finance.transactions.AmountSlot
@@ -85,6 +93,16 @@ class TransactionEditorViewModelTest {
     private fun TransactionEditorViewModel.type(slot: AmountSlot, text: String) {
         amount(slot, "", form.amount(slot).text.length)
         for (end in 1..text.length) assertTrue(amount(slot, text.take(end), 0))
+    }
+
+    private fun TransactionEditorViewModel.take(role: SideRole, account: AccountId?) {
+        openAccount(role)
+        pickAccount(role, account)
+    }
+
+    private fun TransactionEditorViewModel.takeCard(role: SideRole, card: CardId?) {
+        openCard(role)
+        pickCard(role, card)
     }
 
     private fun exact(value: String) = AmountReading.Exact(BigDecimal(value))
@@ -205,54 +223,113 @@ class TransactionEditorViewModelTest {
 
     // Unresolved and invalid amounts.
 
-    /** Every action that uses amounts, with what it needs to be offered. */
-    private val actions: List<Pair<String, (TransactionEditorViewModel) -> Unit>> = listOf(
-        "same amount" to { it.copyAmount() },
-        "account picker" to { it.openAccount(SideRole.PRIMARY) },
-        "account of the same currency" to { it.pickAccount(SideRole.PRIMARY, drams) },
-        "account of another currency" to { it.pickAccount(SideRole.PRIMARY, tenge) },
-        "no account" to { it.pickAccount(SideRole.PRIMARY, null) },
-        "destination account" to { it.pickAccount(SideRole.DESTINATION, rubles) },
-        "move to original" to { it.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL) },
-        "currency" to { it.openCurrency(AmountSlot.ORIGINAL) },
-        "no currency" to { it.clearCurrency(AmountSlot.ORIGINAL) },
-        "expense" to { it.setType(TransactionType.EXPENSE) },
-        "income" to { it.setType(TransactionType.INCOME) },
-        "save draft" to { it.save(SaveAs.DRAFT) },
-        "save for review" to { it.save(SaveAs.NEEDS_REVIEW) },
-        "save" to { it.save(SaveAs.KEEP) },
-        "approve" to { it.save(SaveAs.APPROVED) },
+    private fun transferEntry() = transaction(
+        type = TransactionType.TRANSFER,
+        primary = side(drams, "100", amd),
+        destination = side(rubles, "20", rub),
     )
+
+    /** [prepare] opens what the action is offered in, while the amounts are still fine. */
+    private class Action(
+        val name: String,
+        val entry: (() -> Transaction)? = null,
+        val prepare: (TransactionEditorViewModel) -> Unit = {},
+        val run: (TransactionEditorViewModel) -> Unit,
+    )
+
+    /** Every action that uses amounts. */
+    private fun actions(): List<Action> {
+        fun picker(role: SideRole): (TransactionEditorViewModel) -> Unit = { it.openAccount(role) }
+        val bare = { transaction(primary = side(drams, "100", amd)).copy(type = null) }
+        return listOf(
+            Action("same amount") { it.copyAmount() },
+            Action("account picker") { it.openAccount(SideRole.PRIMARY) },
+            Action("account of the same currency", prepare = picker(SideRole.PRIMARY)) {
+                it.pickAccount(SideRole.PRIMARY, drams)
+            },
+            Action("account of another currency", prepare = picker(SideRole.PRIMARY)) {
+                it.pickAccount(SideRole.PRIMARY, tenge)
+            },
+            Action("no account", prepare = picker(SideRole.PRIMARY)) { it.pickAccount(SideRole.PRIMARY, null) },
+            Action("destination account", prepare = picker(SideRole.DESTINATION)) {
+                it.pickAccount(SideRole.DESTINATION, rubles)
+            },
+            Action("move to original", prepare = {
+                it.openAccount(SideRole.PRIMARY)
+                it.pickAccount(SideRole.PRIMARY, tenge)
+            }) { it.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL) },
+            Action("currency") { it.openCurrency(AmountSlot.ORIGINAL) },
+            Action("picked currency", prepare = { it.openCurrency(AmountSlot.ORIGINAL) }) {
+                it.pickCurrency(CurrencyChoice.Stored(amd))
+            },
+            Action("no currency") { it.clearCurrency(AmountSlot.ORIGINAL) },
+            Action("expense") { it.setType(TransactionType.EXPENSE) },
+            Action("income") { it.setType(TransactionType.INCOME) },
+            Action("transfer", entry = bare) { it.setType(TransactionType.TRANSFER) },
+            Action("which side", entry = bare, prepare = { it.setType(TransactionType.TRANSFER) }) {
+                it.answerSide(SideRole.PRIMARY)
+            },
+            Action("confirmed clearing", prepare = { it.setType(TransactionType.EXPENSE) }) { it.confirmClear() },
+            Action("keep my changes", prepare = {
+                it.text(TransactionText.MERCHANT, "Mine")
+                changeElsewhere { stored -> stored.copy(notes = "Theirs") }
+                it.save(SaveAs.KEEP)
+                assertEquals(Ask.Stale, it.ask)
+            }) { it.keepMine() },
+            Action("save draft") { it.save(SaveAs.DRAFT) },
+            Action("save for review") { it.save(SaveAs.NEEDS_REVIEW) },
+            Action("save") { it.save(SaveAs.KEEP) },
+            Action("approve") { it.save(SaveAs.APPROVED) },
+        )
+    }
 
     @Test
     fun anOpenQuestionOrABadAmountStopsEveryActionAndPointsAtTheField() {
-        val entry = transaction(
-            type = TransactionType.TRANSFER,
-            primary = side(drams, "100", amd),
-            destination = side(rubles, "20", rub),
-        )
         for (slot in AmountSlot.entries) {
             for (text in listOf("1,234", "1.2.3")) {
-                for ((name, action) in actions) {
+                for (action in actions()) {
                     repository.stored.clear()
                     saved = SavedStateHandle()
+                    val entry = action.entry?.invoke() ?: transferEntry()
                     val target = existing(entry)
-                    model(target).paste(slot, text)
+                    model(target).also(action.prepare).paste(slot, text)
                     val model = restarted(target)
                     val before = model.editing
                     val refusals = model.refusals
+                    val saves = repository.saves.size
 
-                    action(model)
+                    action.run(model)
 
-                    val case = "$name, $slot, $text"
+                    val case = "${action.name}, $slot, $text"
                     assertEquals(case, before?.form, model.form)
-                    assertNull(case, model.ask)
+                    assertTrue(case, model.ask == null || model.ask == before?.ask)
                     assertEquals(case, slot, model.attention)
                     assertTrue(case, model.refusals > refusals)
-                    assertTrue(case, repository.saves.isEmpty())
+                    assertEquals(case, saves, repository.saves.size)
                 }
             }
         }
+    }
+
+    @Test
+    fun aPasteAfterTheAppChangedTheTextIsAskedToo() {
+        val entry = transaction(
+            type = TransactionType.TRANSFER,
+            primary = side(rubles, "100", rub),
+            destination = side(moreRubles, null, rub),
+        )
+        val model = model(existing(entry))
+        model.copyAmount()
+        assertEquals("100", model.form.destination.text)
+
+        // The cursor is at the end of the text the app put there: nothing is replaced.
+        model.amount(AmountSlot.DESTINATION, "100,234", 0)
+        assertTrue(model.reading(AmountSlot.DESTINATION) is AmountReading.Unresolved)
+        model.answer(AmountSlot.DESTINATION, grouped = false)
+        model.copyAmount()
+        model.paste(AmountSlot.DESTINATION, "1,234")
+
+        assertTrue(model.reading(AmountSlot.DESTINATION) is AmountReading.Unresolved)
     }
 
     @Test
@@ -304,7 +381,7 @@ class TransactionEditorViewModelTest {
         val model = model()
         model.type(AmountSlot.PRIMARY, "7620")
 
-        model.pickAccount(SideRole.PRIMARY, drams)
+        model.take(SideRole.PRIMARY, drams)
 
         assertNull(model.ask)
         assertEquals(drams, model.values.primary.accountId)
@@ -320,7 +397,7 @@ class TransactionEditorViewModelTest {
         model.openCurrency(AmountSlot.PRIMARY)
         model.pickCurrency(CurrencyChoice.Stored(amd))
 
-        model.pickAccount(SideRole.PRIMARY, tenge)
+        model.take(SideRole.PRIMARY, tenge)
         assertEquals(Ask.AccountCurrency(SideRole.PRIMARY, tenge), model.ask)
         model.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL)
         model.paste(AmountSlot.PRIMARY, "10 072,38")
@@ -363,7 +440,7 @@ class TransactionEditorViewModelTest {
         editor.save(SaveAs.APPROVED)
         assertEquals(Ask.Missing, editor.ask)
         editor.dismiss()
-        editor.pickAccount(SideRole.PRIMARY, rubles)
+        editor.take(SideRole.PRIMARY, rubles)
         editor.save(SaveAs.APPROVED)
 
         assertEquals(Review.APPROVED, stored.review)
@@ -376,7 +453,7 @@ class TransactionEditorViewModelTest {
         val model = model(existing(entry))
         val before = model.form
 
-        model.pickAccount(SideRole.PRIMARY, rubles)
+        model.take(SideRole.PRIMARY, rubles)
         model.dismiss()
 
         assertEquals(before, model.form)
@@ -388,7 +465,7 @@ class TransactionEditorViewModelTest {
         val entry = transaction(primary = side(drams, "100", amd), original = money("5", kzt))
         val model = model(existing(entry))
 
-        model.pickAccount(SideRole.PRIMARY, rubles)
+        model.take(SideRole.PRIMARY, rubles)
         model.chooseAccountOption(AccountOption.KEEP_ORIGINAL_DROP_AMOUNT)
 
         assertEquals("", model.form.primary.text)
@@ -412,8 +489,8 @@ class TransactionEditorViewModelTest {
     @Test
     fun aCardWithoutALinkIsLinkedOnlyOnItsOwnConfirmationOrDropped() {
         val model = model()
-        model.pickAccount(SideRole.PRIMARY, moreRubles)
-        model.pickCard(SideRole.PRIMARY, card)
+        model.take(SideRole.PRIMARY, moreRubles)
+        model.takeCard(SideRole.PRIMARY, card)
         assertEquals(listOf(SideRole.PRIMARY), model.unlinkedCards(finance.catalog))
         assertTrue(model.editing!!.expanded)
 
@@ -425,15 +502,15 @@ class TransactionEditorViewModelTest {
         assertEquals(emptyList<SideRole>(), model.unlinkedCards(finance.catalog))
         assertNull(model.ask)
 
-        model.pickCard(SideRole.PRIMARY, null)
+        model.removeCard(SideRole.PRIMARY)
         assertNull(model.values.primary.cardId)
     }
 
     @Test
     fun aRefusedCardStaysAtTheCardAndKeepsTheInput() {
         val model = model()
-        model.pickAccount(SideRole.PRIMARY, moreRubles)
-        model.pickCard(SideRole.PRIMARY, card)
+        model.take(SideRole.PRIMARY, moreRubles)
+        model.takeCard(SideRole.PRIMARY, card)
         model.type(AmountSlot.PRIMARY, "5")
 
         model.save(SaveAs.DRAFT)
@@ -782,5 +859,181 @@ class TransactionEditorViewModelTest {
 
         assertEquals(Outcome.SAVED, model.outcome)
         assertEquals(1, repository.stored.size)
+    }
+
+    // Refusals that leave nothing behind.
+
+    @Test
+    fun aRefusedSaveDoesNotBecomeTheBaseOfALaterRebase() {
+        val refusals = listOf(
+            ReadOnlyCatalogException(),
+            NotWritableException(RuntimeException()),
+            TransactionRefused(TransactionViolation.TooLong(TransactionText.NOTES, 1)),
+        )
+        for (refusal in refusals) {
+            repository.stored.clear()
+            repository.changeFailure = null
+            saved = SavedStateHandle()
+            val target = EditorTarget.New()
+            val model = model(target)
+            model.type(AmountSlot.PRIMARY, "1")
+            repository.failureAfterSave = IllegalStateException()
+            model.save(SaveAs.DRAFT)
+            val again = restarted(target)
+            again.type(AmountSlot.PRIMARY, "2")
+            repository.changeFailure = refusal
+            again.save(SaveAs.DRAFT)
+            repository.changeFailure = null
+
+            again.save(SaveAs.DRAFT)
+            assertEquals(Ask.Stale, again.ask)
+            again.keepMine()
+
+            assertEquals(refusal.javaClass.name, exact("2"), again.reading(AmountSlot.PRIMARY))
+        }
+    }
+
+    @Test
+    fun anUnclearFailureKeepsWhatWasSentAsTheBase() {
+        val target = EditorTarget.New()
+        val model = model(target)
+        model.type(AmountSlot.PRIMARY, "1")
+        repository.failureAfterSave = IllegalStateException()
+        model.save(SaveAs.DRAFT)
+
+        assertEquals(BigDecimal("1"), model.editing?.sent?.primary?.money?.amount)
+    }
+
+    @Test
+    fun aRefusalAtAnAmountFieldPointsAtIt() {
+        val refusals = listOf(
+            TransactionViolation.AmountNotPositive(AmountSlot.ORIGINAL),
+            TransactionViolation.CurrencyMissing(AmountSlot.ORIGINAL),
+            TransactionViolation.AmountNotPositive(AmountSlot.PRIMARY),
+        )
+        for (violation in refusals) {
+            saved = SavedStateHandle()
+            val model = model()
+            repository.changeFailure = TransactionRefused(violation)
+
+            model.save(SaveAs.DRAFT)
+
+            val slot = (violation as? TransactionViolation.AmountNotPositive)?.slot
+                ?: (violation as TransactionViolation.CurrencyMissing).slot
+            assertEquals(slot, model.attention)
+            assertEquals(slot == AmountSlot.ORIGINAL, model.editing?.expanded)
+        }
+    }
+
+    // A picker that is fading out.
+
+    @Test
+    fun aSecondChoiceAfterThePickerClosedChangesNothing() {
+        val model = model()
+        model.take(SideRole.PRIMARY, drams)
+        model.pickAccount(SideRole.PRIMARY, rubles)
+
+        assertEquals(drams, model.values.primary.accountId)
+        assertNull(model.ask)
+
+        model.takeCard(SideRole.PRIMARY, card)
+        model.pickCard(SideRole.PRIMARY, null)
+
+        assertEquals(card, model.values.primary.cardId)
+
+        model.take(SideRole.PRIMARY, tenge)
+        model.pickAccount(SideRole.PRIMARY, rubles)
+
+        assertEquals(drams, model.values.primary.accountId)
+    }
+
+    // Saved state that cannot be read.
+
+    private fun damaged(target: EditorTarget): TransactionEditorViewModel {
+        val kept = saved.keys().associateWith { saved.get<Any>(it) }
+        saved = SavedStateHandle(kept + ("editing" to "{\"Synthetic"))
+        return model(target)
+    }
+
+    @Test
+    fun aSavedInputThatCannotBeReadIsDroppedWithAWord() {
+        val target = existing(complete())
+        model(target).text(TransactionText.MERCHANT, "Example")
+
+        val model = damaged(target)
+
+        assertEquals(EditorStatus.READY, model.status)
+        assertNull(model.values.merchant)
+        assertEquals(R.string.transaction_input_lost, model.notice)
+        assertFalse(model.isDirty())
+    }
+
+    @Test
+    fun aNewEntryThatWasStoredIsNotStoredAgainAfterItsInputWasLost() {
+        val target = EditorTarget.New(EVENT)
+        val model = model(target)
+        repository.failureAfterSave = IllegalStateException()
+        model.save(SaveAs.DRAFT)
+
+        val again = damaged(target)
+
+        assertEquals(1L, again.editing?.revision)
+        again.save(SaveAs.KEEP)
+        assertEquals(1, repository.stored.size)
+    }
+
+    @Test
+    fun theSameHoldsForAnEntryMadeFromADeletedOne() {
+        val entry = complete()
+        existing(entry)
+        val target = EditorTarget.New()
+        val model = model(target)
+        model.type(AmountSlot.PRIMARY, "1")
+        repository.failureAfterSave = IllegalStateException()
+        model.save(SaveAs.DRAFT)
+        model.type(AmountSlot.PRIMARY, "2")
+        model.save(SaveAs.DRAFT)
+        model.keepMine()
+        repository.stored.removeAll { it.transaction.id != entry.id }
+        model.save(SaveAs.DRAFT)
+        assertEquals(Ask.Gone, model.ask)
+        model.saveAsNew()
+        repository.failureAfterSave = IllegalStateException()
+        model.save(SaveAs.DRAFT)
+        val count = repository.stored.size
+
+        val again = damaged(target)
+        again.save(SaveAs.DRAFT)
+
+        assertEquals(count, repository.stored.size)
+    }
+
+    // Small words.
+
+    @Test
+    fun aNotificationThatCannotBeReadIsSaid() {
+        for (lookup in listOf(EventLookup.Missing, EventLookup.Unreadable, EventLookup.Unavailable)) {
+            saved = SavedStateHandle()
+            events.lookups[EVENT] = lookup
+
+            val model = model(EditorTarget.New(EVENT))
+
+            assertEquals(R.string.transaction_event_unread, model.notice)
+            assertEquals(setOf(EVENT), model.editing?.events)
+        }
+    }
+
+    @Test
+    fun aRefusedCardLinkIsAboutTheCardThatWasAskedFor() {
+        val model = model()
+        model.take(SideRole.PRIMARY, moreRubles)
+        model.takeCard(SideRole.PRIMARY, card)
+        finance.updateFailure = RuleViolation(Violation.UsedByTransactions(EntityKind.CARD, 1))
+
+        model.askLinkCard(SideRole.PRIMARY)
+        model.linkCard()
+
+        assertEquals(SideRole.PRIMARY, model.violationRole)
+        assertTrue(model.violation != null)
     }
 }

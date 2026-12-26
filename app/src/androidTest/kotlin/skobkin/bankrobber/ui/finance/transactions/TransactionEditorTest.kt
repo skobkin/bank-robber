@@ -29,6 +29,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -45,10 +46,12 @@ import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Side
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.storage.SqliteFinanceRepository
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionQuery
 import java.math.BigDecimal
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -261,6 +264,22 @@ class TransactionEditorTest : TransactionUiTestBase() {
         survives({ chip("Expense") }, "Change the type?", close = { tapInDialog("Cancel") })
     }
 
+    @Test
+    fun aNotificationSaysThatTheFinancialDataIsNotAvailable() {
+        record()
+        runBlocking {
+            (container.finance as SqliteFinanceRepository).close()
+            File(app.noBackupFilesDir, "finance.db-journal").delete()
+            File(app.noBackupFilesDir, "finance.db").writeText("This is not a database. ".repeat(100))
+            container.finance.retry()
+        }
+        openEvent()
+
+        awaitText("Financial data cannot be read")
+        node(hasText("Retry") and hasClickAction()).assertIsDisplayed()
+        awaitGone(hasText("Create transaction"))
+    }
+
     // Saving.
 
     @Test
@@ -303,9 +322,9 @@ class TransactionEditorTest : TransactionUiTestBase() {
         store(purchase.copy(merchant = "Theirs"), SaveAs.KEEP, base = revision)
 
         tap("Save draft")
-        awaitText("This entry changed in the meantime")
+        awaitText("This transaction changed in the meantime")
         rule.activityRule.scenario.recreate()
-        awaitText("This entry changed in the meantime")
+        awaitText("This transaction changed in the meantime")
         tapInDialog("Keep my changes on the new version")
 
         awaitText("Both versions changed these fields")
@@ -438,7 +457,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
 
         tap("Save draft")
 
-        awaitText("The stored entry cannot be read, so nothing was saved. Your input is still here.")
+        awaitText("The stored transaction cannot be read, so nothing was saved. Your input is still here.")
         tapInDialog("OK")
         assertInput("Merchant text", "Changed")
         assertEquals(TransactionLookup.Unreadable, find(purchase))
@@ -511,15 +530,37 @@ class TransactionEditorTest : TransactionUiTestBase() {
         tap("New")
 
         tap(field("Amount"))
-        awaitThat {
-            ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
-                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        }
+        awaitThat { keyboardShown() }
 
         for (action in listOf("Save draft", "Save for review", "Approve")) {
             node(hasText(action) and hasClickAction()).assertIsDisplayed()
         }
     }
+
+    @Test
+    fun afterAPickerTheKeyboardStaysClosedAndTheSaveButtonsStayWhereTheyWere() {
+        openTransactions()
+        tap("New")
+        val save = hasText("Save draft") and hasClickAction()
+        awaitText("Save draft")
+        fun place() = rule.onNode(save).fetchSemanticsNode().boundsInWindow
+        val before = place()
+
+        tap(field("Amount"))
+        awaitThat { keyboardShown() }
+        awaitThat { place() != before }
+        chooseAccount("Account: not chosen", "Travel")
+        awaitGone(isDialog())
+        // The keyboard used to come back within half a second.
+        Thread.sleep(1_000)
+        rule.waitForIdle()
+
+        assertFalse(keyboardShown())
+        assertEquals(before, place())
+    }
+
+    private fun keyboardShown() = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
     private fun pickDay(date: String) {
         tap(hasText(date, substring = true) and hasClickAction())

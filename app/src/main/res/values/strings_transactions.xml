@@ -20,7 +20,7 @@
     <string name="transactions_no_date">No date</string>
     <string name="transactions_unknown_date">Unknown date</string>
     <string name="transactions_unreadable_row">This entry cannot be read</string>
-    <string name="transactions_unreadable_body">This entry is stored but cannot be read. It is kept, cannot be edited, and the accounts, cards and currencies it uses cannot be deleted.</string>
+    <string name="transactions_unreadable_body">This transaction is stored but cannot be read. It is kept, cannot be edited, and the accounts, cards and currencies it uses cannot be deleted.</string>
 
     <string name="transaction_type_expense">Expense</string>
     <string name="transaction_type_income">Income</string>
@@ -57,12 +57,12 @@
     <string name="transaction_issue_account">account</string>
     <string name="transaction_issue_amount">amount</string>
     <string name="transaction_issue_currency">currency</string>
-    <string name="transaction_issue_source_account">source account</string>
-    <string name="transaction_issue_source_amount">sent amount</string>
-    <string name="transaction_issue_source_currency">sent currency</string>
-    <string name="transaction_issue_destination_account">destination account</string>
-    <string name="transaction_issue_destination_amount">received amount</string>
-    <string name="transaction_issue_destination_currency">received currency</string>
+    <string name="transaction_issue_source_account">from account</string>
+    <string name="transaction_issue_source_amount">from amount</string>
+    <string name="transaction_issue_source_currency">from currency</string>
+    <string name="transaction_issue_destination_account">to account</string>
+    <string name="transaction_issue_destination_amount">to amount</string>
+    <string name="transaction_issue_destination_currency">to currency</string>
     <string name="transaction_issue_original">the original amount is incomplete</string>
     <string name="transaction_issue_unequal">amounts in one currency differ</string>
     <string name="transaction_issue_category">category does not fit the type</string>
@@ -97,8 +97,8 @@
     <string name="transaction_field_changed">Changed</string>
     <string name="transaction_not_set">Not set</string>
     <plurals name="transaction_merged_from">
-        <item quantity="one">Merged from %1$d entry</item>
-        <item quantity="other">Merged from %1$d entries</item>
+        <item quantity="one">Merged from %1$d transaction</item>
+        <item quantity="other">Merged from %1$d transactions</item>
     </plurals>
 
     <string name="transaction_approve">Approve</string>
@@ -108,12 +108,12 @@
     <string name="transaction_restore">Restore</string>
     <string name="transaction_delete">Delete</string>
     <string name="transaction_delete_title">Delete this transaction?</string>
-    <string name="transaction_delete_body">The entry is removed, with its links to notifications and its relations to other entries. The notifications and the other entries stay. This cannot be undone.</string>
-    <string name="transaction_changed">This entry changed in the meantime, so nothing was done. Check it and try again.</string>
+    <string name="transaction_delete_body">The transaction is removed, with its links to notifications and its relations to other transactions. The notifications and the other transactions stay. This cannot be undone.</string>
+    <string name="transaction_changed">This transaction changed in the meantime, so nothing was done. Check it and try again.</string>
     <string name="transaction_gone">This transaction no longer exists.</string>
-    <string name="transaction_other_gone">Another entry that this change needs no longer exists, so nothing was done.</string>
+    <string name="transaction_other_gone">Another transaction that this change needs no longer exists, so nothing was done.</string>
     <string name="transaction_failed_change">The change was not saved.</string>
-    <string name="transaction_not_approvable">This entry cannot be approved yet, so nothing was changed.</string>
+    <string name="transaction_not_approvable">This transaction cannot be approved yet, so nothing was changed.</string>
 
     <string name="transaction_evidence_title">Notifications</string>
     <string name="transaction_evidence_none">No notification is linked.</string>
@@ -129,7 +129,7 @@
     <string name="transaction_relation_has_refund">Its refund: %1$s</string>
     <string name="transaction_relation_has_reversal">Reversed by: %1$s</string>
     <string name="transaction_relation_related">Related to: %1$s</string>
-    <string name="transaction_relation_unreadable">an entry that cannot be read</string>
+    <string name="transaction_relation_unreadable">a transaction that cannot be read</string>
     <string name="transaction_summary">%1$s, %2$s, %3$s</string>
 
     <plurals name="delete_event_links">
@@ -144,8 +144,8 @@
 
     <string name="transaction_failed_link_card">The card was not linked.</string>
     <string name="transaction_failed_currency">The currency was not added.</string>
-    <string name="transaction_copy_needs_currency">Both sides need the same currency and there has to be a sent amount.</string>
-    <string name="transaction_unreadable_save">The stored entry cannot be read, so nothing was saved. Your input is still here.</string>
+    <string name="transaction_copy_needs_currency">Both sides need the same currency and there has to be a From amount.</string>
+    <string name="transaction_unreadable_save">The stored transaction cannot be read, so nothing was saved. Your input is still here.</string>
     <string name="transaction_rebased">Your changes were moved onto the new version. Nothing is saved yet. Check them and save.</string>
 
     <string name="transaction_new_title">New transaction</string>
@@ -230,8 +230,8 @@
     <string name="transaction_currency_gone">This currency no longer exists.</string>
     <string name="transaction_time_refused">This time cannot be stored.</string>
     <string name="transaction_too_long">This text is too long.</string>
-    <string name="transaction_needs_approval_choice">Financial details of an approved entry changed. Choose Save and approve again or Save for review.</string>
-    <string name="transaction_refused">This entry cannot be saved like this.</string>
+    <string name="transaction_needs_approval_choice">Financial details of an approved transaction changed. Choose Save and approve again or Save for review.</string>
+    <string name="transaction_refused">This transaction cannot be saved like this.</string>
 
     <string name="transaction_side_title">Was this money paid or received?</string>
     <string name="transaction_side_body">A transfer keeps what is filled in on the side you choose.</string>
@@ -245,8 +245,8 @@
 
     <string name="transaction_missing_close">Keep editing</string>
 
-    <string name="transaction_stale_title">This entry changed in the meantime</string>
-    <string name="transaction_stale_body">Nothing was saved. Somebody or something else saved this entry after you opened it.</string>
+    <string name="transaction_stale_title">This transaction changed in the meantime</string>
+    <string name="transaction_stale_body">Nothing was saved. The stored transaction was saved after you opened it.</string>
     <string name="transaction_stale_keep">Keep my changes on the new version</string>
     <string name="transaction_stale_discard">Discard my changes and reload</string>
     <string name="transaction_conflicts_title">Both versions changed these fields</string>
@@ -256,7 +256,7 @@
     <string name="transaction_conflicts_confirm">Use these choices</string>
     <string name="transaction_conflict_operation">Type, accounts, cards and amounts</string>
     <string name="transaction_gone_editing">This transaction was deleted elsewhere. Your input is still here. It is stored only if you make it a new entry and save that.</string>
-    <string name="transaction_gone_new">Make it a new entry</string>
+    <string name="transaction_gone_new">Make it a new transaction</string>
 
     <string name="transaction_create">Create transaction</string>
     <string name="transaction_add_another">Add another</string>
@@ -266,4 +266,6 @@
     <string name="transaction_unlink_body">Only the link is removed. The transaction and the notification both stay.</string>
     <string name="transaction_attach">Attach notification</string>
     <string name="transaction_already_linked">Already linked</string>
+    <string name="transaction_input_lost">Your unsaved input could not be restored. Check what is stored before you enter it again.</string>
+    <string name="transaction_event_unread">The notification could not be read, so the time is not filled in.</string>
 </resources>

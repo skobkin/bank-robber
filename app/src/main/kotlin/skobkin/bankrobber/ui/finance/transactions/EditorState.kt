@@ -4,13 +4,12 @@ import kotlinx.serialization.Serializable
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.AmountField
 import skobkin.bankrobber.finance.transactions.AmountSlot
-import skobkin.bankrobber.finance.transactions.FormAmounts
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.RebaseField
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionType
-import skobkin.bankrobber.finance.transactions.with
+import skobkin.bankrobber.finance.transactions.withoutAmounts
 
 // Kept as text in saved state, so that it survives the process. Nothing here has a text form that
 // carries user data.
@@ -46,8 +45,6 @@ data class EditorForm(
         )
     }
 }
-
-internal fun Transaction.withoutAmounts(): Transaction = with(FormAmounts.Confirmed(null, null, null))
 
 /** The dialog or picker that is open. */
 @Serializable

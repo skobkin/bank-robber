@@ -12,7 +12,6 @@ import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.transactions.AccountChange
 import skobkin.bankrobber.finance.transactions.AmountField
-import skobkin.bankrobber.finance.transactions.AmountReading
 import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.FormAmounts
 import skobkin.bankrobber.finance.transactions.Occurrence
@@ -35,7 +34,10 @@ import skobkin.bankrobber.finance.transactions.rebase
 import skobkin.bankrobber.finance.transactions.sameFinancialFacts
 import skobkin.bankrobber.finance.transactions.with
 import skobkin.bankrobber.finance.transactions.withNormalTexts
+import skobkin.bankrobber.finance.transactions.withoutAmounts
+import skobkin.bankrobber.finance.transactions.withReadableAmounts
 import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.NotWritableException
 import skobkin.bankrobber.storage.ReadOnlyCatalogException
 import skobkin.bankrobber.storage.SelectionRefused
@@ -117,6 +119,10 @@ class TransactionEditorViewModel(
     var tooLong: Refused? by mutableStateOf(null)
         private set
 
+    /** The side whose card was to be linked when the catalog last refused. */
+    var violationRole: SideRole? by mutableStateOf(null)
+        private set
+
     /** The amount field that stopped the last action. */
     var attention: AmountSlot? by mutableStateOf(null)
         private set
@@ -130,13 +136,24 @@ class TransactionEditorViewModel(
 
     private var kept: String? by saved.draft("editing")
 
-    private val newId: TransactionId =
-        TransactionId(saved.get<String>(NEW_ID) ?: TransactionId.random().value.also { saved[NEW_ID] = it })
+    /** The ID under which a new entry is stored, the same in every process. */
+    private var newId: String? by saved.draft(NEW_ID)
+
+    /** Saved input was there and could not be read. */
+    private var inputLost = false
+
     init {
+        if (newId == null) newId = TransactionId.random().value
         // Saved state comes first: it is what the user was working on, with the record it started from.
         kept?.let {
-            editing = Json.decodeFromString(Editing.serializer(), it)
-            status = EditorStatus.READY
+            try {
+                editing = Json.decodeFromString(Editing.serializer(), it)
+                status = EditorStatus.READY
+            } catch (_: Exception) {
+                // Neither logged nor shown: the message of the decoder quotes the saved input.
+                kept = null
+                inputLost = true
+            }
         }
         load()
     }
@@ -170,7 +187,10 @@ class TransactionEditorViewModel(
 
     private suspend fun open() {
         val opened = when (target) {
-            is EditorTarget.New -> started(target.eventId)
+            // Without the input it is not known whether this entry was stored already: the store is asked.
+            is EditorTarget.New ->
+                (if (inputLost) transactions.find(currentNewId()) as? TransactionLookup.Found else null)
+                    ?.let(::loaded) ?: started(target.eventId)
             is EditorTarget.Existing -> when (val found = transactions.find(target.id)) {
                 is TransactionLookup.Found -> loaded(found)
                 TransactionLookup.Missing -> null.also { status = EditorStatus.GONE }
@@ -179,6 +199,7 @@ class TransactionEditorViewModel(
         } ?: return
         // A second load may have finished first.
         if (editing == null) set(opened)
+        if (inputLost) notice = R.string.transaction_input_lost
         status = EditorStatus.READY
     }
 
@@ -189,12 +210,16 @@ class TransactionEditorViewModel(
             val current = zone()
             Occurrence(time, current.rules.getOffset(Instant.ofEpochMilli(time)).totalSeconds, current.id)
         } else {
-            (events.find(eventId) as? EventLookup.Found)?.let { occurrenceOf(it.event.event) }
+            val found = events.find(eventId) as? EventLookup.Found
+            if (found == null) notice = R.string.transaction_event_unread
+            found?.let { occurrenceOf(it.event.event) }
         }
-        val values = Transaction(newId, occurrence = occurrence, createdAt = 0, editedAt = 0, review = Review.DRAFT)
+        val values = Transaction(currentNewId(), occurrence = occurrence, createdAt = 0, editedAt = 0, review = Review.DRAFT)
         val form = EditorForm.of(values, separator)
         return Editing(form, form, base = null, revision = null, events = setOfNotNull(eventId))
     }
+
+    private fun currentNewId() = TransactionId(checkNotNull(newId))
 
     private fun loaded(found: TransactionLookup.Found): Editing {
         val record = found.stored.transaction
@@ -364,6 +389,8 @@ class TransactionEditorViewModel(
     /** Null takes the account off; the amount and its currency stay. */
     fun pickAccount(role: SideRole, id: AccountId?) {
         val before = confirmed() ?: return
+        // A second row can still be tapped while the picker fades.
+        if (editing?.ask != Ask.PickAccount(role)) return
         if (id == null) {
             apply(before, before.withSide(role) { it.copy(accountId = null) })
             return
@@ -387,6 +414,12 @@ class TransactionEditorViewModel(
     fun openCard(role: SideRole) = ask(Ask.PickCard(role))
 
     fun pickCard(role: SideRole, id: CardId?) {
+        if (editing?.ask == Ask.PickCard(role)) setCard(role, id)
+    }
+
+    fun removeCard(role: SideRole) = setCard(role, null)
+
+    private fun setCard(role: SideRole, id: CardId?) {
         if (changeable() == null) return
         update { current ->
             val values = current.form.values.withSide(role) { it.copy(cardId = id) }
@@ -412,6 +445,7 @@ class TransactionEditorViewModel(
         val accountId = side.accountId ?: return
         val cardId = side.cardId ?: return
         clearViolation()
+        violationRole = asked.role
         val close = { update { it.copy(ask = null) } }
         change(
             R.string.transaction_failed_link_card,
@@ -441,11 +475,14 @@ class TransactionEditorViewModel(
         confirmed() ?: return
         when (choice) {
             is CurrencyChoice.Stored -> setCurrency(slot, choice.id)
-            is CurrencyChoice.Template -> change(
+            is CurrencyChoice.Template -> {
+                violationRole = null
+                change(
                 R.string.transaction_failed_currency,
                 { report(it) },
                 { currentCatalog()?.currencyByCode(choice.template.code)?.let { setCurrency(slot, it.id) } },
             ) { it.useTemplate(choice.template, CurrencyId.random()) }
+            }
         }
     }
 
@@ -558,33 +595,52 @@ class TransactionEditorViewModel(
             return
         }
         set(current.copy(ask = null, sent = mine.withNormalTexts()))
+        // For every refusal that leaves nothing stored: what may be is from before this attempt.
+        fun notSent() = update { it.copy(sent = current.sent) }
         exclusive(R.string.transaction_failed_change) {
             try {
                 transactions.save(TransactionEdit(mine, current.revision, saveAs, addEvents = current.events))
                 finish(Outcome.SAVED)
             } catch (_: StaleTransactionException) {
-                // Nothing of this attempt is stored: what may be is from before it.
-                update { it.copy(sent = current.sent) }
+                notSent()
                 stale(mine, saveAs)
             } catch (e: TransactionGoneException) {
+                notSent()
                 if (e.id == mine.id) update { it.copy(ask = Ask.Gone) } else error = R.string.transaction_other_gone
             } catch (_: UnreadableTransactionException) {
+                notSent()
                 error = R.string.transaction_unreadable_save
             } catch (e: TransactionRefused) {
+                notSent()
                 refused = e.violation
                 countRefusal()
+                pointAtAmount(e.violation)
                 if (e.violation is TransactionViolation.NotApprovable) update { it.copy(ask = Ask.Missing) }
                 if (e.violation is TransactionViolation.TooLong) update { it.copy(expanded = true) }
             } catch (e: SelectionRefused) {
+                notSent()
                 selectionProblems = e.problems
                 countRefusal()
                 if (e.problems.any { it.isAboutCard() }) update { it.copy(expanded = true) }
             } catch (_: NotWritableException) {
+                // A commit that failed and could not be read back leaves the storage unavailable.
+                if (state.value is FinanceState.Ready) notSent()
                 error = R.string.finance_failed_not_writable
             } catch (_: ReadOnlyCatalogException) {
+                notSent()
                 error = R.string.finance_failed_read_only
             }
         }
+    }
+
+    private fun pointAtAmount(violation: TransactionViolation) {
+        val slot = when (violation) {
+            is TransactionViolation.AmountNotPositive -> violation.slot
+            is TransactionViolation.CurrencyMissing -> violation.slot
+            else -> return
+        }
+        attention = slot
+        if (slot == AmountSlot.ORIGINAL) update { it.copy(expanded = true) }
     }
 
     /**
@@ -644,20 +700,23 @@ class TransactionEditorViewModel(
                     ask = Ask.Conflicts(theirs, found.stored.revision),
                 )
             }
-            val moved = rebaseOf() ?: return@withStored
+            val moved = rebaseOf(mine) ?: return@withStored
             if (moved.conflicts.isEmpty()) adopt(mine, checkNotNull(moved.result(emptyMap())))
             refreshEvidence()
         }
     }
 
-    /**
-     * The input moved onto the stored version that is being asked about, null without that question.
-     * Without a record the edit started from, what was last sent to the store takes its place.
-     */
+    /** The input moved onto the stored version that is being asked about, null without that question. */
     fun rebaseOf(): Rebase? {
+        val form = editing?.form ?: return null
+        val amounts = confirm(form.primary, form.destination, form.original)
+        return rebaseOf(form.values.with(amounts as? FormAmounts.Confirmed ?: return null))
+    }
+
+    /** Without a record the edit started from, what was last sent to the store takes its place. */
+    private fun rebaseOf(mine: Transaction): Rebase? {
         val current = editing ?: return null
         val asked = current.ask as? Ask.Conflicts ?: return null
-        val mine = preview() ?: return null
         val base = current.base ?: current.sent
             ?: Transaction(mine.id, createdAt = 0, editedAt = 0, review = Review.DRAFT)
         return rebase(base, mine, asked.theirs)
@@ -681,7 +740,7 @@ class TransactionEditorViewModel(
     fun confirmConflicts() {
         val asked = editing?.ask as? Ask.Conflicts ?: return
         val mine = confirmed() ?: return
-        adopt(mine, rebaseOf()?.result(asked.choices) ?: return)
+        adopt(mine, rebaseOf(mine)?.result(asked.choices) ?: return)
     }
 
     /** The result of a rebase, as unsaved input on top of the stored version. */
@@ -705,6 +764,7 @@ class TransactionEditorViewModel(
             review = Review.DRAFT,
             mergedFrom = emptySet(),
         )
+        newId = values.id.value
         set(
             current.copy(
                 form = current.form.copy(values = values),
@@ -728,17 +788,10 @@ class TransactionEditorViewModel(
         if (!busy) finish(Outcome.CLOSED)
     }
 
-    /** The form as far as it can be read; an open question counts as no amount. */
+    /** The form as far as it can be read, to show it in dialogs. */
     fun preview(): Transaction? {
         val form = editing?.form ?: return null
-        fun amount(slot: AmountSlot) = (form.amount(slot).read() as? AmountReading.Exact)?.amount
-        return form.values.with(
-            FormAmounts.Confirmed(
-                amount(AmountSlot.PRIMARY),
-                amount(AmountSlot.DESTINATION),
-                amount(AmountSlot.ORIGINAL),
-            ),
-        )
+        return form.values.withReadableAmounts(form.primary, form.destination, form.original)
     }
 
     /** Whether the type, time, accounts, cards or amounts differ from the stored record. */

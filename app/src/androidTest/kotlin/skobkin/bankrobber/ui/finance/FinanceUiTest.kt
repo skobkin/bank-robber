@@ -1,6 +1,8 @@
 package skobkin.bankrobber.ui.finance
 
+import android.os.SystemClock
 import androidx.activity.BackEventCompat
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -95,8 +97,28 @@ abstract class FinanceUiTest {
     }
 
     protected fun tap(matcher: SemanticsMatcher) {
-        node(matcher).performClick()
+        val target = node(matcher)
+        awaitStill(target)
+        target.performClick()
         rule.waitForIdle()
+    }
+
+    /**
+     * Waits until the node stands still. What follows the keyboard moves for a while after the screen is
+     * idle, and a tap aimed at where it was is lost.
+     */
+    private fun awaitStill(node: SemanticsNodeInteraction) {
+        var last: Rect? = null
+        var since = 0L
+        rule.waitUntil(TIMEOUT) {
+            val bounds = node.fetchSemanticsNode().boundsInWindow
+            val now = SystemClock.uptimeMillis()
+            if (bounds != last) {
+                last = bounds
+                since = now
+            }
+            now - since >= STILL
+        }
     }
 
     /** A button or row, outside of dialogs. */
@@ -146,5 +168,6 @@ abstract class FinanceUiTest {
     protected companion object {
         const val FINANCE = "Institutions and accounts"
         const val TIMEOUT = 15_000L
+        private const val STILL = 100L
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -100,6 +101,12 @@ fun TransactionEditorScreen(
         model.refreshEvidence()
         onPauseOrDispose {}
     }
+
+    // A focused field would open the keyboard again when the dialog closes, and the buttons would move
+    // while they are aimed at.
+    val focus = LocalFocusManager.current
+    val covered = model.editing?.ask != null || model.notice != null || model.error != null
+    LaunchedEffect(covered) { if (covered) focus.clearFocus() }
 
     FormScreen(
         title = stringResource(if (isNew) R.string.transaction_new_title else R.string.transaction_edit_title),
@@ -304,9 +311,13 @@ private fun AmountInput(
         // The selection is needed: a paste over it is told from typing by its length.
         var local by remember { mutableStateOf(TextFieldValue(field.text, TextRange(field.text.length))) }
         fun current(text: String) = if (local.text == text) local else TextFieldValue(text, TextRange(text.length))
-        val understood = (reading as? AmountReading.Exact)?.let {
-            stringResource(R.string.transaction_amount_read, listOfNotNull(plain(it.amount), currency?.code).joinToString(" "))
-        }
+        // Not where it would only repeat the field and its suffix.
+        val understood = (reading as? AmountReading.Exact)
+            ?.takeIf { currency == null || field.text != plain(it.amount) }
+            ?.let {
+                val read = listOfNotNull(plain(it.amount), currency?.code).joinToString(" ")
+                stringResource(R.string.transaction_amount_read, read)
+            }
         val readOnly = LocalReadOnly.current
         OutlinedTextField(
             value = current(field.text),
@@ -434,7 +445,7 @@ private fun CardButton(
     }
     val unlinked = role in model.unlinkedCards(catalog)
     val problem = model.selectionProblems.firstOrNull { it.role == role }
-    val violation = model.violation?.let { violationText(it) }
+    val violation = model.violation?.takeIf { model.violationRole == role }?.let { violationText(it) }
     val error = when {
         problem is SelectionProblem.CardMissing -> stringResource(R.string.transaction_card_missing)
         problem is SelectionProblem.CardArchived -> stringResource(R.string.transaction_card_archived)
@@ -453,7 +464,7 @@ private fun CardButton(
                 TextButton(onClick = dropUnlessStarted { model.askLinkCard(role) }, enabled = enabled) {
                     Text(stringResource(R.string.transaction_link_card))
                 }
-                TextButton(onClick = dropUnlessStarted { model.pickCard(role, null) }, enabled = enabled) {
+                TextButton(onClick = dropUnlessStarted { model.removeCard(role) }, enabled = enabled) {
                     Text(stringResource(R.string.transaction_no_card_choice))
                 }
             }
