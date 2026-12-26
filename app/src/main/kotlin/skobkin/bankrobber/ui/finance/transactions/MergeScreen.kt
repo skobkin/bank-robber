@@ -230,7 +230,7 @@ private fun Answers(
     val enabled = model.canChange(ready)
 
     for (field in plan.conflicts) {
-        Column(Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionTitle(stringResource(conflictText(field)))
             for (pick in Pick.entries) {
                 val side = if (pick == Pick.FIRST) paying else receiving

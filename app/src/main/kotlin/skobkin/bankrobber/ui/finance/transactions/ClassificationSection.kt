@@ -29,6 +29,9 @@ import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.snapshot
 
+/** A pill at one line; a longer value would run into the ends of a taller one. */
+internal val choiceShape = RoundedCornerShape(28.dp)
+
 /**
  * Category, payee, budget tag and labels of an expense or income. Without lists there is nothing to
  * choose, but what an entry has stays visible and removable.
@@ -89,8 +92,7 @@ private fun Choice(
                 onClick = onChoose,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                // A pill at one line; a longer value would run into the ends of a taller one.
-                shape = RoundedCornerShape(28.dp),
+                shape = choiceShape,
             ) {
                 Text(line, Modifier.fillMaxWidth())
             }

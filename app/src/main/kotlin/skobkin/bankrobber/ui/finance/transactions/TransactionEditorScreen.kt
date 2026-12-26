@@ -395,6 +395,7 @@ private fun ChoiceButton(text: String, error: String?, enabled: Boolean, onClick
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .semantics { if (error != null) error(error) },
+            shape = choiceShape,
         ) {
             Text(text, Modifier.fillMaxWidth())
         }
