@@ -146,6 +146,9 @@ belong together, but no name, code, digit or package.
   Building the new index reads all accounts, so a file with a physically damaged page there cannot be
   upgraded: it stays unchanged, and only 0.2.0 can read it.
 
+A stored transaction is only readable while it passes the rules for transactions unchanged. Without a
+migration those rules and limits may therefore only be loosened.
+
 ### For later phases
 
 The catalog is small, so it is held in memory as a whole. Transactions are not, and must not become

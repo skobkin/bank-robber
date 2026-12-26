@@ -148,7 +148,10 @@ data class SortKey(val day: Long, val at: Long) {
     }
 }
 
-/** Lengths are in UTF-16 units. */
+/**
+ * Lengths are in UTF-16 units. A stored transaction has to pass [checked] unchanged to be readable, so
+ * without a migration its rules and these limits may only be loosened.
+ */
 object TransactionLimits {
     const val MERCHANT = 200
     const val DESCRIPTION = 500

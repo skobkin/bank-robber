@@ -187,7 +187,7 @@ internal class FinanceStore(
     }
 
     private fun hasRecords(db: SQLiteDatabase): Boolean =
-        ENCRYPTED_TABLES.any { DatabaseUtils.queryNumEntries(db, it) > 0 }
+        ENCRYPTED_TABLES.any { DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $it)", null) > 0 }
 
     /** Tries once more with a key looked up again. A bad value throws as [RecordCipher.decrypt] does. */
     suspend fun decrypt(payload: ByteArray, purpose: RecordPurpose, recordId: String): ByteArray {
