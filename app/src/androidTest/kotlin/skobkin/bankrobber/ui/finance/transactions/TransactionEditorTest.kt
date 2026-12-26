@@ -451,7 +451,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
     private fun openEditor() {
         openTransactions()
         tap(hasText("All") and isSelectable())
-        tap(hasText("Everyday", substring = true) and hasClickAction())
+        tap(row())
         tap("Edit")
         awaitText("Edit transaction")
     }
