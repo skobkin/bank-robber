@@ -10,11 +10,13 @@ the notifications of your banking and payment apps, and to pass them on to the f
 | Encrypted recording of notifications from apps you choose | works |
 | Export of recorded notifications for offline analysis | works |
 | Institutions, accounts, cards and currencies, maintained by hand | works |
+| Transactions entered by hand and reviewed, including transfers between currencies | works |
 | Configurable rules that parse and classify notifications | planned |
-| Transactions: automatic, reviewed or entered by hand, including transfers between currencies | planned |
+| Transactions made automatically from notifications | planned |
 | Sending transactions to external systems, [Econumo](https://econumo.com) first | planned |
 
-Until the rules exist, the app is useful for collecting real notification samples to base them on.
+Until the rules exist, the app is useful for keeping transactions by hand and for collecting real
+notification samples to base the rules on.
 Nothing leaves the phone unless you export it: the app requests no system permissions, not even
 `INTERNET`.
 
@@ -33,8 +35,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
 - **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
   deletes all data. Export your events before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
-- **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.1.0 keeps the data
-  and ignores institutions and accounts.
+- **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.2.0 cannot open
+  the financial data of 0.3.0: it shows it as unreadable and offers to erase it. **Do not erase it.**
+  Installing 0.3.0 again brings everything back. Version 0.1.0 keeps the data and ignores the
+  financial part.
 
 The application ID is `in.skobk.bankrobber`.
 
@@ -69,9 +73,18 @@ Under "Institutions and accounts", add an institution (a bank, wallet or anythin
 with its currency, then the institution's notification apps. Cards, aliases and notes are optional. Of a
 card number only the last four digits can be stored.
 
-This catalog is independent of collection: linking an app does not start recording it. Nothing is
-matched against the catalog yet, and **it cannot be exported yet**. See
-[docs/finance.md](docs/finance.md) for its rules and storage.
+This catalog is independent of collection: linking an app does not start recording it. No
+notification is parsed or matched yet; linked apps only move their institution to the top when you
+pick an account for a transaction from their notification. The catalog **cannot be exported yet**.
+See [docs/finance.md](docs/finance.md) for its rules and storage.
+
+### Record transactions
+
+Add one under "Transactions" on the dashboard, or with "Create transaction" on a notification in the
+history, which fills in the time and links the notification. Save it as a draft or send it to review,
+and approve it once nothing is missing. Two entries can be merged into a transfer, which cannot be
+undone, or related as fee, refund or reversal. The list can be searched and filtered.
+**Transactions cannot be exported yet.**
 
 ### Export
 
@@ -97,14 +110,18 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
 
 ## Data and security
 
-- Events with their comments, and the financial catalog, are encrypted with AES-GCM in two separate
-  databases, each with its own non-exportable Android Keystore key. Clearing or losing one does not
-  affect the other.
-- **Not encrypted**, but private to the app: the collection switch, the selected package names, and
+- Events with their comments, and the financial data (catalog, transactions and their links), are
+  encrypted with AES-GCM in two separate databases, each with its own non-exportable Android Keystore
+  key. Clearing or losing one does not affect the other: transactions stay when their notifications
+  are deleted, without the source text.
+- To sort and filter, some of a transaction is **not encrypted**: among other things its time, review
+  state and the random IDs of its accounts.
+  [What that reveals](docs/finance.md#what-the-clear-columns-reveal).
+- **Also not encrypted**, but private to the app: the collection switch, the selected package names, and
   failure counters. They contain no notification content.
 - Data is excluded from backup and device transfer. Exported events are the only copy you can keep.
 - **If a key is lost, its data is unreadable for good.** The app reports it and never replaces a key
   while it still protects data; you decide when to erase the data and start over. Damaged records in
-  the catalog make it read-only.
+  the catalog make it and the transactions read-only; a damaged transaction affects only itself.
 - This is a debug build: anyone with ADB access to the phone can read the app's data. Keep USB
   debugging off when you do not need it.

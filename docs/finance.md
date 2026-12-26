@@ -1,8 +1,9 @@
-# Financial catalog
+# Catalog and transactions
 
-Institutions, accounts, cards and currencies, and how they relate to the apps whose notifications are
-collected. The catalog is maintained by hand. Nothing in the app fills it from notifications yet, and
-the collector works the same whether it is empty, complete or broken.
+The financial data of the app: a catalog of institutions, accounts, cards and currencies, and the
+transactions entered against it. Both are maintained by hand. Nothing in the app fills them from
+notifications on its own yet, and the collector works the same whether they are empty, complete or
+broken.
 
 ## Terms
 
@@ -99,12 +100,164 @@ Linking an app to an institution and collecting its notifications are independen
 turn collection on, and removing either leaves the other and all recorded events alone. An
 institution shows when a linked app is not selected or the collection switch is off.
 
+## Transactions
+
+A transaction is one movement of money. It can start empty or from a notification, be completed
+later and be corrected at any time. Nothing about it needs a network.
+
+| Term | Meaning |
+| --- | --- |
+| Type | Expense, income or transfer between two own accounts. May still be unknown. |
+| Side | An account, a card, an amount and its currency. A transfer has two sides, *from* and *to*; the others have one, which pays an expense or receives an income. |
+| Original amount | What was paid in the merchant's terms, apart from the amount booked on the account. |
+| Review state | How far the entry has been checked. |
+| Settlement | Unknown, pending or settled: what the bank has done with the money. |
+| Evidence | A link to a recorded notification that the entry rests on. |
+| Relation | A link between two transactions. |
+| Classification | Category, payee, budget tag and labels, taken from a list outside the app. |
+
+Besides these an entry has a time, a merchant text, a description, notes and the classifications.
+Everything is optional until approval.
+
+Some rules hold for every stored entry, drafts included: amounts are above zero; a side with an
+account has the currency of that account; the two sides of a transfer use different accounts; only a
+transfer has a second side, and it has no classifications. A merchant text is limited to 200
+characters, a description to 500, notes to 10,000, labels to 50.
+
+Choosing something anew has rules of its own. An archived account or card cannot be newly chosen, and
+a card goes only with an account it is linked to; the editor offers to add that link to the catalog,
+after asking. What an entry already has stays valid, whatever has become of it in the catalog since,
+also when it moves to the other side.
+
+### Review states
+
+| State | Meaning | Possible |
+| --- | --- | --- |
+| Draft | Being entered. | Save it as a draft again, send it to review, approve, ignore. |
+| Needs review | Waits for a check. | Approve, ignore. |
+| Approved | Complete and checked. | Return to review, ignore. |
+| Ignored | Kept, but set aside. | Restore, which leads to *needs review*. |
+
+Every entry can be edited, linked, related, given another settlement and deleted, whatever its state.
+The screens never make a draft of an entry that left that state, and an ignored entry cannot be
+approved or merged.
+
+Approval needs a type, a time, and for every side an account, an amount and a currency. An original
+amount, if there is one, needs both amount and currency. A transfer between accounts in one currency
+needs equal amounts, and a category must fit the type. Archived accounts and cards are accepted.
+
+An approval covers the type, time, accounts, cards, amounts and original amount. Saving a change of
+one of them asks to approve again or to send the entry back to review. Texts, classifications and the
+settlement can change and leave the approval, as long as that does not open a new gap.
+
+The settlement is independent of the review state and no rule depends on it.
+
+### Amounts
+
+Amounts are exact decimals in the form described under [Money](#money). Reading one takes only the
+text: the currency, its display precision and the language of the phone play no part.
+
+- A dot or a comma separates decimals. Only spaces group thousands, in groups of three, so `1,234.56`
+  is refused. Signs and zero are refused too: the type says which way the money went.
+- Typed input is always read that way, and the editor shows what it understood.
+- Text that arrived at once, such as a paste, can be ambiguous: in `1.234` and `1,234` the separator
+  could group thousands. The editor then asks which of the two amounts is meant.
+- While that question is open, or the text is not an amount, everything that uses the amounts waits:
+  saving, approving, changing the type, choosing an account or currency, copying an amount. The field
+  can always be cleared or retyped.
+- A stored amount is not read again. An untouched field keeps it digit for digit.
+
+### Accounts in another currency
+
+A side takes the currency of its account. If the side holds another currency already, the editor asks
+what to do, and cancelling changes nothing.
+
+- Without an amount, it offers to use the currency of the account instead.
+- With an amount, and no original amount or an equal one, the amount can move to the original amount
+  or be cleared.
+- With a different original amount, a partly filled one included, it can replace that original amount,
+  or be dropped to keep it. An original amount is never overwritten without this choice.
+
+### Time
+
+A time is stored as the instant, the offset from UTC and, if known, the time zone. The day of an entry
+is the day by that offset, so it does not move when the phone travels. A new entry starts with the
+current time and zone. One made from a notification starts with the time the notification was posted,
+or captured if it has none; nothing else is taken from its text. The time can be changed, within the
+recorded zone, or cleared.
+
+Lists are newest first: by day, then instant. Entries without a time come first, as a group of their
+own, and a date filter leaves them out.
+
+### Transfers
+
+A transfer has two sides with an amount each. In one currency the amounts must be equal for approval.
+In different currencies both are entered as the banks booked them: no rate is stored or computed. It
+has one time and one settlement.
+
+An expense or income becomes a transfer by changing its type, which keeps what is filled in as the
+paying side of an expense or the receiving side of an income, or by merging it with its counterpart.
+Changing a type shows beforehand what it would remove, such as the classifications.
+
+### Merging
+
+Merging makes one transfer of an expense and an income, for example when both banks reported the same
+movement. The preview shows both, and where they disagree on time, settlement, original amount,
+merchant text or description, one value has to be chosen. Nothing is preselected.
+
+The entry the merge was started from keeps its ID. It gets the notifications and relations of both,
+the notes of both, and a record of the IDs merged into it, earlier merges included. It goes to review,
+or is approved if nothing is missing.
+
+**A merge cannot be undone.** The other entry is deleted, and so are the classifications of both, the
+values that were not chosen and the former review states.
+
+It is refused if both use the same account, if the two are related to each other, if they have
+different relations to one third entry, or if their notes together are too long. It is also refused,
+with nothing written, when either entry, its evidence or its relations changed after the preview.
+
+### Relations
+
+A relation says that one transaction is a *fee* for, a *refund* of or a *reversal* of another, or just
+that the two are *related*. The first three have a direction, from the fee, refund or reversal to the
+original; *related* has none. Two entries have at most one relation, and replacing it asks first.
+A relation changes no amount and no review state.
+
+### Classifications
+
+A classification is a reference to an item of an external list, which the app only reads. **This
+version has no such list**, so there is nothing to choose from; the storage and screens for it are in
+place.
+
+- A reference stores the source, the kind, the owner, the item's ID, and the name and, for a category,
+  the direction it had when chosen. The item is recognized by everything but the name and direction,
+  never by name alone.
+- The current name is shown where the list has the item. An item that is archived, gone, from another
+  source or cannot be checked right now stays in the entry and is marked. Items with the same name
+  are told apart by the owner's ID.
+- Approval compares the type with the stored direction, not with the list's current one. Choosing the
+  item an entry has already keeps the stored reference.
+- After a change of the source, references of both can stand in one entry.
+- A source has to keep each of these texts within 200 characters.
+
+### Notifications as evidence
+
+A transaction can rest on any number of notifications, and a notification can support several
+transactions. A link holds only the ID of the event: the text stays where it is recorded, and is shown
+from there.
+
+Deleting a transaction removes its links and relations. The notifications and the other transactions
+stay. Deleting a notification, or all of them, leaves the transactions and their links: the entry then
+says that the notification was deleted. The confirmation says how many transactions are linked, if
+that is known. Unlinking removes only the link.
+
 ## Storage
 
-The catalog is stored in `finance.db` in the no-backup directory and encrypted with its own Keystore
-key, `finance-v1`. It shares neither file nor key with the events, so clearing the history cannot
-affect it and resetting it cannot affect the history. The database opens when a finance screen first
-needs it; a process started only for the listener never touches it.
+Catalog and transactions are stored in `finance.db` in the no-backup directory and encrypted with
+their own Keystore key, `finance-v1`. They share neither file nor key with the events, so clearing the
+history cannot affect them and resetting them cannot affect the history. The database opens when a
+screen of the finances, of the transactions or of a single notification first needs it; a process
+started only for the listener never touches it.
 
 | Table | In the clear | Encrypted |
 | --- | --- | --- |
@@ -113,29 +266,48 @@ needs it; a process started only for the listener never touches it.
 | `accounts` | `id`, `institution_id`, `currency_id` | the whole account |
 | `cards` | `id`, `institution_id` | the whole card |
 | `card_accounts` | `card_id`, `account_id`, `institution_id` | |
-
-Someone who can read the file without the key learns how many entities there are and which random IDs
-belong together, but no name, code, digit or package.
+| `transactions` | `id`, `revision`, `review`, `day`, `occurred_at`, the IDs of the accounts, currencies and cards of both sides, `original_currency_id` | the whole transaction |
+| `transaction_events` | `transaction_id`, `event_id` | |
+| `transaction_relations` | `from_id`, `to_id`, `kind` | |
 
 - **Binding.** Payloads use AES-GCM with the entity type and ID as associated data, so a payload moved
-  to another row or table does not decrypt. The payload repeats the references, and a row whose clear
-  columns disagree with it counts as unreadable.
-- **Integrity.** Foreign keys are switched on at every open and all of them restrict. Links carry the
-  institution, which makes a link across institutions impossible in the database as well. Loading
-  also counts cards that are named by links but not stored, as unreadable records.
+  to another row or table does not decrypt. The payload repeats the references, and of a transaction
+  the review state and time too; a row whose clear columns disagree with it counts as unreadable.
+  The rows of `card_accounts`, `transaction_events` and `transaction_relations` and the revision are
+  not authenticated.
+- **Integrity.** Foreign keys are switched on at every open and all of them restrict. Links between
+  cards and accounts carry the institution, which makes a link across institutions impossible in the
+  database as well. A transaction refers to its account together with its currency, so the database
+  itself refuses to change the currency of a used account. Loading the catalog also counts cards that
+  are named by links but not stored, as unreadable records.
 - **Changes.** `FinanceRepository.update` runs one change at a time against the last committed
   catalog and writes only the affected rows, in one transaction. The new state is published after the
   commit. A form changes only the details it shows: saving the name of an institution does not undo an
   app link or an archiving done elsewhere. A card form applies only the account links ticked or
-  cleared in it.
-- **Unreadable records.** If any record cannot be read, the whole catalog becomes read-only and says
-  how many records are missing. Nothing is deleted or overwritten. Records that refer to an
-  unreadable one are left out and counted too. A record with a field this version does not know is
-  unreadable as well, so that an older version cannot drop it. Readable records are not checked
-  against the rules for input again: they are authenticated, and a rule made stricter later must not
-  lock existing data.
-- **Lost key.** A key is only ever created or replaced while no table holds an encrypted record. A save then
-  creates a missing key, and replaces once a key that cannot be looked up or used. If records exist
+  cleared in it. Changes of transactions are made under the same lock, against the committed catalog,
+  each as a whole or not at all.
+- **Unreadable records.** If any record of the catalog cannot be read, the whole catalog becomes
+  read-only, the transactions with it, and says how many records are missing. Nothing is deleted or
+  overwritten. Records that refer to an unreadable one are left out and counted too. A record with a
+  field this version does not know is unreadable as well, so that an older version cannot drop it.
+  Readable records are not checked against the rules for input again: they are authenticated, and a
+  rule made stricter later must not lock existing data.
+- **Lists.** Transactions are read in pages. Review state, account and dates are filtered on the clear
+  columns; type, settlement and text after decryption, so there is no plaintext index.
+- **Damaged transactions.** A transaction that cannot be read affects only itself. It is listed as
+  such, kept, and cannot be edited, merged or deleted. The accounts, cards and currencies named in its
+  clear columns stay protected. A search by type, settlement or text cannot look into it and says so.
+- **Stale edits.** Every saved change of a transaction raises its revision, and a change applies only
+  to the revision it was made from. Otherwise nothing is saved, and the editor offers to discard the
+  input or to move it onto the newer version, field by field. Where both changed a field in different
+  ways, one value has to be chosen; if the parts would not fit together, type, sides and
+  classifications are chosen as one. Linking and relating add to sets and need no revision.
+- **Failed commits.** After a failed commit everything is read again. A change of a transaction that
+  turns out to be on the disk counts as saved. Unsaved input of the editor is kept in Android's saved
+  state, so it survives the end of the process.
+- **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
+  transactions included; opening decrypts one of them to see that the key works. A save then creates
+  a missing key, and replaces once a key that cannot be looked up or used. If records exist
   and the key is missing or does not work, the app reports it and offers to try again or, after a
   confirmation, to erase the financial data and start over. Erasing leaves the events alone.
 - **Database that cannot be opened.** A corrupt or unusable file is reported like one that cannot
@@ -149,9 +321,26 @@ belong together, but no name, code, digit or package.
 A stored transaction is only readable while it passes the rules for transactions unchanged. Without a
 migration those rules and limits may therefore only be loosened.
 
+### What the clear columns reveal
+
+Someone who has the file but not the key learns how many catalog entries there are and which random
+IDs belong together, and about the transactions:
+
+- how many there are, when each took place (for one without a time, when it was made), how often each
+  was saved and how far the review has come;
+- which accounts, cards and currencies are used, how often and together with which others;
+- some meaning, although the type is encrypted: two accounts mean a transfer, an original currency
+  suggests a foreign purchase, and a relation says outright that one entry is a fee, refund or
+  reversal of another, which also hints at its direction;
+- which entries rest on notifications, and on which event IDs.
+
+Not revealed are amounts, names, currency codes, card digits, packages, texts, settlement and
+classifications. The size of a payload hints at how much it holds.
+
 ### For later phases
 
-The catalog is small, so it is held in memory as a whole. Transactions are not, and must not become
-part of `FinanceCatalog` or of its load-and-compare update. They belong in tables of their own in this
-database, read and written row by row with foreign keys to accounts and cards; the relation to events
-can be many-to-many. IDs of external services belong in separate mappings, never in place of the UUIDs.
+The catalog is small, so it is held in memory as a whole. Transactions are read row by row and must
+not become part of `FinanceCatalog` or of its load-and-compare update. IDs of external services never
+take the place of the UUIDs. To pass transactions on, the revision tells what changed, and a merged
+entry names what it absorbed; a deleted transaction leaves no trace, so deleting one that was passed
+on will need a record of its own. Classification lists come in through `LookupSource` only.
