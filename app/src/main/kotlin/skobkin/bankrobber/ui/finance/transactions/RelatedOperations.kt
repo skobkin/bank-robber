@@ -56,7 +56,7 @@ internal fun RelatedOperations(
                     .heightIn(min = 48.dp)
                     .padding(vertical = 4.dp),
             ) {
-                Text(stringResource(RelationChoice.of(entry.relation, shown).line, summary(entry.other, catalog)))
+                Text(relationText(entry, shown, catalog))
                 entry.other?.let { Text(stateText(it)) }
             }
             TextButton(onClick = dropUnlessStarted { removing = other.value }, enabled = canChange) {
@@ -105,6 +105,10 @@ internal fun RelatedOperations(
 }
 
 private fun Relation.other(shown: TransactionId) = if (from == shown) to else from
+
+@Composable
+internal fun relationText(related: Related, shown: TransactionId, catalog: FinanceCatalog): String =
+    stringResource(RelationChoice.of(related.relation, shown).line, summary(related.other, catalog))
 
 /** Type, amount and day of the other entry. */
 @Composable

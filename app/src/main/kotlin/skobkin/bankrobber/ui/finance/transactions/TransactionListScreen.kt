@@ -267,7 +267,7 @@ private fun emptyText(filter: ListFilter): Int = when (filter) {
 }
 
 @Composable
-private fun TransactionRow(
+internal fun TransactionRow(
     transaction: Transaction,
     ready: FinanceState.Ready,
     showReview: Boolean,

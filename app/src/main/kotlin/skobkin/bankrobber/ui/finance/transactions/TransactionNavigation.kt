@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import skobkin.bankrobber.AppContainer
@@ -26,11 +27,13 @@ const val TRANSACTIONS_ROUTE = "transactions"
 
 // Route arguments share the saved state of a screen's view model, hence the prefix.
 private const val TRANSACTION_ID = "routeTransaction"
-private const val DETAIL = "transaction/{$TRANSACTION_ID}"
+internal const val DETAIL_ROUTE = "transaction/{$TRANSACTION_ID}"
 private const val EVENT_ID = "routeEvent"
+private const val TO_TRANSFER = "routeToTransfer"
 
 /** The editor: of a stored transaction, or of a new one, which may start from a notification. */
-internal const val EDITOR_ROUTE = "transaction-editor?$TRANSACTION_ID={$TRANSACTION_ID}&$EVENT_ID={$EVENT_ID}"
+internal const val EDITOR_ROUTE =
+    "transaction-editor?$TRANSACTION_ID={$TRANSACTION_ID}&$EVENT_ID={$EVENT_ID}&$TO_TRANSFER={$TO_TRANSFER}"
 
 private const val ATTACH = "attach-notification/{$TRANSACTION_ID}"
 private const val LINK = "link-transaction/{$EVENT_ID}"
@@ -77,7 +80,7 @@ fun NavGraphBuilder.transactionGraph(
             onNew = { nav.from(entry) { navigate(newTransactionRoute()) } },
         )
     }
-    composable(DETAIL) { entry ->
+    composable(DETAIL_ROUTE) { entry ->
         val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))
         val model: TransactionDetailViewModel = viewModel(
             factory = viewModelFactory {
@@ -94,6 +97,8 @@ fun NavGraphBuilder.transactionGraph(
             onAttach = { nav.from(entry) { navigate("attach-notification/${id.value}") } },
             onOpenRelated = { other -> nav.from(entry) { navigate(transactionRoute(other)) } },
             onRelate = { choice -> nav.from(entry) { navigate("relate-transaction/${id.value}/${choice.name}") } },
+            onAddOtherSide = { nav.from(entry) { navigate(editorRoute(id.value) + "&$TO_TRANSFER=true") } },
+            onCombine = { nav.from(entry) { navigate(combineRoute(id.value)) } },
         )
     }
     composable(RELATE) { entry ->
@@ -128,6 +133,7 @@ fun NavGraphBuilder.transactionGraph(
         ReplaceRelationDialog(relate)
         MessageDialog(relate.error, relate::clearError)
     }
+    mergeGraph(nav, container)
     composable(ATTACH) { entry ->
         val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))
         val link = linkModel(container, LinkTarget.Entry(id))
@@ -161,10 +167,15 @@ fun NavGraphBuilder.transactionGraph(
     }
     composable(
         EDITOR_ROUTE,
-        arguments = listOf(TRANSACTION_ID, EVENT_ID).map { navArgument(it) { nullable = true } },
+        arguments = listOf(TRANSACTION_ID, EVENT_ID).map { navArgument(it) { nullable = true } } +
+            navArgument(TO_TRANSFER) {
+                type = NavType.BoolType
+                defaultValue = false
+            },
     ) { entry ->
-        val target = entry.arguments?.getString(TRANSACTION_ID)?.let { EditorTarget.Existing(TransactionId(it)) }
-            ?: EditorTarget.New(entry.arguments?.getString(EVENT_ID))
+        val target = entry.arguments?.getString(TRANSACTION_ID)?.let {
+            EditorTarget.Existing(TransactionId(it), toTransfer = entry.arguments?.getBoolean(TO_TRANSFER) == true)
+        } ?: EditorTarget.New(entry.arguments?.getString(EVENT_ID))
         val locale = currentLocale()
         val model: TransactionEditorViewModel = viewModel(
             factory = viewModelFactory {

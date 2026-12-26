@@ -323,4 +323,52 @@
     <string name="transaction_already_linked">Already linked</string>
     <string name="transaction_input_lost">Your unsaved input could not be restored. Check what is stored before you enter it again.</string>
     <string name="transaction_event_unread">The notification could not be read, so the time is not filled in.</string>
+
+    <string name="transaction_to_transfer">Change to transfer</string>
+    <string name="transaction_to_transfer_body">Where does the other side of the transfer come from?</string>
+    <string name="transaction_to_transfer_by_hand">Add the other side by hand</string>
+    <string name="transaction_to_transfer_combine">Combine with another entry</string>
+
+    <string name="merge_pick_title">Combine with</string>
+    <string name="merge_pick_incomes">Pick the income that is the other side of this expense. The nearest in time are first.</string>
+    <string name="merge_pick_expenses">Pick the expense that is the other side of this income. The nearest in time are first.</string>
+    <plurals name="merge_pick_left_out">
+        <item quantity="one">%1$d other entry is left out: it is of the same type, a transfer, without a type, ignored or unreadable.</item>
+        <item quantity="other">%1$d other entries are left out: they are of the same type, transfers, without a type, ignored or unreadable.</item>
+    </plurals>
+    <string name="merge_pick_empty">No entry can be combined with this one.</string>
+
+    <string name="merge_title">Merge into a transfer</string>
+    <string name="merge_warning">The two entries become one transfer. Only one entry remains, with the notifications and relations of both. This cannot be undone.</string>
+    <string name="merge_side_started">Started from</string>
+    <string name="merge_side_chosen">Chosen</string>
+    <string name="merge_not_merged_before">Not merged before</string>
+    <string name="merge_value_from">From: %1$s</string>
+    <string name="merge_value_to">To: %1$s</string>
+    <string name="merge_classifications">A transfer has no classifications</string>
+    <string name="merge_classifications_confirm">Confirm removing them</string>
+    <string name="merge_classifications_confirmed">Removing them is confirmed.</string>
+    <string name="merge_classifications_title">Remove the classifications?</string>
+    <string name="merge_classifications_remove">Remove</string>
+    <string name="merge_only_review">The merged entry can only be saved for review.</string>
+    <string name="merge_unanswered">Make every choice above to merge.</string>
+    <string name="merge_for_review">Merge for review</string>
+    <string name="merge_and_approve">Merge and approve</string>
+
+    <string name="merge_blocked">These entries cannot be merged</string>
+    <string name="merge_blocked_same">Both are the same entry.</string>
+    <string name="merge_blocked_types">A transfer is made of one expense and one income.</string>
+    <string name="merge_blocked_ignored">An ignored entry has to be restored first.</string>
+    <string name="merge_blocked_account">Both use the same account.</string>
+    <string name="merge_blocked_related">The two are related to each other.</string>
+    <string name="merge_blocked_relations">Both are related to the same third entry, in different ways.</string>
+    <string name="merge_blocked_notes">The notes of both together are too long.</string>
+
+    <string name="merge_changed">Something changed in the meantime, so nothing was merged. Check the entries and make your choices again.</string>
+    <string name="merge_gone_started">The entry you started from no longer exists. Nothing was merged.</string>
+    <string name="merge_gone_chosen">The entry you chose no longer exists. Nothing was merged.</string>
+    <string name="merge_unreadable_started">The entry you started from cannot be read, so nothing can be merged.</string>
+    <string name="merge_unreadable_chosen">The entry you chose cannot be read, so nothing can be merged.</string>
+    <string name="merge_refused">These two cannot be merged like this.</string>
+    <string name="merge_failed">The entries were not merged.</string>
 </resources>

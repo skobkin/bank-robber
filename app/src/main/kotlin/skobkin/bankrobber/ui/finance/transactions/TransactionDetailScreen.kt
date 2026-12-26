@@ -66,6 +66,8 @@ fun TransactionDetailScreen(
     onAttach: () -> Unit,
     onOpenRelated: (String) -> Unit,
     onRelate: (RelationChoice) -> Unit,
+    onAddOtherSide: () -> Unit,
+    onCombine: () -> Unit,
 ) {
     LeaveEffect(model) { onBack() }
     LifecycleResumeEffect(Unit) {
@@ -91,7 +93,18 @@ fun TransactionDetailScreen(
                     TransactionDetail.Gone -> Unit
                     TransactionDetail.Unreadable -> Text(stringResource(R.string.transactions_unreadable_body))
                     is TransactionDetail.Found ->
-                        FoundTransaction(model, detail, ready, onOpenEvent, onEdit, onAttach, onOpenRelated, onRelate)
+                        FoundTransaction(
+                            model = model,
+                            detail = detail,
+                            ready = ready,
+                            onOpenEvent = onOpenEvent,
+                            onEdit = onEdit,
+                            onAttach = onAttach,
+                            onOpenRelated = onOpenRelated,
+                            onRelate = onRelate,
+                            onAddOtherSide = onAddOtherSide,
+                            onCombine = onCombine,
+                        )
                 }
             }
         }
@@ -115,6 +128,8 @@ private fun FoundTransaction(
     onAttach: () -> Unit,
     onOpenRelated: (String) -> Unit,
     onRelate: (RelationChoice) -> Unit,
+    onAddOtherSide: () -> Unit,
+    onCombine: () -> Unit,
 ) {
     val catalog = ready.catalog
     val transaction = detail.stored.transaction
@@ -166,6 +181,7 @@ private fun FoundTransaction(
         OutlinedButton(onClick = dropUnlessStarted(block = onEdit), enabled = canChange) {
             Text(stringResource(R.string.transaction_edit))
         }
+        ChangeToTransfer(transaction, canChange, onAddOtherSide, onCombine)
         TextButton(onClick = dropUnlessStarted { confirmDelete = revision }, enabled = canChange) {
             Text(stringResource(R.string.transaction_delete))
         }

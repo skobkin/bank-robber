@@ -80,7 +80,8 @@ import java.time.ZoneId
 
 /** What the editor was opened for. */
 sealed interface EditorTarget {
-    data class Existing(val id: TransactionId) : EditorTarget
+    /** With [toTransfer] it opens with the change to a transfer made but not saved. */
+    data class Existing(val id: TransactionId, val toTransfer: Boolean = false) : EditorTarget
 
     /** A new entry, from a notification if [eventId] is given. */
     data class New(val eventId: String? = null) : EditorTarget
@@ -198,7 +199,10 @@ class TransactionEditorViewModel(
             }
         } ?: return
         // A second load may have finished first.
-        if (editing == null) set(opened)
+        if (editing == null) {
+            set(opened)
+            if ((target as? EditorTarget.Existing)?.toTransfer == true) setType(TransactionType.TRANSFER)
+        }
         if (inputLost) notice = R.string.transaction_input_lost
         status = EditorStatus.READY
     }

@@ -1,0 +1,65 @@
+package skobkin.bankrobber.ui.finance.transactions
+
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.ui.from
+
+private const val STARTED = "routeStarted"
+private const val CHOSEN = "routeChosen"
+private const val PICK = "combine/{$STARTED}"
+private const val MERGE = "merge/{$STARTED}/{$CHOSEN}"
+
+internal fun combineRoute(id: String) = "combine/$id"
+
+/** Picking the other side of a transfer, and the preview of the merge. */
+internal fun NavGraphBuilder.mergeGraph(nav: NavController, container: AppContainer) {
+    composable(PICK) { entry ->
+        val id = TransactionId(checkNotNull(entry.arguments?.getString(STARTED)))
+        val model: MergePickViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer { MergePickViewModel(container.finance, container.transactions, id) }
+            },
+        )
+        MergePickScreen(
+            model = model,
+            onBack = { nav.from(entry) { popBackStack() } },
+            onPick = { other -> nav.from(entry) { navigate("merge/${id.value}/$other") } },
+        )
+    }
+    composable(MERGE) { entry ->
+        val started = TransactionId(checkNotNull(entry.arguments?.getString(STARTED)))
+        val chosen = TransactionId(checkNotNull(entry.arguments?.getString(CHOSEN)))
+        val model: MergeViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer {
+                    MergeViewModel(
+                        container.finance,
+                        container.transactions,
+                        container.events,
+                        createSavedStateHandle(),
+                        started,
+                        chosen,
+                    )
+                }
+            },
+        )
+        MergeScreen(
+            model = model,
+            onBack = { nav.from(entry) { popBackStack() } },
+            onMerged = {
+                nav.from(entry) {
+                    // No screen of an entry may stay below, as one of them may be of the absorbed one.
+                    while (popBackStack(DETAIL_ROUTE, inclusive = true)) Unit
+                    navigate(transactionRoute(started.value))
+                }
+            },
+        )
+    }
+}

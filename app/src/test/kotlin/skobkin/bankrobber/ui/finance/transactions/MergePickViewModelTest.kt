@@ -1,0 +1,108 @@
+package skobkin.bankrobber.ui.finance.transactions
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import skobkin.bankrobber.finance.transactions.Occurrence
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.finance.transactions.noon
+import skobkin.bankrobber.finance.transactions.transaction
+import skobkin.bankrobber.ui.finance.FakeFinanceRepository
+import skobkin.bankrobber.ui.finance.MainDispatcherRule
+import skobkin.bankrobber.ui.finance.institutions.Outcome
+
+class MergePickViewModelTest {
+    @get:Rule
+    val dispatcher = MainDispatcherRule()
+
+    private val repository = FakeTransactionRepository()
+    private val expense = transaction(review = Review.APPROVED)
+
+    private fun model() = MergePickViewModel(FakeFinanceRepository(), repository, expense.id)
+
+    private fun at(minutes: Long) = Occurrence(noon.at + minutes * 60_000, noon.offsetSeconds, noon.zone)
+
+    private fun income(minutes: Long?, review: Review = Review.NEEDS_REVIEW) =
+        transaction(TransactionType.INCOME, occurrence = minutes?.let(::at), review = review)
+
+    @Test
+    fun onlyTheOtherTypeThatIsNotIgnoredIsOfferedTheNearestFirst() {
+        val undated = income(null)
+        val before = income(-10)
+        val after = income(10)
+        val near = income(1, Review.DRAFT)
+        val far = income(-60 * 24 * 30)
+        repository.add(
+            expense,
+            undated,
+            before,
+            after,
+            near,
+            far,
+            income(0, Review.IGNORED),
+            transaction(occurrence = at(0)),
+            transaction(TransactionType.TRANSFER),
+            transaction(null),
+        )
+        repository.perPage = 3
+
+        val candidates = model().candidates!!
+
+        // Of two equally near the newer one is first.
+        assertEquals(listOf(near, after, before, far, undated), candidates.entries)
+        assertEquals(4, candidates.leftOut)
+        assertFalse(candidates.loading)
+    }
+
+    @Test
+    fun anIncomeIsOfferedExpenses() {
+        val income = income(0)
+        repository.add(income, expense)
+
+        val candidates = MergePickViewModel(FakeFinanceRepository(), repository, income.id).candidates!!
+
+        assertEquals(listOf(expense), candidates.entries)
+        assertEquals(0, candidates.leftOut)
+    }
+
+    @Test
+    fun theListFollowsChanges() {
+        repository.add(expense)
+        val model = model()
+        assertTrue(model.candidates!!.entries.isEmpty())
+
+        repository.add(income(0))
+
+        assertEquals(1, model.candidates!!.entries.size)
+    }
+
+    @Test
+    fun itClosesWhenTheEntryIsGone() {
+        repository.add(expense)
+        val model = model()
+        assertNull(model.outcome)
+
+        repository.stored.clear()
+        repository.changed()
+
+        assertEquals(Outcome.CLOSED, model.outcome)
+    }
+
+    @Test
+    fun aFailedLoadCanBeRetried() {
+        repository.add(expense, income(0))
+        repository.failure = IllegalStateException()
+        val model = model()
+        assertTrue(model.failed)
+
+        repository.failure = null
+        model.refresh()
+
+        assertFalse(model.failed)
+        assertEquals(1, model.candidates!!.entries.size)
+    }
+}

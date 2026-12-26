@@ -37,6 +37,7 @@ import skobkin.bankrobber.finance.transactions.amd
 import skobkin.bankrobber.finance.transactions.card
 import skobkin.bankrobber.finance.transactions.catalog
 import skobkin.bankrobber.finance.transactions.drams
+import skobkin.bankrobber.finance.transactions.groceries
 import skobkin.bankrobber.finance.transactions.kzt
 import skobkin.bankrobber.finance.transactions.money
 import skobkin.bankrobber.finance.transactions.moreRubles
@@ -121,6 +122,38 @@ class TransactionEditorViewModelTest {
     private val stored get() = repository.stored.single().transaction
 
     // New entries and events.
+
+    @Test
+    fun openedForATransferItHasTheChangeAsUnsavedInput() {
+        val income = transaction(TransactionType.INCOME, primary = side(drams, "20000", amd))
+        existing(income)
+
+        val model = model(EditorTarget.Existing(income.id, toTransfer = true))
+
+        val values = model.preview()!!
+        assertEquals(TransactionType.TRANSFER, values.type)
+        assertEquals(drams, values.destination.accountId)
+        assertNull(values.primary.accountId)
+        assertNull(model.editing?.ask)
+        assertTrue(model.isDirty())
+        assertTrue(repository.saves.isEmpty())
+    }
+
+    @Test
+    fun openedForATransferWhatWouldBeClearedIsNamedFirst() {
+        val expense = transaction(primary = side(drams, "20000", amd)).copy(category = groceries)
+        existing(expense)
+
+        val model = model(EditorTarget.Existing(expense.id, toTransfer = true))
+
+        assertEquals(Ask.Clear(TransactionType.TRANSFER, null), model.editing?.ask)
+        assertEquals(TransactionType.EXPENSE, model.preview()?.type)
+
+        model.confirmClear()
+
+        assertEquals(TransactionType.TRANSFER, model.preview()?.type)
+        assertNull(model.preview()?.category)
+    }
 
     @Test
     fun aNewEntryStartsNowInTheCurrentZoneWithNothingElse() {

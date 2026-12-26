@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import skobkin.bankrobber.capture.FakeEvents
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.transactions.Associations
+import skobkin.bankrobber.finance.transactions.Linked
 import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
@@ -16,6 +17,7 @@ import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.checkSelections
 import skobkin.bankrobber.finance.transactions.checked
+import skobkin.bankrobber.finance.transactions.merged
 import skobkin.bankrobber.finance.transactions.reviewAfter
 import skobkin.bankrobber.storage.Cursor
 import skobkin.bankrobber.storage.EventLookup
@@ -23,6 +25,7 @@ import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.MergeRequest
 import skobkin.bankrobber.storage.RelationConflictException
 import skobkin.bankrobber.storage.SelectionRefused
+import skobkin.bankrobber.storage.StaleMergeException
 import skobkin.bankrobber.storage.StaleRelationException
 import skobkin.bankrobber.storage.StaleTransactionException
 import skobkin.bankrobber.storage.StoredTransaction
@@ -294,7 +297,48 @@ class FakeTransactionRepository : TransactionRepository {
         for (id in listOf(relation.from, relation.to)) relations[id] = relations[id].orEmpty() - relation
         changed()
     }
-    override suspend fun merge(request: MergeRequest): StoredTransaction = error("Not used")
+
+    val merges = mutableListOf<MergeRequest>()
+
+    /** Thrown by the next merge before it stores anything. */
+    var mergeFailure: Exception? = null
+
+    /** As the real one: it compares the basis and applies the rules of the domain. */
+    override suspend fun merge(request: MergeRequest): StoredTransaction {
+        merges += request
+        gate?.await()
+        mergeFailure?.let {
+            mergeFailure = null
+            throw it
+        }
+        val (survivor, absorbed) = listOf(request.survivor, request.absorbed).map { source ->
+            val record = stored.find { it.transaction.id == source.id } ?: throw TransactionGoneException(source.id)
+            val id = source.id
+            if (record.revision != source.revision || events[id].orEmpty() != source.events ||
+                relations[id].orEmpty() != source.relations
+            ) {
+                throw StaleMergeException()
+            }
+            Linked(record.transaction, source.events, source.relations)
+        }
+        val result = merged(survivor, absorbed, request.choices, 6_000)
+        val kept = survivor.transaction
+        val saveAs = if (request.approve) SaveAs.APPROVED else SaveAs.NEEDS_REVIEW
+        val record = result.transaction.copy(review = reviewAfter(kept, result.transaction, saveAs, catalog()))
+        val next = StoredTransaction(record, request.survivor.revision + 1)
+        stored.removeAll { it.transaction.id == absorbed.transaction.id }
+        stored[stored.indexOfFirst { it.transaction.id == kept.id }] = next
+        events[kept.id] = result.events
+        events.remove(absorbed.transaction.id)
+        relations[kept.id] = result.relations
+        relations.remove(absorbed.transaction.id)
+        changed()
+        failureAfterSave?.let {
+            failureAfterSave = null
+            throw it
+        }
+        return next
+    }
 }
 
 class FakeEventLookups : EventRepository by FakeEvents() {
