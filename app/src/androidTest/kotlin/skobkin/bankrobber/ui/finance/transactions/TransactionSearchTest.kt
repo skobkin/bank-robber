@@ -1,5 +1,7 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -20,9 +22,8 @@ import skobkin.bankrobber.finance.transactions.TransactionType
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @RunWith(AndroidJUnit4::class)
 class TransactionSearchTest : TransactionUiTestBase() {
     private val cash = AccountId.random()
@@ -130,7 +131,7 @@ class TransactionSearchTest : TransactionUiTestBase() {
 
         openFilters()
         tap(inDialog("From: any day"))
-        tap(inDialog(today.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))))
+        tap(inDialog(pickerDay(today)))
         tapInDialog("OK")
         tapInDialog("Done")
         awaitText("Entries without a date are not shown while a date range is set.")
@@ -143,6 +144,15 @@ class TransactionSearchTest : TransactionUiTestBase() {
     }
 
     /** An active filter above the list, which is removed by a tap. */
+    /** How the date picker names a day, in the language of the device. */
+    private fun pickerDay(day: LocalDate): String = checkNotNull(
+        DatePickerDefaults.dateFormatter().formatDate(
+            day.toEpochDay() * 86_400_000,
+            rule.activity.resources.configuration.locales[0],
+            forContentDescription = true,
+        ),
+    )
+
     private fun inChips(text: String) = hasText(text, substring = true) and hasClickAction() and
         androidx.compose.ui.test.hasContentDescription("Remove filter")
 
