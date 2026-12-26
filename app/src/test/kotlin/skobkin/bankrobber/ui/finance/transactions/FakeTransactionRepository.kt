@@ -63,6 +63,9 @@ class FakeTransactionRepository : TransactionRepository {
 
     /** As a key that fails on reads: the store reads everything again and signals that. */
     var failingReads = 0
+    /** Rows that are stored but cannot be read. */
+    val unreadable = mutableSetOf<TransactionId>()
+
     var finds = 0
         private set
 
@@ -140,6 +143,7 @@ class FakeTransactionRepository : TransactionRepository {
         finds++
         failRead()
         failure?.let { throw it }
+        if (id in unreadable) return TransactionLookup.Unreadable
         val found = stored.find { it.transaction.id == id } ?: return TransactionLookup.Missing
         return TransactionLookup.Found(found, events[id].orEmpty(), relations[id].orEmpty())
     }

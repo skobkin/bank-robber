@@ -169,8 +169,9 @@
     <string name="transaction_relation_remove_body">Only the relation is removed. Both entries stay as they are.</string>
     <string name="transaction_relation_this_entry">This is the entry itself</string>
     <string name="transaction_relation_replace_title">Already related</string>
-    <string name="transaction_relation_replace_body">These two entries are related already: %1$s. Two entries have one relation at most. Replace it, so that %2$s? Amounts and review states stay as they are.</string>
+    <string name="transaction_relation_replace_body">This entry and the one you picked (%1$s) are related already: %2$s. Two entries have one relation at most. Replace it, so that %3$s? Amounts and review states stay as they are.</string>
     <string name="transaction_relation_replace">Replace</string>
+    <string name="transaction_relation_picked">%1$s, %2$s</string>
     <string name="transaction_relation_changed">The relation changed in the meantime, so nothing was done.</string>
     <string name="relation_choice_fee_for">This is a fee for…</string>
     <string name="relation_choice_has_fee">This has a fee…</string>
@@ -369,6 +370,6 @@
     <string name="merge_gone_chosen">The entry you chose no longer exists. Nothing was merged.</string>
     <string name="merge_unreadable_started">The entry you started from cannot be read, so nothing can be merged.</string>
     <string name="merge_unreadable_chosen">The entry you chose cannot be read, so nothing can be merged.</string>
-    <string name="merge_refused">These two cannot be merged like this.</string>
+    <string name="merge_refused">These two entries no longer fit together. Nothing was merged.</string>
     <string name="merge_failed">The entries were not merged.</string>
 </resources>

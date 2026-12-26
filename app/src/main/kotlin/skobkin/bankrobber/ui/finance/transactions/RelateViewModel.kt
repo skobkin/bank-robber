@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.transactions.Relation
+import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.NotWritableException
@@ -12,12 +13,13 @@ import skobkin.bankrobber.storage.ReadOnlyCatalogException
 import skobkin.bankrobber.storage.RelationConflictException
 import skobkin.bankrobber.storage.StaleRelationException
 import skobkin.bankrobber.storage.TransactionGoneException
+import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import skobkin.bankrobber.ui.finance.institutions.Outcome
 
 /** The two are related in another way already: [existing], and [wanted] may take its place. */
-data class RelationClash(val existing: Relation, val wanted: Relation)
+data class RelationClash(val existing: Relation, val wanted: Relation, val other: Transaction? = null)
 
 /** Relates the shown entry to one picked from the list, in the way chosen before. */
 class RelateViewModel(
@@ -37,7 +39,8 @@ class RelateViewModel(
                 transactions.relate(wanted)
                 finish(Outcome.SAVED)
             } catch (e: RelationConflictException) {
-                clash = RelationClash(e.existing, wanted)
+                val other = transactions.find(TransactionId(picked)) as? TransactionLookup.Found
+                clash = RelationClash(e.existing, wanted, other?.stored?.transaction)
             }
         }
     }

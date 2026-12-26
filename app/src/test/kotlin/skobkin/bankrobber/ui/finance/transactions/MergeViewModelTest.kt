@@ -21,6 +21,7 @@ import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.amd
 import skobkin.bankrobber.finance.transactions.catalog
@@ -224,6 +225,107 @@ class MergeViewModelTest {
         assertNull(model.gaps(catalog()))
         model.merge(approve = false)
         assertTrue(repository.merges.isEmpty())
+    }
+
+    /** The expense is named From, whichever of the two the merge was started from. */
+    private fun blockedSides(out: Transaction, into: Transaction, vararg reasons: MergeBlock) {
+        for ((started, chosen) in listOf(out to into, into to out)) {
+            val model = model(started, chosen, SavedStateHandle())
+            assertEquals(reasons.toList(), (model.found.plan as MergePlan.Blocked).reasons)
+            assertEquals(out.id, model.found.paying.linked.transaction.id)
+            assertEquals(into.id, model.found.receiving.linked.transaction.id)
+        }
+    }
+
+    @Test
+    fun blockedForAnIgnoredEntryTheExpenseIsStillTheFirstSide() {
+        val ignored = received.copy(review = Review.IGNORED)
+        repository.add(paid, ignored)
+
+        blockedSides(paid, ignored, MergeBlock.IGNORED)
+    }
+
+    @Test
+    fun blockedForOneAccountTheExpenseIsStillTheFirstSide() {
+        val same = received.copy(primary = side(rubles, "20000", rub))
+        repository.add(paid, same)
+
+        blockedSides(paid, same, MergeBlock.SAME_ACCOUNT)
+    }
+
+    @Test
+    fun blockedForARelationBetweenThemTheExpenseIsStillTheFirstSide() {
+        repository.add(paid, received)
+        val relation = Relation.of(paid.id, received.id, RelationKind.RELATED)
+        repository.relations[paid.id] = setOf(relation)
+        repository.relations[received.id] = setOf(relation)
+
+        blockedSides(paid, received, MergeBlock.RELATED_TO_EACH_OTHER)
+    }
+
+    @Test
+    fun blockedForContradictingRelationsTheExpenseIsStillTheFirstSide() {
+        val third = transaction()
+        repository.add(paid, received, third)
+        repository.relations[paid.id] = setOf(Relation(paid.id, third.id, RelationKind.FEE))
+        repository.relations[received.id] = setOf(Relation(received.id, third.id, RelationKind.REFUND))
+
+        blockedSides(paid, received, MergeBlock.CONTRADICTING_RELATIONS)
+    }
+
+    @Test
+    fun blockedForLongNotesTheExpenseIsStillTheFirstSide() {
+        val out = paid.copy(notes = "a".repeat(TransactionLimits.NOTES))
+        val into = received.copy(notes = "b")
+        repository.add(out, into)
+
+        blockedSides(out, into, MergeBlock.NOTES_TOO_LONG)
+    }
+
+    @Test
+    fun withoutOneExpenseAndOneIncomeTheStartedOneIsTheFirstSide() {
+        val other = received.copy(primary = side(moreRubles, "1", rub))
+        repository.add(received, other)
+
+        val model = model(received, other)
+
+        assertEquals(received.id, model.found.paying.linked.transaction.id)
+    }
+
+    @Test
+    fun itIsNotLeftWhileTheMergeRuns() {
+        repository.add(paid, received)
+        val model = model()
+        repository.gate = CompletableDeferred()
+
+        model.merge(approve = false)
+        model.close()
+
+        assertNull(model.outcome)
+        repository.gate?.complete(Unit)
+        assertEquals(Outcome.SAVED, model.outcome)
+    }
+
+    @Test
+    fun aDamagedStartedEntryIsNotReportedAsNothingMerged() {
+        repository.add(paid)
+        repository.unreadable += paid.id
+
+        val model = model()
+
+        assertEquals(MergePreview.Unreadable(started = true), model.preview)
+    }
+
+    @Test
+    fun answersThatCannotBeDecodedAreForgotten() {
+        repository.add(paid, received)
+
+        val model = model(state = SavedStateHandle(mapOf(KEY to "{\"other\":1}")))
+
+        assertTrue(model.picks.isEmpty())
+        assertNull(model.error)
+        model.merge(approve = false)
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test

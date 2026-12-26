@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -59,7 +60,9 @@ import skobkin.bankrobber.ui.history.appName
 @Composable
 fun MergeScreen(model: MergeViewModel, onBack: () -> Unit, onMerged: () -> Unit) {
     LeaveEffect(model) { if (it == Outcome.SAVED) onMerged() else onBack() }
-    Screen(title = stringResource(R.string.merge_title), onBack = onBack) { padding ->
+    // A merge that runs may still happen, and what follows it has to be done from here.
+    BackHandler(enabled = model.busy) {}
+    Screen(title = stringResource(R.string.merge_title), onBack = dropUnlessStarted(block = model::close)) { padding ->
         FinanceContent(model, padding) { ready ->
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -241,7 +244,7 @@ private fun Answers(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     RadioButton(selected = selected, onClick = null, enabled = enabled)
-                    Text(stringResource(label, value(field, side, catalog)))
+                    Text(stringResource(label, value(field, side, if (pick == Pick.FIRST) receiving else paying, catalog)))
                 }
             }
         }
@@ -276,8 +279,18 @@ private fun Answers(
 }
 
 @Composable
-private fun value(field: MergeField, transaction: Transaction, catalog: FinanceCatalog): String = when (field) {
-    MergeField.OCCURRENCE -> transaction.occurrence?.let { occurrenceText(it, currentLocale()) }
+private fun value(
+    field: MergeField,
+    transaction: Transaction,
+    other: Transaction,
+    catalog: FinanceCatalog,
+): String = when (field) {
+    // A conflict of times has both of them.
+    MergeField.OCCURRENCE -> occurrenceChoices(
+        checkNotNull(transaction.occurrence),
+        checkNotNull(other.occurrence),
+        currentLocale(),
+    ).first
     MergeField.SETTLEMENT -> stringResource(settlementText(transaction.settlement))
     MergeField.ORIGINAL -> moneyText(transaction.original, catalog)
     MergeField.MERCHANT -> transaction.merchant

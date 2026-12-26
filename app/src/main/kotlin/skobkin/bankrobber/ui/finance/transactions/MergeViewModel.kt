@@ -22,6 +22,7 @@ import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionRefused
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.merged
 import skobkin.bankrobber.finance.transactions.planMerge
@@ -65,7 +66,13 @@ sealed interface MergePreview {
     data class Found(val survivor: MergeEntry, val absorbed: MergeEntry, val plan: MergePlan) : MergePreview {
         /** The side that pays is shown first, whichever the merge was started from. */
         val paying: MergeEntry
-            get() = if (plan is MergePlan.Preview && plan.paying == absorbed.linked) absorbed else survivor
+            get() = if (survivor.linked.transaction.type == TransactionType.INCOME &&
+                absorbed.linked.transaction.type == TransactionType.EXPENSE
+            ) {
+                absorbed
+            } else {
+                survivor
+            }
         val receiving: MergeEntry get() = if (paying === survivor) absorbed else survivor
     }
 }
@@ -90,8 +97,15 @@ class MergeViewModel(
     var preview: MergePreview by mutableStateOf(MergePreview.Loading)
         private set
 
+    // What does not decode is asked anew; it holds nothing that was typed.
     private var answers: MergeAnswers? by mutableStateOf(
-        saved.get<String>(ANSWERS)?.let { Json.decodeFromString(MergeAnswers.serializer(), it) },
+        saved.get<String>(ANSWERS)?.let {
+            try {
+                Json.decodeFromString(MergeAnswers.serializer(), it)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        },
     )
 
     // Loads and the merge take turns.
@@ -160,8 +174,10 @@ class MergeViewModel(
         }
     }
 
-    /** Leaves the preview of entries that cannot be merged any more. */
-    fun close() = finish(Outcome.CLOSED)
+    /** Leaves the preview, which is not possible while the merge runs. */
+    fun close() {
+        if (!busy) finish(Outcome.CLOSED)
+    }
 
     /**
      * Sends the request once. Whatever goes wrong, what became of it is found out by reading: a commit
@@ -244,8 +260,9 @@ class MergeViewModel(
         }
         return when {
             first is TransactionLookup.Missing -> MergePreview.Gone(started = true)
-            second is TransactionLookup.Missing -> MergePreview.Gone(started = false)
+            // Before a missing other one: the merge may have happened, which this entry cannot tell then.
             first !is TransactionLookup.Found -> MergePreview.Unreadable(started = true)
+            second is TransactionLookup.Missing -> MergePreview.Gone(started = false)
             second !is TransactionLookup.Found -> MergePreview.Unreadable(started = false)
             else -> {
                 val survivor = entry(survivorId, first)

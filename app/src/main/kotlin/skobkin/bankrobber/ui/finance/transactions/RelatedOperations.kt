@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
@@ -27,6 +28,7 @@ import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.institutions.SectionTitle
 
@@ -138,10 +140,22 @@ private fun stateText(other: Transaction): String {
 @Composable
 internal fun ReplaceRelationDialog(model: RelateViewModel) {
     val clash = model.clash ?: return
+    val state by model.state.collectAsStateWithLifecycle()
+    val catalog = (state as? FinanceState.Ready)?.catalog ?: return
+    // Said above a list of many entries, so the picked one is named.
+    val picked = clash.other?.let {
+        stringResource(
+            R.string.transaction_relation_picked,
+            amountsText(it, catalog, R.string.transaction_transfer_summary),
+            dayText(it.sortKey.day, currentLocale(), stringResource(R.string.transactions_unknown_date))
+                ?: stringResource(R.string.transactions_no_date),
+        )
+    } ?: stringResource(R.string.transaction_relation_unreadable)
     ConfirmDialog(
         title = stringResource(R.string.transaction_relation_replace_title),
         text = stringResource(
             R.string.transaction_relation_replace_body,
+            picked,
             stringResource(RelationChoice.of(clash.existing, model.shown).statement),
             stringResource(model.choice.statement),
         ),

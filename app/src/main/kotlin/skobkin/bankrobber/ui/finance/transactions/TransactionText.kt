@@ -32,6 +32,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
 
@@ -187,12 +188,24 @@ internal fun dayText(day: Long, locale: Locale, unknown: String): String? = if (
 }
 
 /** The time as it was where it was recorded, with the zone and offset named. */
-internal fun occurrenceText(occurrence: Occurrence, locale: Locale): String {
+internal fun occurrenceText(occurrence: Occurrence, locale: Locale, millis: Boolean = false): String {
     val offset = ZoneOffset.ofTotalSeconds(occurrence.offsetSeconds)
-    val time = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale)
-        .format(Instant.ofEpochMilli(occurrence.at).atOffset(offset))
+    val formatter = if (millis) {
+        DateTimeFormatterBuilder().append(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+            .appendPattern(", HH:mm:ss.SSS").toFormatter()
+    } else {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+    }
+    val time = formatter.withLocale(locale).format(Instant.ofEpochMilli(occurrence.at).atOffset(offset))
     val utc = if (occurrence.offsetSeconds == 0) "UTC" else "UTC${offset.id}"
     return time + "\n" + (occurrence.zone?.let { "$it ($utc)" } ?: utc)
+}
+
+/** The two times of a choice, which have to read differently. */
+internal fun occurrenceChoices(first: Occurrence, second: Occurrence, locale: Locale): Pair<String, String> {
+    val texts = occurrenceText(first, locale) to occurrenceText(second, locale)
+    if (texts.first != texts.second) return texts
+    return occurrenceText(first, locale, millis = true) to occurrenceText(second, locale, millis = true)
 }
 
 /** What stands in the way of approval: what is [missing], and what is there but does not fit. */

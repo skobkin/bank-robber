@@ -46,6 +46,8 @@ class RelateViewModelTest {
         model.pick(other.id.value)
 
         assertEquals(stored(RelationKind.FEE), model.clash!!.existing)
+        // What was picked is named in the question.
+        assertEquals(model.clash!!.wanted.let { if (it.from == model.shown) it.to else it.from }, model.clash!!.other?.id)
         assertNull(model.outcome)
         model.keep()
         assertNull(model.clash)

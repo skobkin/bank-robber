@@ -33,6 +33,22 @@ class TransactionTextTest {
     }
 
     @Test
+    fun twoTimesWithinASecondAreToldApartByMilliseconds() = inZone("UTC") {
+        val first = Occurrence(lastEvening + 40, 0, null)
+        val second = Occurrence(lastEvening + 900, 0, null)
+
+        assertEquals(
+            "31.12.2026, 23:30:00.040\nUTC" to "31.12.2026, 23:30:00.900\nUTC",
+            occurrenceChoices(first, second, Locale.GERMANY),
+        )
+        val later = Occurrence(lastEvening + 1_000, 0, null)
+        assertEquals(
+            occurrenceText(first, Locale.GERMANY) to occurrenceText(later, Locale.GERMANY),
+            occurrenceChoices(first, later, Locale.GERMANY),
+        )
+    }
+
+    @Test
     fun dayAndTimeAreThoseOfTheRecordedOffsetNotOfThePhone() = inZone("Etc/GMT+12") {
         val occurrence = Occurrence(lastEvening, 14 * 3600, "Pacific/Kiritimati")
 

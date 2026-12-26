@@ -119,6 +119,7 @@ class RelationScreensTest : TransactionUiTestBase() {
         relate("This has a refund\u2026", "Other")
 
         awaitPart("related already: the other is a fee for this one.")
+        awaitPart("the one you picked (${shown("100", "KZT")}, ")
         tapInDialog("Cancel")
         assertEquals(setOf(fee), relations(purchase))
         tap(row("Other"))
