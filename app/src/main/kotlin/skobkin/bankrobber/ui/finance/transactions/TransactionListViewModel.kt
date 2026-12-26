@@ -61,8 +61,11 @@ class TransactionListViewModel(
     private val loads = Mutex()
     private var more: Job? = null
 
+    /** The value of changes after the last failed load, which may have caused it itself. */
+    private var failedAt: Long? = null
+
     init {
-        viewModelScope.launch { transactions.changes.collect { reload() } }
+        viewModelScope.launch { transactions.changes.collect { if (it != failedAt) reload() } }
     }
 
     fun select(next: ListFilter) {
@@ -87,6 +90,7 @@ class TransactionListViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    failedAt = transactions.changes.value
                     shown.copy(failed = true)
                 }
             }
@@ -112,6 +116,7 @@ class TransactionListViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            failedAt = transactions.changes.value
             list = list?.copy(loading = false, failed = true)
                 ?: TransactionList(filter ?: ListFilter.ALL, emptyList(), emptyMap(), null, failed = true)
         }

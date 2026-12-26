@@ -13,6 +13,7 @@ import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.ActionViewModel
+import skobkin.bankrobber.ui.finance.transactions.knownCount
 
 private const val DRAFT = "commentDraft"
 
@@ -43,7 +44,7 @@ class EventDetailViewModel(
         viewModelScope.launch {
             transactions.changes.collectLatest {
                 linkedTransactions = null
-                linkedTransactions = transactions.linkCount(eventId)
+                linkedTransactions = knownCount { transactions.linkCount(eventId) }
             }
         }
     }

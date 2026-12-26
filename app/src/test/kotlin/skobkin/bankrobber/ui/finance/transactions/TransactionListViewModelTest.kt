@@ -120,6 +120,34 @@ class TransactionListViewModelTest {
     }
 
     @Test
+    fun aLoadIsNotRepeatedForTheSignalOfItsOwnFailure() {
+        repository.add(entry(1))
+        repository.failingReads = 10
+
+        val model = model()
+
+        assertEquals(1, repository.pages)
+        assertTrue(model.list!!.failed)
+        repository.failingReads = 0
+        repository.changed()
+        assertFalse(model.list!!.failed)
+        assertEquals(1, model.ids.size)
+    }
+
+    @Test
+    fun loadingMoreThatFailsIsNotRepeatedByItself() {
+        repository.add(*(1..PAGE + 3).map(::entry).toTypedArray())
+        val model = model()
+        val before = repository.pages
+        repository.failingReads = 10
+
+        model.loadMore()
+
+        assertEquals(before + 1, repository.pages)
+        assertTrue(model.list!!.failed)
+    }
+
+    @Test
     fun aFailedLoadSaysSoAndCanBeRetried() {
         repository.add(entry(1))
         repository.failure = IllegalStateException()

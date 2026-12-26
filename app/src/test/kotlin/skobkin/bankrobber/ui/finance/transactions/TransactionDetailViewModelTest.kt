@@ -11,9 +11,11 @@ import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.RelationKind
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.NotWritableException
+import skobkin.bankrobber.storage.TransactionGoneException
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.institutions.Outcome
@@ -138,6 +140,33 @@ class TransactionDetailViewModelTest {
         assertNull(model.outcome)
         model.close()
         assertEquals(Outcome.CLOSED, model.outcome)
+    }
+
+    @Test
+    fun aLoadIsNotRepeatedForTheSignalOfItsOwnFailure() {
+        repository.add(entry)
+        repository.failingReads = 10
+
+        val model = model()
+
+        assertEquals(1, repository.finds)
+        assertEquals(TransactionDetail.Failed, model.detail)
+        repository.failingReads = 0
+        repository.changed()
+        assertEquals(entry, model.found.stored.transaction)
+    }
+
+    @Test
+    fun anotherEntryThatIsGoneDoesNotCloseThisOne() {
+        repository.add(entry)
+        val model = model()
+        repository.changeFailure = TransactionGoneException(TransactionId.random())
+
+        model.approve(1)
+
+        assertEquals(R.string.transaction_other_gone, model.error)
+        assertEquals(entry, model.found.stored.transaction)
+        assertNull(model.outcome)
     }
 
     @Test

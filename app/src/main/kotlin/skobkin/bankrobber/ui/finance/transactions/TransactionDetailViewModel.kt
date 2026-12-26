@@ -63,8 +63,13 @@ class TransactionDetailViewModel(
     // Loads and changes take turns, so that an older answer never replaces a newer one.
     private val turns = Mutex()
 
+    /** The value of changes after the last failed load, which may have caused it itself. */
+    private var failedAt: Long? = null
+
     init {
-        viewModelScope.launch { transactions.changes.collect { turns.withLock { load() } } }
+        viewModelScope.launch {
+            transactions.changes.collect { turns.withLock { if (it != failedAt) load() } }
+        }
     }
 
     /** Also for what [changes][TransactionRepository.changes] says nothing about: a deleted notification. */
@@ -98,8 +103,9 @@ class TransactionDetailViewModel(
                     block()
                 } catch (_: StaleTransactionException) {
                     error = R.string.transaction_changed
-                } catch (_: TransactionGoneException) {
-                    // The reload says so.
+                } catch (e: TransactionGoneException) {
+                    // The reload says so if it is the shown one, which then closes.
+                    if (e.id != id) error = R.string.transaction_other_gone
                 } catch (_: UnreadableTransactionException) {
                     // The reload says so.
                 } catch (_: TransactionRefused) {
@@ -129,6 +135,7 @@ class TransactionDetailViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            failedAt = transactions.changes.value
             TransactionDetail.Failed
         }
     }

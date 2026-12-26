@@ -2,6 +2,8 @@ package skobkin.bankrobber.ui.detail
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,6 +50,18 @@ class EventDetailViewModelTest {
         transactions.eventLinks["shown"] = 0
         transactions.changed()
         assertEquals(0, model.linkedTransactions)
+    }
+
+    @Test
+    fun aCountThatTakesTooLongStaysUnknown() = runTest {
+        transactions.eventLinks["shown"] = 1
+        val gate = CompletableDeferred<Unit>().also { transactions.countGate = it }
+        val model = model()
+
+        advanceTimeBy(1_500)
+        gate.complete(Unit)
+
+        assertNull(model.linkedTransactions)
     }
 
     @Test

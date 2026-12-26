@@ -107,6 +107,7 @@
     <string name="transaction_delete_body">The entry is removed, with its links to notifications and its relations to other entries. The notifications and the other entries stay. This cannot be undone.</string>
     <string name="transaction_changed">This entry changed in the meantime, so nothing was done. Check it and try again.</string>
     <string name="transaction_gone">This transaction no longer exists.</string>
+    <string name="transaction_other_gone">Another entry that this change needs no longer exists, so nothing was done.</string>
     <string name="transaction_failed_change">The change was not saved.</string>
     <string name="transaction_not_approvable">This entry cannot be approved yet, so nothing was changed.</string>
 
@@ -132,8 +133,8 @@
         <item quantity="other">%1$d transactions are linked to this notification. They stay, but lose their source text.</item>
     </plurals>
     <plurals name="clear_links">
-        <item quantity="one">Transactions are linked to %1$d notification. The transactions stay, but lose that source text.</item>
-        <item quantity="other">Transactions are linked to %1$d notifications. The transactions stay, but lose that source text.</item>
+        <item quantity="one">Transactions are linked to up to %1$d of these notifications. The transactions stay, but lose that source text.</item>
+        <item quantity="other">Transactions are linked to up to %1$d of these notifications. The transactions stay, but lose that source text.</item>
     </plurals>
     <string name="delete_links_unknown">Transactions linked to notifications stay, but lose their source text.</string>
 </resources>

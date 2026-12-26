@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import skobkin.bankrobber.R
 import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.ui.finance.transactions.knownCount
 import skobkin.bankrobber.ui.finance.transactions.linkWarning
 
 @Composable
@@ -102,7 +103,7 @@ internal fun clearingNeedsTick(problem: StorageProblem, sdk: Int): Boolean = whe
 /** How many events transactions are linked to, null while or if that is not known. */
 @Composable
 internal fun rememberLinkedEvents(query: suspend () -> Int?): Int? =
-    produceState<Int?>(null) { value = query() }.value
+    produceState<Int?>(null) { value = knownCount(query) }.value
 
 @Composable
 fun ClearAllDialog(problem: StorageProblem?, linkedEvents: Int?, onConfirm: () -> Unit, onDismiss: () -> Unit) {

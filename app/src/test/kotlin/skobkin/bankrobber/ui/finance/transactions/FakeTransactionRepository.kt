@@ -39,6 +39,19 @@ class FakeTransactionRepository : TransactionRepository {
     /** How many pages come back empty before the first entry, as a search with a long scan does. */
     var emptyPages = 0
     var failure: Exception? = null
+    var changeFailure: Exception? = null
+
+    /** As a key that fails on reads: the store reads everything again and signals that. */
+    var failingReads = 0
+    var finds = 0
+        private set
+
+    private fun failRead() {
+        if (failingReads == 0) return
+        failingReads--
+        changed()
+        error("The record cannot be read")
+    }
 
     /** While set, changes wait for it. */
     var gate: CompletableDeferred<Unit>? = null
@@ -66,6 +79,7 @@ class FakeTransactionRepository : TransactionRepository {
 
     override suspend fun page(query: TransactionQuery, after: Cursor?, limit: Int): TransactionPage {
         pages++
+        failRead()
         failure?.let { throw it }
         if (emptyPages > 0 && after == null) return TransactionPage(emptyList(), Cursor(0, 0, "start"))
         val all = sorted().filter { query.review == null || it.transaction.review == query.review }
@@ -86,6 +100,8 @@ class FakeTransactionRepository : TransactionRepository {
     }
 
     override suspend fun find(id: TransactionId): TransactionLookup {
+        finds++
+        failRead()
         failure?.let { throw it }
         val found = stored.find { it.transaction.id == id } ?: return TransactionLookup.Missing
         return TransactionLookup.Found(found, events[id].orEmpty(), relations[id].orEmpty())
@@ -136,9 +152,10 @@ class FakeTransactionRepository : TransactionRepository {
     }
 
     private fun check(id: TransactionId, base: Long): Int {
+        changeFailure?.let { throw it }
         failure?.let { throw it }
         val index = stored.indexOfFirst { it.transaction.id == id }
-        if (index < 0) throw TransactionGoneException()
+        if (index < 0) throw TransactionGoneException(id)
         if (stored[index].revision != base) throw StaleTransactionException()
         return index
     }
