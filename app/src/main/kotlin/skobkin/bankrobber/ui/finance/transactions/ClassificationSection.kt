@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +85,13 @@ private fun Choice(
     )
     Column(Modifier.fillMaxWidth()) {
         if (lists) {
-            OutlinedButton(onClick = onChoose, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            OutlinedButton(
+                onClick = onChoose,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                // A pill at one line; a longer value would run into the ends of a taller one.
+                shape = RoundedCornerShape(28.dp),
+            ) {
                 Text(line, Modifier.fillMaxWidth())
             }
         } else {
