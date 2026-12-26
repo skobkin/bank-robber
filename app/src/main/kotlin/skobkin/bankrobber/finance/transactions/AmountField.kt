@@ -86,8 +86,14 @@ class AmountField private constructor(
     private val pasted: Boolean,
     private val answered: Boolean,
 ) {
-    fun edited(newText: String): AmountField {
+    /**
+     * [replaced] is the length of the selection that [newText] replaced: without it a paste that
+     * resembles the old text looks like typing. Identical text pasted over itself cannot be told from
+     * a moved cursor and changes nothing.
+     */
+    fun edited(newText: String, replaced: Int = 0): AmountField {
         if (newText == text) return this
+        val selected = replaced.coerceIn(0, text.length)
         val shortest = minOf(text.length, newText.length)
         var prefix = 0
         while (prefix < shortest && text[prefix] == newText[prefix]) prefix++
@@ -95,11 +101,14 @@ class AmountField private constructor(
         while (suffix < shortest - prefix && text[text.lastIndex - suffix] == newText[newText.lastIndex - suffix]) {
             suffix++
         }
+        // Either measure can fall short of what came in, so the larger one counts.
+        val inserted = maxOf(newText.length - prefix - suffix, newText.length - (text.length - selected))
+        val typedOverAll = newText.length == 1 && selected == text.length || prefix == 0 && suffix == 0
         val mark = when {
             newText.isEmpty() -> false
             // More than one character at once was pasted.
-            newText.length - prefix - suffix >= 2 -> true
-            prefix == 0 && suffix == 0 -> false
+            inserted >= 2 -> true
+            typedOverAll -> false
             else -> pasted
         }
         return AmountField(newText, shown, stored, mark, answered = false)

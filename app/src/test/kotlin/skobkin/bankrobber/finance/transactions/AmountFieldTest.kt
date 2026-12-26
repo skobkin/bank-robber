@@ -98,8 +98,49 @@ class AmountFieldTest {
         assertEquals(asked, pasted("11,234").edited("1,234").read())
         assertEquals(exact("1.234"), pasted("55").edited("").typed("1,234").read())
         assertEquals(exact("1.234"), pasted("55").edited("1").typed(",234").read())
-        // Pasting over a selection counts too, also when the ends stay the same.
         assertEquals(asked, empty.typed("14").edited("1,234").read())
+    }
+
+    /** Selects the whole text and pastes [text] over it. */
+    private fun AmountField.pastedOver(text: String) = edited(text, replaced = this.text.length)
+
+    @Test
+    fun aPasteOverASelectionIsAskedEvenWhenItResemblesTheOldText() {
+        fun stored(amount: String, separator: Char) = AmountField.of(BigDecimal(amount), separator)
+        val rows = listOf(
+            stored("1234", ',') to "1,234",
+            stored("1.23", ',') to "1,234",
+            empty.typed("1,23") to "1,234",
+            empty.typed("5,234") to "6,234",
+            stored("1.234", '.') to "1,234",
+        )
+        for ((field, text) in rows) {
+            val reading = field.pastedOver(text).read()
+            assertTrue("${field.text} <- $text: $reading", reading is AmountReading.Unresolved)
+        }
+    }
+
+    @Test
+    fun typingAndDeletingOverASelectionAsksNothing() {
+        val stored = AmountField.of(BigDecimal("1234"), ',')
+        // A comma typed into the stored amount.
+        assertEquals(exact("1.234"), stored.edited("1,234").read())
+        assertEquals(exact("154"), stored.edited("154", replaced = 2).read())
+        assertEquals(exact("14"), stored.edited("14", replaced = 2).read())
+        assertEquals(exact("123"), stored.edited("123").read())
+        assertEquals(exact("5"), stored.edited("5", replaced = 4).read())
+    }
+
+    @Test
+    fun aSingleCharacterTypedOverEverythingRemovesThePasteMark() {
+        assertEquals(exact("1.234"), pasted("12").edited("1", replaced = 2).typed(",234").read())
+    }
+
+    @Test
+    fun anyLengthOfTheSelectionIsSafe() {
+        for (replaced in listOf(Int.MIN_VALUE, -1, 0, 3, Int.MAX_VALUE)) {
+            empty.edited("5", replaced).edited("55", replaced).edited("", replaced).read()
+        }
     }
 
     @Test
