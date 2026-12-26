@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +56,30 @@ class MergePickViewModelTest {
         // Of two equally near the newer one is first.
         assertEquals(listOf(near, after, before, far, undated), candidates.entries)
         assertEquals(4, candidates.leftOut)
+        assertFalse(candidates.loading)
+    }
+
+    @Test
+    fun theNearestDaysAreShownFirstAndDoNotMoveWhileTheRestIsRead() {
+        val near = income(-60)
+        val nearer = income(1)
+        val later = income(60 * 24 * 40)
+        val earlier = income(-60 * 24 * 10)
+        repository.add(expense, near, nearer, later, earlier, income(null), transaction(TransactionType.TRANSFER))
+        repository.perPage = 2
+        val rest = CompletableDeferred<Unit>()
+        repository.onPage = { if (it.days == null) rest.await() }
+
+        val model = model()
+
+        assertEquals(listOf(nearer, near), model.candidates!!.entries)
+        assertTrue(model.candidates!!.loading)
+        rest.complete(Unit)
+
+        val candidates = model.candidates!!
+        assertEquals(listOf(nearer, near, earlier, later), candidates.entries.take(4))
+        assertEquals(5, candidates.entries.size)
+        assertEquals(1, candidates.leftOut)
         assertFalse(candidates.loading)
     }
 

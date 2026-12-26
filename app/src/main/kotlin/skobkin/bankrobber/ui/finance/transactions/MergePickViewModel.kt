@@ -23,6 +23,9 @@ import kotlin.math.abs
 
 private const val PICK_PAGE = 200
 
+/** How far around the day of the entry the first read goes. */
+private const val NEAR_DAYS = 3
+
 /** The entries that can be the other side of [base], and how many others there are. */
 data class MergeCandidates(
     val base: Transaction,
@@ -56,8 +59,9 @@ class MergePickViewModel(
     }
 
     /**
-     * Reads everything, as the order is by nearness in time, which the storage has no pages for. A first
-     * load shows what it has so far; a later one replaces the list when it is complete.
+     * Reads everything, as the order is by nearness in time, which the storage has no pages for. The
+     * entries of the days around [the entry][MergeCandidates.base] come first and are read first, so that
+     * a first load can show them in their place while the rest is read.
      */
     private suspend fun load() {
         try {
@@ -69,27 +73,38 @@ class MergePickViewModel(
             }
             // Gone, or no longer something that has another side: the screen below says what it is.
             if (base == null || wanted == null) return finish(Outcome.CLOSED)
-            val first = candidates?.loading != false
+            fun fits(other: Transaction) =
+                other.id != base.id && other.type == wanted && other.review != Review.IGNORED
+
+            // Without a time there are no days around it.
+            val days = base.occurrence?.let { it.localDay - NEAR_DAYS..it.localDay + NEAR_DAYS }
+            fun near(other: Transaction) = days != null && other.occurrence != null && other.sortKey.day in days
+            fun ordered(found: List<Transaction>): List<Transaction> {
+                val (first, rest) = found.distinctBy { it.id }.partition(::near)
+                return nearestFirst(base, first) + nearestFirst(base, rest)
+            }
+            // A later load replaces the list only once it is complete.
+            val show = candidates?.loading != false
+
+            if (show && days != null) {
+                val found = mutableListOf<Transaction>()
+                read(TransactionQuery(days = days)) { entries ->
+                    found += entries.mapNotNull { it.readable() }.filter(::fits)
+                }
+                candidates = MergeCandidates(base, ordered(found), 0, loading = true)
+            }
             val found = mutableListOf<Transaction>()
             var others = 0
-            var after: Cursor? = null
-            do {
-                val page = transactions.page(TransactionQuery(), after, PICK_PAGE)
-                for (entry in page.entries) {
+            read(TransactionQuery()) { entries ->
+                for (entry in entries) {
                     if (entry.id == id.value) continue
-                    val other = (entry as? TransactionEntry.Readable)?.stored?.transaction
-                    if (other != null && other.type == wanted && other.review != Review.IGNORED) {
-                        found += other
-                    } else {
-                        others++
-                    }
+                    val other = entry.readable()
+                    if (other != null && fits(other)) found += other else others++
                 }
-                after = page.next
-                if (first || after == null) {
-                    val entries = nearestFirst(base, found.distinctBy { it.id })
-                    candidates = MergeCandidates(base, entries, others, loading = after != null)
-                }
-            } while (after != null)
+                // Without days around the entry there is nothing to show first, so it grows as it is read.
+                if (show && days == null) candidates = MergeCandidates(base, ordered(found), others, loading = true)
+            }
+            candidates = MergeCandidates(base, ordered(found), others, loading = false)
             failed = false
         } catch (e: CancellationException) {
             throw e
@@ -98,6 +113,17 @@ class MergePickViewModel(
             failed = true
         }
     }
+
+    private suspend fun read(query: TransactionQuery, take: (List<TransactionEntry>) -> Unit) {
+        var after: Cursor? = null
+        do {
+            val page = transactions.page(query, after, PICK_PAGE)
+            take(page.entries)
+            after = page.next
+        } while (after != null)
+    }
+
+    private fun TransactionEntry.readable(): Transaction? = (this as? TransactionEntry.Readable)?.stored?.transaction
 
     /** Undated ones last; of two equally near the newer one first. */
     private fun nearestFirst(base: Transaction, others: List<Transaction>): List<Transaction> {
