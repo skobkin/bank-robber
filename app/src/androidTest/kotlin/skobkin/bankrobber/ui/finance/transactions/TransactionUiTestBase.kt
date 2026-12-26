@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -25,10 +26,12 @@ import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
+import skobkin.bankrobber.storage.SqliteFinanceRepository
 import skobkin.bankrobber.storage.StoredTransaction
 import skobkin.bankrobber.storage.TransactionEdit
 import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.ui.finance.FinanceUiTest
+import java.io.File
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -127,6 +130,25 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
     protected fun row(text: String = MERCHANT) = hasText(text) and hasClickAction() and !hasAnyAncestor(isDialog())
 
     protected fun awaitPart(text: String) = await(hasText(text, substring = true))
+
+    /** Changes the last byte of a payload, so that it no longer authenticates. */
+    protected fun damage(table: String, id: String) = changeDatabase { db ->
+        val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
+            check(it.moveToFirst())
+            it.getBlob(0)
+        }
+        payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
+        db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+    }
+
+    /** Changes the file behind the back of the app and has it read again. */
+    protected fun changeDatabase(change: (SQLiteDatabase) -> Unit) = runBlocking {
+        val finance = container.finance as SqliteFinanceRepository
+        finance.close()
+        val file = File(app.noBackupFilesDir, "finance.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(change)
+        finance.retry()
+    }
 
     protected companion object {
         const val MERCHANT = "Example Market"

@@ -9,13 +9,17 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.core.view.ViewCompat
@@ -25,6 +29,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -32,6 +37,7 @@ import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
+import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.PartialMoney
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
@@ -43,6 +49,12 @@ import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionQuery
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** The editor and the links, on the real activity and storage. */
 @OptIn(ExperimentalTestApi::class)
@@ -311,25 +323,6 @@ class TransactionEditorTest : TransactionUiTestBase() {
         awaitThat { stored(purchase).merchant == "Mine" }
     }
 
-    @Test
-    fun aDeletedEntryBecomesANewOneOnlyOnRequest() {
-        val purchase = purchase()
-        val revision = store(purchase, SaveAs.DRAFT).revision
-        openEditor()
-        runBlocking { container.transactions.delete(purchase.id, revision) }
-
-        tap("Save draft")
-        awaitText(GONE)
-        rule.activityRule.scenario.recreate()
-        awaitText(GONE)
-        assertEquals(0, entries().size)
-        tapInDialog("Make it a new entry")
-        tap("Save draft")
-
-        awaitThat { entries().size == 1 }
-        assertEquals(TransactionLookup.Missing, find(purchase))
-    }
-
     // Links.
 
     @Test
@@ -401,6 +394,113 @@ class TransactionEditorTest : TransactionUiTestBase() {
         assertInput("Notes", "")
     }
 
+    // What happens behind the editor.
+
+    @Test
+    fun anEntryDeletedElsewhereBecomesANewOneOnlyOnRequest() {
+        val purchase = purchase()
+        val revision = store(purchase, SaveAs.DRAFT).revision
+        openEditor()
+        type("Merchant text", "Changed")
+        runBlocking { container.transactions.delete(purchase.id, revision) }
+
+        tap("Save draft")
+        awaitText(GONE)
+        rule.activityRule.scenario.recreate()
+        awaitText(GONE)
+        tapInDialog("Cancel")
+        assertInput("Merchant text", "Changed")
+        assertEquals(emptyList<TransactionEntry.Readable>(), entries())
+
+        tap("Save draft")
+        tapInDialog("Make it a new entry")
+        awaitGone(isDialog())
+        assertInput("Merchant text", "Changed")
+        assertEquals(emptyList<TransactionEntry.Readable>(), entries())
+        tap("Save draft")
+
+        awaitThat { entries().size == 1 }
+        val result = found(entries().single().id).stored.transaction
+        assertNotEquals(purchase.id, result.id)
+        assertEquals("Changed", result.merchant)
+        assertEquals(purchase.primary, result.primary)
+        assertEquals(purchase.original, result.original)
+        assertEquals(TransactionLookup.Missing, find(purchase))
+    }
+
+    @Test
+    fun anEntryThatBecomesUnreadableKeepsTheInputAndIsNotOverwritten() {
+        val purchase = purchase()
+        store(purchase, SaveAs.DRAFT)
+        openEditor()
+        type("Merchant text", "Changed")
+        damage("transactions", purchase.id.value)
+
+        tap("Save draft")
+
+        awaitText("The stored entry cannot be read, so nothing was saved. Your input is still here.")
+        tapInDialog("OK")
+        assertInput("Merchant text", "Changed")
+        assertEquals(TransactionLookup.Unreadable, find(purchase))
+    }
+
+    @Test
+    fun aCurrencyMadeFromThePickerGoesToTheAmountThatAskedForIt() {
+        openTransactions()
+        tap("New")
+        type("Amount", "5")
+        tap("Currency of Amount: not chosen")
+        tapInDialog("Add custom currency")
+        awaitText("New currency")
+        type("Code", "PTS")
+        type("Name", "Points")
+        type("Decimal places", "0")
+        tap("Save")
+
+        awaitText("Currency of Amount: PTS")
+        assertInput("Amount", "5")
+        tap("Save draft")
+
+        awaitThat { entries().size == 1 }
+        assertEquals(money("5", "PTS"), found(entries().single().id).stored.transaction.primary.money)
+    }
+
+    @Test
+    fun theDateAndTheTimeAreChosenInTheZoneOfTheEntry() {
+        val purchase = purchase()
+        store(purchase, SaveAs.DRAFT)
+        openEditor()
+
+        tap("Change date")
+        pickDay("May 15, 2026")
+        tap("Change time")
+        enterTime("11", "45")
+        tap("Save draft")
+
+        awaitThat { stored(purchase).occurrence != purchase.occurrence }
+        assertEquals(yerevan(15, 11, 45), stored(purchase).occurrence)
+    }
+
+    @Test
+    fun aClearedTimeIsSetByChoosingDateAndTime() {
+        openTransactions()
+        tap("New")
+        tap("Clear time")
+        awaitText("Time: Not set")
+
+        tap("Set date and time")
+        // Without a time there is no chosen month, so the picker shows the current one.
+        val day = LocalDate.now().withDayOfMonth(1)
+        pickDay(day.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)))
+        enterTime("9", "05")
+        tap("Save draft")
+
+        awaitThat { entries().size == 1 }
+        val result = checkNotNull(found(entries().single().id).stored.transaction.occurrence)
+        val local = day.atTime(9, 5).atZone(ZoneId.of(result.zone))
+        assertEquals(local.toInstant().toEpochMilli(), result.at)
+    }
+
     // Large font and keyboard.
 
     @Test
@@ -420,6 +520,27 @@ class TransactionEditorTest : TransactionUiTestBase() {
             node(hasText(action) and hasClickAction()).assertIsDisplayed()
         }
     }
+
+    private fun pickDay(date: String) {
+        tap(hasText(date, substring = true) and hasClickAction())
+        tapInDialog("OK")
+    }
+
+    /** The picker takes the hour and then the minute, in the half of the day it opened with. */
+    private fun enterTime(hour: String, minute: String) {
+        awaitText("Time of day")
+        for ((field, value) in listOf("for hour" to hour, "for minutes" to minute)) {
+            rule.onNode(hasContentDescription(field) and hasSetTextAction()).performTextReplacement(value)
+            rule.waitForIdle()
+        }
+        tapInDialog("OK")
+    }
+
+    private fun yerevan(day: Int, hour: Int, minute: Int) = Occurrence(
+        LocalDateTime.of(2026, 5, day, hour, minute).toInstant(ZoneOffset.ofHours(4)).toEpochMilli(),
+        14_400,
+        "Asia/Yerevan",
+    )
 
     private fun assertInput(label: String, text: String) = assertEquals(
         text,

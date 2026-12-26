@@ -1,6 +1,5 @@
 package skobkin.bankrobber.ui.finance.transactions
 
-import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -300,24 +299,5 @@ class TransactionScreensTest : TransactionUiTestBase() {
         rule.onNode(oldest).assertIsDisplayed()
         rule.onNode(row("Entry 130.")).assertDoesNotExist()
         assertEquals(Review.IGNORED, stored(entries.first()).review)
-    }
-
-    /** Changes the last byte of a payload, so that it no longer authenticates. */
-    private fun damage(table: String, id: String) = changeDatabase { db ->
-        val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
-            check(it.moveToFirst())
-            it.getBlob(0)
-        }
-        payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
-        db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
-    }
-
-    /** Changes the file behind the back of the app and has it read again. */
-    private fun changeDatabase(change: (SQLiteDatabase) -> Unit) = runBlocking {
-        val finance = container.finance as SqliteFinanceRepository
-        finance.close()
-        val file = File(app.noBackupFilesDir, "finance.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(change)
-        finance.retry()
     }
 }

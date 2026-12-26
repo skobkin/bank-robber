@@ -318,9 +318,7 @@ private fun ClearDialog(
 private fun sideText(side: Side, catalog: FinanceCatalog): String? = listOfNotNull(
     moneyText(side.money, catalog),
     side.accountId?.let { accountText(it, catalog) },
-    side.cardId?.let { id ->
-        cardText(id, catalog)
-    },
+    side.cardId?.let { cardText(it, catalog) },
 ).takeIf { it.isNotEmpty() }?.joinToString(", ")
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -485,9 +483,7 @@ private fun operationText(transaction: Transaction, catalog: FinanceCatalog, wit
     val lines = mutableListOf(stringResource(typeText(transaction.type)), amountsText(transaction, catalog))
     accountsLine(transaction, catalog)?.let { lines += it }
     for (side in listOf(transaction.primary, transaction.destination)) {
-        side.cardId?.let { id ->
-            lines += cardText(id, catalog)
-        }
+        side.cardId?.let { lines += cardText(it, catalog) }
     }
     if (withOriginal) {
         val original = moneyText(transaction.original, catalog) ?: stringResource(R.string.transaction_not_set)
