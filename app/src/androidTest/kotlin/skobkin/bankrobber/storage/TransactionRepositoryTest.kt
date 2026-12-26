@@ -644,6 +644,7 @@ class TransactionRepositoryTest {
             { app.transactions.unlink(id, eventId("e")) },
             { app.transactions.relate(relation) },
             { app.transactions.unrelate(relation) },
+            { app.transactions.replaceRelation(relation, Relation.of(id, other, RelationKind.FEE)) },
             { app.transactions.merge(request) },
             { app.transactions.delete(id, 1) },
         )
@@ -726,6 +727,104 @@ class TransactionRepositoryTest {
         val symmetric = rows()
         app.transactions.relate(Relation.of(second, first, RelationKind.RELATED))
         assertEquals(symmetric, rows())
+    }
+
+    @Test
+    fun aRelationIsReplacedByAnotherOneOfThePair() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(income()).transaction.id
+        val fee = Relation.of(first, second, RelationKind.FEE)
+        app.transactions.relate(fee)
+        val before = app.found(first).stored
+        var signal = app.transactions.changes.value
+
+        // Another kind, the other direction, and the kind that has none.
+        val others = listOf(
+            Relation.of(second, first, RelationKind.REFUND),
+            Relation.of(first, second, RelationKind.REFUND),
+            Relation.of(first, second, RelationKind.RELATED),
+            fee,
+        )
+        var current = fee
+        for (next in others) {
+            app.transactions.replaceRelation(current, next)
+            current = next
+            assertEquals(setOf(next), app.found(first).relations)
+            assertEquals(setOf(next), app.found(second).relations)
+            assertNotEquals(signal, app.transactions.changes.value)
+            signal = app.transactions.changes.value
+        }
+        // Neither entry is touched.
+        assertEquals(before, app.found(first).stored)
+    }
+
+    @Test
+    fun aRelationThatChangedMeanwhileIsNotReplaced() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(expense()).transaction.id
+        val third = app.add(expense()).transaction.id
+        val shown = Relation.of(first, second, RelationKind.FEE)
+        val wanted = Relation.of(first, second, RelationKind.REVERSAL)
+        app.transactions.relate(Relation.of(first, second, RelationKind.REFUND))
+        var before = rows()
+        failure<StaleRelationException> { app.transactions.replaceRelation(shown, wanted) }
+        assertEquals(before, rows())
+
+        app.transactions.unrelate(Relation.of(first, second, RelationKind.REFUND))
+        before = rows()
+        failure<StaleRelationException> { app.transactions.replaceRelation(shown, wanted) }
+        failure<IllegalArgumentException> {
+            app.transactions.replaceRelation(shown, Relation.of(first, third, RelationKind.FEE))
+        }
+        assertEquals(before, rows())
+
+        // Already as wanted: nothing to do.
+        app.transactions.relate(wanted)
+        before = rows()
+        val signal = app.transactions.changes.value
+        app.transactions.replaceRelation(shown, wanted)
+        assertEquals(before, rows())
+        assertEquals(signal, app.transactions.changes.value)
+
+        app.transactions.delete(second, 1)
+        assertEquals(
+            second,
+            failure<TransactionGoneException> { app.transactions.replaceRelation(wanted, shown) }.id,
+        )
+    }
+
+    @Test
+    fun aReplacementThatFailsHalfwayKeepsTheOldRelation() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(expense()).transaction.id
+        val old = Relation.of(first, second, RelationKind.FEE)
+        val next = Relation.of(second, first, RelationKind.REFUND)
+        app.transactions.relate(old)
+        // The old one is deleted by then. Checked to stay, and replaced once nothing is in the way.
+        assertFailsWhole(app, "BEFORE INSERT ON transaction_relations $abort") {
+            app.transactions.replaceRelation(old, next)
+        }
+        assertEquals(setOf(next), app.found(first).relations)
+    }
+
+    @Test
+    fun aReplacementWithAnAmbiguousCommitIsCheckedOnDisk() = test {
+        val app = stocked()
+        val first = app.add(expense()).transaction.id
+        val second = app.add(expense()).transaction.id
+        val old = Relation.of(first, second, RelationKind.FEE)
+        val next = Relation.of(first, second, RelationKind.REFUND)
+        app.transactions.relate(old)
+        fault = Fault.FAILS_INSTEAD
+        failure<SQLiteDiskIOException> { app.transactions.replaceRelation(old, next) }
+        assertEquals(setOf(old), app.found(first).relations)
+
+        fault = Fault.FAILS_AFTERWARDS
+        app.transactions.replaceRelation(old, next)
+        assertEquals(setOf(next), app.found(first).relations)
     }
 
     @Test
@@ -925,6 +1024,11 @@ class TransactionRepositoryTest {
         )) {
             assertEquals(emptyList<TransactionEntry>(), app.entries(query))
         }
+        // A filter on what is encrypted says how many it could not look into.
+        assertEquals(1, app.transactions.page(TransactionQuery(text = "shop"), null, 10).skipped)
+        assertEquals(1, app.transactions.page(TransactionQuery(type = TransactionType.EXPENSE), null, 10).skipped)
+        assertEquals(0, app.transactions.page(TransactionQuery(account = rubles), null, 10).skipped)
+        assertEquals(0, app.transactions.page(TransactionQuery(account = drams, text = "shop"), null, 10).skipped)
     }
 
     @Test

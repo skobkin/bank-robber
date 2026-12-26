@@ -1,8 +1,10 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import skobkin.bankrobber.capture.FakeEvents
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.transactions.Associations
@@ -19,7 +21,9 @@ import skobkin.bankrobber.storage.Cursor
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.MergeRequest
+import skobkin.bankrobber.storage.RelationConflictException
 import skobkin.bankrobber.storage.SelectionRefused
+import skobkin.bankrobber.storage.StaleRelationException
 import skobkin.bankrobber.storage.StaleTransactionException
 import skobkin.bankrobber.storage.StoredTransaction
 import skobkin.bankrobber.storage.TransactionEdit
@@ -44,6 +48,12 @@ class FakeTransactionRepository : TransactionRepository {
 
     /** How many pages come back empty before the first entry, as a search with a long scan does. */
     var emptyPages = 0
+    /** Runs inside every page; like a step of the real scan, it is not cut short by cancelling. */
+    var onPage: suspend (TransactionQuery) -> Unit = {}
+
+    /** What every page says it could not read. */
+    var skippedPerPage = 0
+    val queries = mutableListOf<TransactionQuery>()
     var failure: Exception? = null
     var countsFailure: Exception? = null
     var changeFailure: Exception? = null
@@ -86,10 +96,13 @@ class FakeTransactionRepository : TransactionRepository {
 
     override suspend fun page(query: TransactionQuery, after: Cursor?, limit: Int): TransactionPage {
         pages++
+        queries += query
         failRead()
         failure?.let { throw it }
+        // Read before waiting, as what a step of a scan has seen.
+        val all = sorted().filter { matches(it.transaction, query) }
+        withContext(NonCancellable) { onPage(query) }
         if (emptyPages > 0 && after == null) return TransactionPage(emptyList(), Cursor(0, 0, "start"))
-        val all = sorted().filter { query.review == null || it.transaction.review == query.review }
         val from = if (after == null || after.id == "start") 0 else all.indexOfFirst { it.transaction.id.value == after.id } + 1
         val entries = all.drop(from).take(minOf(limit, perPage))
         val last = entries.lastOrNull()?.transaction
@@ -98,7 +111,20 @@ class FakeTransactionRepository : TransactionRepository {
         } else {
             null
         }
-        return TransactionPage(entries.map(TransactionEntry::Readable), next)
+        return TransactionPage(entries.map(TransactionEntry::Readable), next, skippedPerPage)
+    }
+
+    private fun matches(transaction: Transaction, query: TransactionQuery): Boolean {
+        val text = query.text.trim()
+        val days = query.days
+        return (query.review == null || transaction.review == query.review) &&
+            (query.account == null || transaction.primary.accountId == query.account ||
+                transaction.destination.accountId == query.account) &&
+            (days == null || transaction.sortKey.day in days) &&
+            (query.type == null || transaction.type == query.type) &&
+            (query.settlement == null || transaction.settlement == query.settlement) &&
+            (text.isEmpty() || listOfNotNull(transaction.merchant, transaction.description)
+                .any { it.contains(text, ignoreCase = true) })
     }
 
     override suspend fun counts(): Map<Review, Int> {
@@ -230,8 +256,44 @@ class FakeTransactionRepository : TransactionRepository {
         changed()
     }
 
-    override suspend fun relate(relation: Relation) = error("Not used")
-    override suspend fun unrelate(relation: Relation) = error("Not used")
+    override suspend fun relate(relation: Relation) {
+        calls += "relate ${relation.kind}"
+        requireBoth(relation)
+        val existing = relations[relation.from].orEmpty().find { setOf(it.from, it.to) == setOf(relation.from, relation.to) }
+        if (existing != null && existing != relation) throw RelationConflictException(existing)
+        put(relation)
+    }
+
+    override suspend fun unrelate(relation: Relation) {
+        calls += "unrelate ${relation.kind}"
+        requireBoth(relation)
+        remove(relation)
+    }
+
+    override suspend fun replaceRelation(existing: Relation, replacement: Relation) {
+        calls += "replace ${existing.kind} ${replacement.kind}"
+        requireBoth(existing)
+        if (existing !in relations[existing.from].orEmpty()) throw StaleRelationException()
+        remove(existing)
+        put(replacement)
+    }
+
+    private fun requireBoth(relation: Relation) {
+        changeFailure?.let { throw it }
+        for (id in listOf(relation.from, relation.to)) {
+            if (stored.none { it.transaction.id == id }) throw TransactionGoneException(id)
+        }
+    }
+
+    private fun put(relation: Relation) {
+        for (id in listOf(relation.from, relation.to)) relations[id] = relations[id].orEmpty() + relation
+        changed()
+    }
+
+    private fun remove(relation: Relation) {
+        for (id in listOf(relation.from, relation.to)) relations[id] = relations[id].orEmpty() - relation
+        changed()
+    }
     override suspend fun merge(request: MergeRequest): StoredTransaction = error("Not used")
 }
 

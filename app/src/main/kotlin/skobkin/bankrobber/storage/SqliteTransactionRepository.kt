@@ -52,17 +52,18 @@ class SqliteTransactionRepository internal constructor(
             val headers = headers(db, query, after, scan + 1)
             val entries = mutableListOf<TransactionEntry>()
             var visited = 0
+            var skipped = 0
             while (visited < minOf(scan, headers.size) && entries.size < limit) {
                 val header = headers[visited++]
                 val stored = read(db, header.rowId)
                 if (stored == null) {
-                    if (!filtered) entries += header.unreadable()
+                    if (filtered) skipped++ else entries += header.unreadable()
                 } else if (matches(stored.transaction, query, needle)) {
                     entries += TransactionEntry.Readable(stored)
                 }
             }
             val last = if (visited < headers.size) headers[visited - 1] else null
-            TransactionPage(entries, last?.let { Cursor(it.day, it.at, it.id) })
+            TransactionPage(entries, last?.let { Cursor(it.day, it.at, it.id) }, skipped)
         }
     }
 
@@ -140,9 +141,22 @@ class SqliteTransactionRepository internal constructor(
         requireRow(db, relation.to)
         // Exactly this one: what replaced it in the meantime has not been seen by anybody.
         if (relation in relationsOf(db, relation.from)) {
-            write(db, { relation !in relationsOf(it, relation.from) }) {
-                val arguments = arrayOf(relation.from.value, relation.to.value, relation.kind.name)
-                one(db.delete(RELATIONS, "from_id = ? AND to_id = ? AND kind = ?", arguments))
+            write(db, { relation !in relationsOf(it, relation.from) }) { removeRelation(db, relation) }
+        }
+    }
+
+    override suspend fun replaceRelation(existing: Relation, replacement: Relation) = changing { db, _ ->
+        val pair = setOf(existing.from, existing.to)
+        require(pair == setOf(replacement.from, replacement.to)) { "A relation of another pair" }
+        requireRow(db, existing.from)
+        requireRow(db, existing.to)
+        val stored = relationsOf(db, existing.from)
+        // Somebody else may have made the same replacement already.
+        if (replacement !in stored) {
+            if (existing !in stored) throw StaleRelationException()
+            write(db, { replacement in relationsOf(it, existing.from) }) {
+                removeRelation(db, existing)
+                insertRelation(db, replacement)
             }
         }
     }
@@ -484,6 +498,11 @@ class SqliteTransactionRepository internal constructor(
             put("kind", relation.kind.name)
         }
         db.insertOrThrow(RELATIONS, null, values)
+    }
+
+    private fun removeRelation(db: SQLiteDatabase, relation: Relation) {
+        val arguments = arrayOf(relation.from.value, relation.to.value, relation.kind.name)
+        one(db.delete(RELATIONS, "from_id = ? AND to_id = ? AND kind = ?", arguments))
     }
 
     private fun removeAssociations(db: SQLiteDatabase, id: TransactionId) {

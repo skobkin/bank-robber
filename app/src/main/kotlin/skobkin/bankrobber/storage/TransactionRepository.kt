@@ -43,9 +43,10 @@ sealed interface TransactionEntry {
 
 /**
  * Newest first, undated ones on top. There may be fewer entries than asked for, even none, before the
- * end: only a null [next] says that there is nothing more.
+ * end: only a null [next] says that there is nothing more. [skipped] counts the rows that were left out
+ * because they cannot be read, so that a filter on what is encrypted cannot tell whether they match.
  */
-data class TransactionPage(val entries: List<TransactionEntry>, val next: Cursor?)
+data class TransactionPage(val entries: List<TransactionEntry>, val next: Cursor?, val skipped: Int = 0)
 
 sealed interface TransactionLookup {
     data class Found(val stored: StoredTransaction, val events: Set<String>, val relations: Set<Relation>) :
@@ -94,6 +95,9 @@ class TransactionGoneException(val id: TransactionId) : IllegalStateException("T
 
 /** A transaction, its evidence or its relations changed since the merge was previewed. */
 class StaleMergeException : IllegalStateException("A transaction to be merged was changed")
+
+/** The relation that was to be replaced is not there any more in the form that was shown. */
+class StaleRelationException : IllegalStateException("The relation was changed")
 
 class UnreadableTransactionException : IllegalStateException("The transaction cannot be read")
 
@@ -154,6 +158,12 @@ interface TransactionRepository {
     suspend fun relate(relation: Relation)
 
     suspend fun unrelate(relation: Relation)
+
+    /**
+     * Puts [replacement] in the place of [existing], between the same two transactions, as one change.
+     * Refused with [StaleRelationException] if [existing] is not the relation of the pair any more.
+     */
+    suspend fun replaceRelation(existing: Relation, replacement: Relation)
 
     /** Makes one transfer of two transactions. */
     suspend fun merge(request: MergeRequest): StoredTransaction
