@@ -460,6 +460,75 @@ class SqliteEventRepositoryTest {
     }
 
     @Test
+    fun findsOneStoredEventWithItsCommentAndTellsAMissingOne() = test {
+        val repository = open()
+        val one = event()
+        repository.append(one)
+        repository.setComment(one.id, "kept")
+        repository.close()
+
+        val second = open()
+        val found = second.find(one.id) as EventLookup.Found
+        assertEquals(one to "kept", found.event.event to found.event.comment)
+        assertEquals(EventLookup.Missing, second.find(UUID.randomUUID().toString()))
+        second.delete(one.id)
+        assertEquals(EventLookup.Missing, second.find(one.id))
+    }
+
+    @Test
+    fun findTellsADamagedRecordApart() = test {
+        val first = open()
+        val one = event()
+        first.append(one)
+        first.close()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE events SET payload = x'00'")
+        }
+        val repository = open()
+        repository.opened()
+        assertEquals(EventLookup.Unreadable, repository.find(one.id))
+        assertNull(repository.status.value.problem)
+    }
+
+    @Test
+    fun findWithoutAKeyIsUnavailableAndCreatesNoneAndChangesNoHealth() = test {
+        val first = open()
+        val one = event()
+        first.append(one)
+        first.close()
+
+        val flaky = FlakyKeySource(keys)
+        val second = open(flaky)
+        val healthy = second.opened()
+        // Retry drops the cipher, and a failing key cannot give a new one.
+        flaky.failing = Int.MAX_VALUE
+        second.retry()
+        val failing = second.status.value
+        assertEquals(EventLookup.Unavailable, second.find(one.id))
+        assertEquals(failing, second.status.value)
+        flaky.failing = 0
+        second.retry()
+        flaky.missing = Int.MAX_VALUE
+        second.retry()
+        val lost = second.status.value
+        assertEquals(EventLookup.Unavailable, second.find(one.id))
+        assertEquals(lost, second.status.value)
+        assertEquals(0, flaky.created)
+        assertEquals(healthy.eventCount, second.status.value.eventCount)
+    }
+
+    @Test
+    fun findOfACorruptDatabaseIsUnavailableAndLeavesItAsItIs() = test {
+        val garbage = ByteArray(8192) { (it % 251).toByte() }
+        file.writeBytes(garbage)
+        val repository = open()
+        repository.opened()
+        assertEquals(EventLookup.Unavailable, repository.find(UUID.randomUUID().toString()))
+        assertArrayEquals(garbage, file.readBytes())
+        assertNull(keys.find())
+    }
+
+    @Test
     fun corruptDatabaseIsPreservedUntilCleared() = test {
         val garbage = ByteArray(8192) { (it % 251).toByte() }
         file.writeBytes(garbage)

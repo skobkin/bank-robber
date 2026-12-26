@@ -47,6 +47,20 @@ data class HistorySnapshot(
     val stopped: Boolean = false,
 )
 
+/** What became of the notification that something refers to. */
+sealed interface EventLookup {
+    data class Found(val event: StoredEvent) : EventLookup
+
+    /** No record with this ID is stored. */
+    data object Missing : EventLookup
+
+    /** The record is stored but cannot be read. */
+    data object Unreadable : EventLookup
+
+    /** The database or the key cannot be used now, so nothing is known about the record. */
+    data object Unavailable : EventLookup
+}
+
 /** All functions are main-safe. */
 interface EventRepository {
     val status: StateFlow<StorageStatus>
@@ -56,6 +70,9 @@ interface EventRepository {
 
     /** Returns once the event is durably stored. Throws when it could not be stored. */
     suspend fun append(event: CapturedEvent)
+
+    /** Reads one record, also one that the history does not hold. Never throws and changes nothing. */
+    suspend fun find(eventId: String): EventLookup
 
     /** A null comment removes it. An empty string is stored as is. */
     suspend fun setComment(eventId: String, comment: String?)

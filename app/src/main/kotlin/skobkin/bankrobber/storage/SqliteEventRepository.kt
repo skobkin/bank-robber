@@ -103,6 +103,22 @@ class SqliteEventRepository(
         }
     }
 
+    /** A failure is not put into [status]: that is for what keeps events from being recorded or listed. */
+    override suspend fun find(eventId: String): EventLookup = withContext(io) {
+        mutex.withLock {
+            try {
+                val db = helper.writableDatabase
+                val seq = findSeq(db, eventId) ?: return@withLock EventLookup.Missing
+                readWithRetry(db, seq)?.let(EventLookup::Found) ?: EventLookup.Unreadable
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is KeystoreUnavailableException) cipher = null
+                EventLookup.Unavailable
+            }
+        }
+    }
+
     override suspend fun setComment(eventId: String, comment: String?) = write {
         ensureOpened()
         val db = helper.writableDatabase
