@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.transactions
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -160,7 +161,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
 
         tap("History")
         tap("Clear all")
-        awaitPart("Transactions are linked to 1 notification.")
+        awaitPart("Transactions are linked to up to 1 of these notifications.")
         tapInDialog("Delete all")
 
         awaitText("Nothing recorded yet.")
@@ -173,12 +174,7 @@ class TransactionScreensTest : TransactionUiTestBase() {
     @Test
     fun deletingAllRecordsWarnsGenerallyWhenTheLinksAreNotKnown() {
         record()
-        runBlocking {
-            (container.finance as SqliteFinanceRepository).close()
-            File(app.noBackupFilesDir, "finance.db-journal").delete()
-            File(app.noBackupFilesDir, "finance.db").writeText("This is not a database. ".repeat(100))
-            container.finance.retry()
-        }
+        breakFinance()
 
         tap("History")
         tap("Clear all")
@@ -205,5 +201,72 @@ class TransactionScreensTest : TransactionUiTestBase() {
         tapIcon("Back")
         await(hasText("All") and isSelectable() and isSelected())
         rule.onNode(row()).assertIsDisplayed()
+    }
+
+    @Test
+    fun anUnreadableEntryIsListedExplainedAndOffersNothing() {
+        val purchase = purchase()
+        store(purchase)
+        damage("transactions", purchase.id.value)
+
+        openTransactions()
+        await(row("This entry cannot be read"))
+        tap(row("This entry cannot be read"))
+
+        awaitPart("This entry is stored but cannot be read.")
+        for (action in listOf("Approve", "Ignore", "Delete")) rule.onNode(hasText(action)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aReadOnlyCatalogLeavesEntriesReadableAndDisablesTheActions() {
+        store(purchase())
+        damage("accounts", drams.value)
+
+        openTransactions()
+        awaitText("Financial data is read-only")
+        tap(row())
+
+        awaitText("Unknown account")
+        for (action in listOf("Approve", "Ignore", "Delete")) {
+            node(hasText(action) and hasClickAction()).assertIsNotEnabled()
+        }
+        node(hasText("Pending") and isSelectable()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun deletingANotificationWarnsGenerallyWhenTheLinksAreNotKnown() {
+        record()
+        breakFinance()
+
+        tap("History")
+        tap(hasText(TITLE) and hasClickAction())
+        tapIcon("Delete record")
+
+        awaitPart("Transactions linked to notifications stay, but lose their source text.")
+        tapInDialog("Delete")
+        awaitText("Nothing recorded yet.")
+    }
+
+    /** Changes the last byte of a payload, so that it no longer authenticates. */
+    private fun damage(table: String, id: String) = runBlocking {
+        val finance = container.finance as SqliteFinanceRepository
+        finance.close()
+        val file = File(app.noBackupFilesDir, "finance.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
+                check(it.moveToFirst())
+                it.getBlob(0)
+            }
+            payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
+            db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+        }
+        finance.retry()
+    }
+
+    private fun breakFinance() = runBlocking {
+        (container.finance as SqliteFinanceRepository).close()
+        File(app.noBackupFilesDir, "finance.db-journal").delete()
+        File(app.noBackupFilesDir, "finance.db").writeText("This is not a database. ".repeat(100))
+        container.finance.retry()
     }
 }
