@@ -200,6 +200,88 @@ class TransactionListViewModelTest {
         assertEquals(1, model.ids.size)
     }
 
+    /** A reload after a change that fails once. */
+    private fun failReload() {
+        repository.failure = IllegalStateException()
+        repository.changed()
+        repository.failure = null
+    }
+
+    @Test
+    fun aRetryIsShownAsLoadingAndKeepsWhatIsListed() {
+        repository.add(entry(1), entry(2), entry(3))
+        val model = model()
+        failReload()
+        assertTrue(model.failed)
+        val page = CompletableDeferred<Unit>()
+        repository.onPage = { page.await() }
+
+        model.refresh()
+
+        assertFalse(model.failed)
+        assertTrue(model.shown!!.loading)
+        assertEquals(3, model.shown!!.entries.size)
+        page.complete(Unit)
+        assertFalse(model.shown!!.loading)
+    }
+
+    @Test
+    fun furtherTapsOnRetryReadNothingAgain() {
+        repository.add(entry(1), entry(2), entry(3))
+        val model = model()
+        failReload()
+        val page = CompletableDeferred<Unit>()
+        repository.onPage = { page.await() }
+        val read = repository.pages
+
+        repeat(4) { model.refresh() }
+        page.complete(Unit)
+
+        assertEquals(read + 1, repository.pages)
+    }
+
+    @Test
+    fun aRetryThatFailsAgainSaysSoAndStopsLoading() {
+        repository.add(*(1..PAGE + 3).map(::entry).toTypedArray())
+        val model = model()
+        failReload()
+        val page = CompletableDeferred<Unit>()
+        repository.onPage = {
+            page.await()
+            error("The record cannot be read")
+        }
+
+        model.refresh()
+        assertTrue(model.shown!!.loading)
+        page.complete(Unit)
+
+        assertTrue(model.failed)
+        assertFalse(model.shown!!.loading)
+        assertEquals(PAGE, model.shown!!.entries.size)
+    }
+
+    @Test
+    fun askingForMoreBehindAFailingReloadDoesNotHideTheFailure() {
+        repository.add(*(1..PAGE + 3).map(::entry).toTypedArray())
+        val model = model()
+        val reload = CompletableDeferred<Unit>()
+        repository.onPage = {
+            repository.onPage = {}
+            reload.await()
+            error("The record cannot be read")
+        }
+        repository.changed()
+        val read = repository.pages
+
+        // The list still shows what it had, so the screen asks for more while the reload runs.
+        model.loadMore()
+        reload.complete(Unit)
+
+        assertTrue(model.failed)
+        assertEquals(read, repository.pages)
+        assertEquals(PAGE, model.shown!!.entries.size)
+    }
+
     private fun merchant(number: Int, name: String, review: Review = Review.DRAFT) =
         entry(number, review).copy(merchant = name)
 
@@ -262,6 +344,52 @@ class TransactionListViewModelTest {
         assertEquals(2, model.shown!!.entries.size)
         // Its step ran to the end, as a real one does, and no further one followed.
         assertEquals(1, repository.queries.count { it.text == "bakery" })
+        assertFalse(model.failed)
+    }
+
+    @Test
+    fun aSearchThatFailsAfterItWasReplacedSaysNothingAboutTheNewerOne() = runTest {
+        repository.add(merchant(1, "Bakery"), merchant(2, "Cinema"))
+        val model = model()
+        val slow = CompletableDeferred<Unit>()
+        repository.onPage = {
+            if (it.text == "bakery") {
+                slow.await()
+                // With a signal of its own, which is no news for the newer search either.
+                repository.changed()
+                error("The record cannot be read")
+            }
+        }
+        model.type("bakery")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+
+        model.type("cinema")
+        slow.complete(Unit)
+        runCurrent()
+
+        assertFalse(model.failed)
+        advanceTimeBy(SEARCH_PAUSE + 1)
+        assertEquals(1, model.shown!!.entries.size)
+        assertFalse(model.failed)
+        assertEquals(1, repository.queries.count { it.text == "cinema" })
+    }
+
+    /** A chip has no pause, so the newer load is held open to see what is shown meanwhile. */
+    @Test
+    fun aNextPageThatFailsAfterTheChipWasLeftSaysNothingAboutTheNewChip() {
+        repository.add(*(1..PAGE + 3).map(::entry).toTypedArray(), entry(0, Review.APPROVED))
+        val model = model()
+        val (old, new) = CompletableDeferred<Unit>() to CompletableDeferred<Unit>()
+        repository.onPage = { if (it.review == Review.APPROVED) new.await() else old.await() }
+        model.loadMore()
+
+        model.select(ListFilter.APPROVED)
+        old.completeExceptionally(IllegalStateException())
+
+        assertFalse(model.failed)
+        assertTrue(model.shown!!.loading)
+        new.complete(Unit)
+        assertEquals(1, model.shown!!.entries.size)
         assertFalse(model.failed)
     }
 

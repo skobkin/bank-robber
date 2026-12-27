@@ -152,4 +152,42 @@ class MergePickViewModelTest {
         assertFalse(model.failed)
         assertEquals(1, model.candidates!!.entries.size)
     }
+
+    @Test
+    fun aRetryIsShownAsLoading() {
+        repository.add(expense, income(0))
+        val model = model()
+        repository.failure = IllegalStateException()
+        repository.changed()
+        assertTrue(model.failed)
+        repository.failure = null
+        val page = CompletableDeferred<Unit>()
+        repository.onPage = { page.await() }
+
+        model.refresh()
+
+        assertFalse(model.failed)
+        assertTrue(model.candidates!!.loading)
+        page.complete(Unit)
+        assertFalse(model.candidates!!.loading)
+    }
+
+    @Test
+    fun aRetryAfterAFailedOneKeepsTheCompleteListUntilAllIsRead() {
+        repository.add(expense, income(1), income(60 * 24 * 40))
+        val model = model()
+        repository.failure = IllegalStateException()
+        repository.changed()
+        model.refresh()
+        assertTrue(model.failed)
+        repository.failure = null
+        val rest = CompletableDeferred<Unit>()
+        repository.onPage = { if (it.days == null) rest.await() }
+
+        model.refresh()
+
+        assertEquals(2, model.candidates!!.entries.size)
+        rest.complete(Unit)
+        assertEquals(2, model.candidates!!.entries.size)
+    }
 }

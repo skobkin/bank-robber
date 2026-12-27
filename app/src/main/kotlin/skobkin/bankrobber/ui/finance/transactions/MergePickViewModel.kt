@@ -72,6 +72,12 @@ class MergePickViewModel(
      * a first load can show them in their place while the rest is read.
      */
     private suspend fun load() {
+        // A later load replaces the list only once it is complete.
+        val show = candidates?.loading != false
+        if (failed) {
+            failed = false
+            candidates = candidates?.copy(loading = true)
+        }
         try {
             val base = (transactions.find(id) as? TransactionLookup.Found)?.stored?.transaction
             val wanted = when (base?.type) {
@@ -91,8 +97,6 @@ class MergePickViewModel(
                 val (first, rest) = found.distinctBy { it.id }.partition(::near)
                 return nearestFirst(base, first) + nearestFirst(base, rest)
             }
-            // A later load replaces the list only once it is complete.
-            val show = candidates?.loading != false
 
             if (show && days != null) {
                 val found = mutableListOf<Transaction>()
@@ -113,12 +117,14 @@ class MergePickViewModel(
                 if (show && days == null) candidates = MergeCandidates(base, ordered(found), others, loading = true)
             }
             candidates = MergeCandidates(base, ordered(found), others, loading = false)
-            failed = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             failedAt = transactions.changes.value
             failed = true
+        } finally {
+            // A complete list stays one, or the next load would cut it to the days around the entry.
+            if (!show) candidates = candidates?.copy(loading = false)
         }
     }
 

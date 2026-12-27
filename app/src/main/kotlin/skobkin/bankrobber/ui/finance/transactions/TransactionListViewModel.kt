@@ -91,6 +91,7 @@ class TransactionListViewModel(
     private val scans =
         CoroutineScope(viewModelScope.coroutineContext + Job(viewModelScope.coroutineContext.job))
     private var more: Job? = null
+    private var retry: Job? = null
 
     /** The value of changes after the last failed load, which may have caused it itself. */
     private var failedAt: Long? = null
@@ -122,13 +123,16 @@ class TransactionListViewModel(
     }
 
     fun refresh() {
-        scans.launch { loads.withLock { reload() } }
+        if (retry?.isActive == true) return
+        retry = scans.launch { loads.withLock { reload() } }
     }
 
     fun loadMore() {
         if (more?.isActive == true) return
         more = scans.launch {
             loads.withLock {
+                // A list that could not be brought up to date does not grow; Retry reads it again.
+                if (failed) return@withLock
                 val current = shown ?: return@withLock
                 val from = current.next ?: return@withLock
                 try {
@@ -140,11 +144,9 @@ class TransactionListViewModel(
                             skipped = current.skipped + skipped,
                         )
                     }
-                    failed = false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    list = list?.copy(loading = false)
                     fail()
                 }
             }
@@ -171,6 +173,11 @@ class TransactionListViewModel(
      * keep in place, what is found is shown as it comes.
      */
     private suspend fun reload() {
+        // A retry shows that it runs, and what is shown stays.
+        if (failed) {
+            failed = false
+            list = list?.copy(loading = true)
+        }
         try {
             val counts = transactions.counts()
             val current = filter
@@ -186,17 +193,18 @@ class TransactionListViewModel(
                     list = TransactionList(current, query, entries, counts, next, loading = !done, skipped = skipped)
                 }
             }
-            failed = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            list = list?.copy(loading = false)
             fail()
         }
     }
 
-    private fun fail() {
+    /** Not said of a load that a newer chip or search has replaced meanwhile. */
+    private suspend fun fail() {
         failedAt = transactions.changes.value
+        currentCoroutineContext().ensureActive()
+        list = list?.copy(loading = false)
         failed = true
     }
 
