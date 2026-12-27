@@ -235,6 +235,8 @@ class TransactionVolumeTest {
     private suspend fun measureListReload(oldest: TransactionId) {
         val model = model { TransactionListViewModel(finance, transactions, SavedStateHandle(), ListFilter.ALL) }
         val newest = expected().first { it != oldest }
+        // Scrolling before the first load is complete would queue a page behind it.
+        await { model.shown?.takeIf { !it.loading } }
         for (wanted in listOf(PAGE_SIZE, 500, 2_000, ENTRIES)) {
             timed("scroll on to $wanted entries") {
                 while (onMain { model.shown?.takeIf { !it.loading }?.entries?.size ?: 0 } < wanted) {
