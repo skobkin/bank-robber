@@ -135,7 +135,7 @@ class MoneyTest {
     @Test
     fun formattingPadsToThePrecision() {
         assertEquals("1,234.50\u00a0XTS", format("1234.5", 2))
-        assertEquals("-3.00\u00a0$", format("-3", 2, symbol = "$"))
+        assertEquals("-3.00\u00a0XTS", format("-3", 2, symbol = "$"))
         assertEquals("5\u00a0XTS", format("5", 0))
         assertEquals("1.500\u00a0XTS", format("1.5", 3))
         assertEquals("1.500000000000000000\u00a0XTS", format("1.5", 18))
@@ -152,7 +152,16 @@ class MoneyTest {
 
     @Test
     fun formattingFollowsTheLocale() {
-        assertEquals("1.234.567,80\u00a0€", format("1234567.8", 2, Locale.GERMANY, "€"))
+        assertEquals("1.234.567,80\u00a0XTS", format("1234567.8", 2, Locale.GERMANY, "€"))
+    }
+
+    @Test
+    fun currenciesThatShareASymbolReadDifferently() {
+        val dollars = Currency(id, "USD", "US Dollar", "$", 2)
+        val loonies = Currency(other, "CAD", "Canadian Dollar", "$", 2)
+
+        assertEquals("100.00\u00a0USD", formatMoney(money("100"), dollars, Locale.US))
+        assertEquals("100.00\u00a0CAD", formatMoney(money("100", other), loonies, Locale.US))
     }
 
     @Test
