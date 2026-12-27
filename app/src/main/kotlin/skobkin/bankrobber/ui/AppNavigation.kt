@@ -92,7 +92,8 @@ fun AppNavigation(container: AppContainer) {
                 onExport = { nav.from(entry) { navigate(Route.export(true)) } },
             )
         }
-        composable(Route.EVENT) { entry ->
+        // Declared, because an entry is only looked for by the values of declared arguments: see openEvent.
+        composable(Route.EVENT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
             val id = requireNotNull(entry.arguments?.getString("id"))
             val model: EventDetailViewModel = viewModel(
                 factory = viewModelFactory {
