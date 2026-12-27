@@ -24,7 +24,7 @@ class EvidenceTextFormTest {
             evidence,
             entry,
             MergePreview.Found(entry, entry, MergePlan.Blocked(emptyList())),
-            TransactionDetail.Found(StoredTransaction(transaction(), 1), listOf(evidence), emptyList()),
+            TransactionDetail.Found(StoredTransaction(transaction(), 1), listOf(evidence), emptyList(), 0),
         )
 
         for (holder in holders) {

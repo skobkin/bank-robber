@@ -55,6 +55,7 @@ sealed interface TransactionDetail {
         val stored: StoredTransaction,
         val evidence: List<Evidence>,
         val relations: List<Related>,
+        val unreadableRelations: Int,
     ) : TransactionDetail
 }
 
@@ -139,6 +140,7 @@ class TransactionDetailViewModel(
                     found.stored,
                     events.evidenceOf(found.events),
                     found.relations.mapNotNull { related(it) }.sortedBy { it.relation.kind },
+                    found.unreadableRelations,
                 )
                 TransactionLookup.Missing -> TransactionDetail.Gone
                 TransactionLookup.Unreadable -> TransactionDetail.Unreadable

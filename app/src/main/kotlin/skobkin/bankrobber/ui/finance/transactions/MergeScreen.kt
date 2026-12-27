@@ -177,13 +177,15 @@ private fun SideCard(title: Int, entry: MergeEntry, catalog: FinanceCatalog, mod
             )
             if (entry.evidence.isEmpty()) Text(stringResource(R.string.transaction_evidence_none))
             for (evidence in entry.evidence) Text(evidenceLine(evidence.lookup))
-            if (entry.relations.isNotEmpty()) {
+            val unreadable = entry.linked.unreadableRelations
+            if (entry.relations.isNotEmpty() || unreadable > 0) {
                 Text(
                     stringResource(R.string.transaction_relations_title),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 for (related in entry.relations) Text(relationText(related, transaction.id, catalog))
+                if (unreadable > 0) UnreadableRelations(unreadable)
             }
             val merged = transaction.mergedFrom.size
             Text(
@@ -355,4 +357,5 @@ private fun blockText(reason: MergeBlock): Int = when (reason) {
     MergeBlock.RELATED_TO_EACH_OTHER -> R.string.merge_blocked_related
     MergeBlock.CONTRADICTING_RELATIONS -> R.string.merge_blocked_relations
     MergeBlock.NOTES_TOO_LONG -> R.string.merge_blocked_notes
+    MergeBlock.UNREADABLE_RELATIONS -> R.string.merge_blocked_unreadable
 }

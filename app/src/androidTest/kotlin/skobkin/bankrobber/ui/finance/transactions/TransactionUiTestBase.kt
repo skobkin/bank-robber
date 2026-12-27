@@ -21,6 +21,7 @@ import skobkin.bankrobber.finance.Money
 import skobkin.bankrobber.finance.formatMoney
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.PartialMoney
+import skobkin.bankrobber.finance.transactions.Relation
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Side
@@ -181,6 +182,13 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
         }
         payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
         db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+    }
+
+    /** The app cannot write such a kind, but storage can turn one into it. */
+    protected fun damage(relation: Relation) = changeDatabase { db ->
+        db.execSQL("PRAGMA ignore_check_constraints = 1")
+        val pair = arrayOf(relation.from.value, relation.to.value)
+        db.execSQL("UPDATE transaction_relations SET kind = 'FEF' WHERE from_id = ? AND to_id = ?", pair)
     }
 
     /** Changes the file behind the back of the app and has it read again. */

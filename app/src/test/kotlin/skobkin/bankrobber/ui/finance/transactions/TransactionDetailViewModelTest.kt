@@ -108,6 +108,17 @@ class TransactionDetailViewModelTest {
     }
 
     @Test
+    fun relationsThatCannotBeReadAreCounted() {
+        repository.add(entry)
+        repository.unreadableRelations[entry.id] = 2
+
+        val found = model().found
+
+        assertEquals(2, found.unreadableRelations)
+        assertEquals(emptyList<Related>(), found.relations)
+    }
+
+    @Test
     fun anActionCarriesTheShownRevision() {
         repository.add(entry, revision = 4)
         val model = model()

@@ -1,7 +1,13 @@
 package skobkin.bankrobber.finance.transactions
 
 /** A transaction with its evidence and relations. */
-data class Linked(val transaction: Transaction, val events: Set<String>, val relations: Set<Relation>)
+data class Linked(
+    val transaction: Transaction,
+    val events: Set<String>,
+    val relations: Set<Relation>,
+    /** Stored relations that cannot be read: they are not among [relations]. */
+    val unreadableRelations: Int = 0,
+)
 
 /** What the two sides of a transfer can disagree on. */
 enum class MergeField { OCCURRENCE, SETTLEMENT, ORIGINAL, MERCHANT, DESCRIPTION }
@@ -50,6 +56,7 @@ fun planMerge(survivor: Linked, absorbed: Linked): MergePlan {
         } else if (reassigned(survivor, absorbed).groupBy { setOf(it.from, it.to) }.any { it.value.size > 1 }) {
             add(MergeBlock.CONTRADICTING_RELATIONS)
         }
+        if (survivor.unreadableRelations + absorbed.unreadableRelations > 0) add(MergeBlock.UNREADABLE_RELATIONS)
         if ((joinedNotes(out.notes, into.notes)?.length ?: 0) > TransactionLimits.NOTES) {
             add(MergeBlock.NOTES_TOO_LONG)
         }

@@ -164,6 +164,10 @@
     <string name="transaction_summary">%1$s, %2$s, %3$s</string>
 
     <string name="transaction_relations_none">No related operation.</string>
+    <plurals name="transaction_relations_unreadable">
+        <item quantity="one">%1$d relation cannot be read. Relating the same transactions again may replace it.</item>
+        <item quantity="other">%1$d relations cannot be read. Relating the same transactions again may replace them.</item>
+    </plurals>
     <string name="transaction_relation_add">Add related operation</string>
     <string name="transaction_relation_remove">Remove relation</string>
     <string name="transaction_relation_remove_title">Remove this relation?</string>
@@ -370,6 +374,8 @@
     <string name="merge_blocked_account">Both use the same account.</string>
     <string name="merge_blocked_related">The two are related to each other.</string>
     <string name="merge_blocked_relations">Both are related to the same third transaction, in different ways.</string>
+    <string name="merge_blocked_unreadable">A relation of one of the two cannot be read, and a merge would lose it.</string>
+    <string name="merge_relation_unreadable">Nothing was merged: a relation cannot be read.</string>
     <string name="merge_blocked_notes">The notes of both together are too long.</string>
 
     <string name="merge_changed">Something changed in the meantime, so nothing was merged. Check the transactions and make your choices again.</string>

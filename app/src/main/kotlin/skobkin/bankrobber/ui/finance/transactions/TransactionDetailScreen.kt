@@ -209,6 +209,7 @@ private fun FoundTransaction(
     HorizontalDivider()
     RelatedOperations(
         detail.relations,
+        detail.unreadableRelations,
         transaction.id,
         catalog,
         canChange,

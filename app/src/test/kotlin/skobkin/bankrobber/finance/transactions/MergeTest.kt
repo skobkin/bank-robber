@@ -1,6 +1,7 @@
 package skobkin.bankrobber.finance.transactions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.finance.CardDetails
@@ -175,6 +176,25 @@ class MergeTest {
             linked(absorbed, relations = setOf(Relation.of(absorbed.id, third, RelationKind.RELATED))),
         )
         assertEquals(setOf(Relation(third, survivor.id, RelationKind.RELATED)), result.relations)
+    }
+
+    @Test
+    fun aRelationThatCannotBeReadBlocksOnEitherSide() {
+        val damaged = linked(expense).copy(unreadableRelations = 1)
+        val received = linked(income).copy(unreadableRelations = 2)
+
+        for ((survivor, absorbed) in listOf(
+            damaged to linked(income),
+            linked(income) to damaged,
+            linked(expense) to received,
+            received to linked(expense),
+        )) {
+            assertEquals(listOf(MergeBlock.UNREADABLE_RELATIONS), blocked(survivor, absorbed))
+        }
+        assertEquals(
+            TransactionViolation.MergeBlocked(listOf(MergeBlock.UNREADABLE_RELATIONS)),
+            assertThrows(TransactionRefused::class.java) { merge(damaged, linked(income)) }.violation,
+        )
     }
 
     @Test

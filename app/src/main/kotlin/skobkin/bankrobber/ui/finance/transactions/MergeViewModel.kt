@@ -38,6 +38,7 @@ import skobkin.bankrobber.storage.StaleTransactionException
 import skobkin.bankrobber.storage.TransactionGoneException
 import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionRepository
+import skobkin.bankrobber.storage.UnreadableRelationException
 import skobkin.bankrobber.storage.UnreadableTransactionException
 import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import skobkin.bankrobber.ui.finance.institutions.Outcome
@@ -194,6 +195,8 @@ class MergeViewModel(
             // The load says which one.
         } catch (_: UnreadableTransactionException) {
             // The load says so.
+        } catch (_: UnreadableRelationException) {
+            failure = R.string.merge_relation_unreadable
         } catch (_: TransactionRefused) {
             failure = R.string.merge_refused
         } catch (_: NotWritableException) {
@@ -269,7 +272,7 @@ class MergeViewModel(
 
     private suspend fun entry(id: TransactionId, found: TransactionLookup.Found) = MergeEntry(
         found.stored.revision,
-        Linked(found.stored.transaction, found.events, found.relations),
+        Linked(found.stored.transaction, found.events, found.relations, found.unreadableRelations),
         events.evidenceOf(found.events),
         found.relations.sortedBy { it.kind }.mapNotNull { relation ->
             when (val other = transactions.find(if (relation.from == id) relation.to else relation.from)) {
@@ -283,7 +286,7 @@ class MergeViewModel(
     private fun basisOf(found: MergePreview.Found): String =
         listOf(found.survivor, found.absorbed).joinToString("|") { entry ->
             val relations = entry.linked.relations.map { "${it.from.value}>${it.to.value}:${it.kind}" }
-            "${entry.revision};${entry.linked.events.sorted()};${relations.sorted()}"
+            "${entry.revision};${entry.linked.events.sorted()};${relations.sorted()};${entry.linked.unreadableRelations}"
         }
 
     private companion object {

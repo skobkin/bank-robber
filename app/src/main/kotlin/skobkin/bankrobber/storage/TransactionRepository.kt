@@ -60,8 +60,13 @@ sealed interface TransactionEntry {
 data class TransactionPage(val entries: List<TransactionEntry>, val next: Cursor?, val skipped: Int = 0)
 
 sealed interface TransactionLookup {
-    data class Found(val stored: StoredTransaction, val events: Set<String>, val relations: Set<Relation>) :
-        TransactionLookup
+    data class Found(
+        val stored: StoredTransaction,
+        val events: Set<String>,
+        val relations: Set<Relation>,
+        /** Relations of it that are stored but cannot be read, and so are not among [relations]. */
+        val unreadableRelations: Int,
+    ) : TransactionLookup
 
     data object Missing : TransactionLookup
 
@@ -111,6 +116,9 @@ class StaleMergeException : IllegalStateException("A transaction to be merged wa
 class StaleRelationException : IllegalStateException("The relation was changed")
 
 class UnreadableTransactionException : IllegalStateException("The transaction cannot be read")
+
+/** A relation of a transaction to be merged cannot be read, and the merge would lose it. */
+class UnreadableRelationException : IllegalStateException("A relation cannot be read")
 
 /** The two transactions are related already, in another way: [existing]. */
 class RelationConflictException(val existing: Relation) : IllegalStateException("The transactions are related")

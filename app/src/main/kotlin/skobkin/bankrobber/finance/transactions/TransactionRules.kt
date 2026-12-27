@@ -22,6 +22,9 @@ enum class MergeBlock {
     SAME_ACCOUNT,
     RELATED_TO_EACH_OTHER,
     CONTRADICTING_RELATIONS,
+
+    /** A merge writes the relations anew, and would lose one that cannot be read. */
+    UNREADABLE_RELATIONS,
     NOTES_TOO_LONG,
 }
 

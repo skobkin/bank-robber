@@ -83,7 +83,9 @@ class SqliteTransactionRepository internal constructor(
     override suspend fun find(id: TransactionId): TransactionLookup = reading { db ->
         val rowId = rowId(db, id) ?: return@reading TransactionLookup.Missing
         val stored = read(db, rowId) ?: return@reading TransactionLookup.Unreadable
-        TransactionLookup.Found(stored, eventsOf(db, id), relationsOf(db, id))
+        val relations = relationRows(db, id)
+        val readable = relations.filterNotNull().toSet()
+        TransactionLookup.Found(stored, eventsOf(db, id), readable, relations.count { it == null })
     }
 
     override suspend fun ofEvent(eventId: String): List<TransactionEntry> = reading { db ->
@@ -173,6 +175,8 @@ class SqliteTransactionRepository internal constructor(
         // Both are looked for first: that one is gone says more than that the other one changed.
         requireRow(db, first.id)
         requireRow(db, second.id)
+        // The merge writes the relations anew and would lose these. Said before what changed otherwise.
+        if (listOf(first, second).any { null in relationRows(db, it.id) }) throw UnreadableRelationException()
         val survivor = previewed(db, first)
         val absorbed = previewed(db, second)
 
@@ -315,10 +319,7 @@ class SqliteTransactionRepository internal constructor(
     private suspend fun previewed(db: SQLiteDatabase, source: MergeSource): Previewed {
         val stored = read(db, checkNotNull(rowId(db, source.id))) ?: throw UnreadableTransactionException()
         val events = eventsOf(db, source.id)
-        val rows = relationRows(db, source.id)
-        // The merge writes all of them anew, and one that cannot be read would be lost.
-        check(null !in rows) { "A relation cannot be read" }
-        val relations = rows.filterNotNull().toSet()
+        val relations = relationsOf(db, source.id)
         if (stored.revision != source.revision || events != source.events || relations != source.relations) {
             throw StaleMergeException()
         }
@@ -510,7 +511,7 @@ class SqliteTransactionRepository internal constructor(
     private fun relationsOf(db: SQLiteDatabase, id: TransactionId): Set<Relation> =
         relationRows(db, id).filterNotNull().toSet()
 
-    /** Null for a row that cannot be read. */
+    /** Null for a row that cannot be read. The keys forbid an end without a row, so such an ID is damaged. */
     private fun relationRows(db: SQLiteDatabase, id: TransactionId): List<Relation?> {
         val columns = arrayOf("from_id", "to_id", "kind")
         val arguments = arrayOf(id.value, id.value)
@@ -520,6 +521,7 @@ class SqliteTransactionRepository internal constructor(
                     val relation = try {
                         val (from, to) = TransactionId(it.getString(0)) to TransactionId(it.getString(1))
                         Relation(from, to, RelationKind.valueOf(it.getString(2)))
+                            .takeIf { rowId(db, if (from == id) to else from) != null }
                     } catch (_: RuntimeException) {
                         null
                     }

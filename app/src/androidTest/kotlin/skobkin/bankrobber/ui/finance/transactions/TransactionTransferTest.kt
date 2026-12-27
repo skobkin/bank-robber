@@ -78,6 +78,44 @@ class TransactionTransferTest : TransactionUiTestBase() {
         )
     }
 
+    /** Relates [damaged] to a third entry, damages that and goes to the preview of the merge. */
+    private fun previewWithDamage(out: Transaction, into: Transaction, damaged: Transaction) {
+        val third = expense(amount = "1", minute = 60)
+        store(third)
+        val relation = Relation(third.id, damaged.id, RelationKind.FEE)
+        runBlocking { container.transactions.relate(relation) }
+        damage(relation)
+        openTransactions()
+        tap(row(shown("20000", "AMD")) and hasText("Expense"))
+        awaitText("Change to transfer")
+        combine("20000")
+
+        awaitPart("A relation of one of the two cannot be read, and a merge would lose it.")
+        awaitText("1 relation cannot be read. Relating the same transactions again may replace it.")
+        rule.onNode(button("Merge for review")).assertDoesNotExist()
+        rule.onNode(button("Merge and approve")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aDamagedRelationOfTheStartedEntryBlocksTheMerge() {
+        val out = expense()
+        val into = income()
+        store(out)
+        store(into)
+
+        previewWithDamage(out, into, damaged = out)
+    }
+
+    @Test
+    fun aDamagedRelationOfTheChosenEntryBlocksTheMerge() {
+        val out = expense()
+        val into = income()
+        store(out)
+        store(into)
+
+        previewWithDamage(out, into, damaged = into)
+    }
+
     private fun open(entry: Transaction) {
         openTransactions()
         tap(row(if (entry.type == TransactionType.EXPENSE) "Expense" else "Income"))

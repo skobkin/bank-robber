@@ -128,6 +128,46 @@ class RelationScreensTest : TransactionUiTestBase() {
         assertEquals(setOf(Relation(other.id, purchase.id, RelationKind.REFUND)), relations(purchase))
     }
 
+    private val unreadable = "1 relation cannot be read. Relating the same transactions again may replace it."
+
+    @Test
+    fun aDamagedRelationIsSaidAndRelatingThePairAgainReplacesIt() {
+        val purchase = store(entry("Shop", "10000")).transaction
+        val fee = store(entry("Bank fee", "150")).transaction
+        val relation = Relation(fee.id, purchase.id, RelationKind.FEE)
+        runBlocking { container.transactions.relate(relation) }
+        damage(relation)
+
+        open("Bank fee")
+
+        awaitText(unreadable)
+        rule.onNode(hasText("No related operation.")).assertDoesNotExist()
+
+        relate("This is a fee for\u2026", "Shop")
+
+        await(line("This is a fee for:"))
+        awaitGone(hasText(unreadable))
+        assertEquals(setOf(relation), relations(purchase))
+    }
+
+    @Test
+    fun aDamagedRelationIsSaidBesideTheReadableOnes() {
+        val purchase = store(entry("Shop", "10000")).transaction
+        val fee = store(entry("Bank fee", "150")).transaction
+        val other = store(entry("Other", "100")).transaction
+        val damaged = Relation(fee.id, purchase.id, RelationKind.FEE)
+        runBlocking {
+            container.transactions.relate(damaged)
+            container.transactions.relate(Relation(other.id, purchase.id, RelationKind.REFUND))
+        }
+        damage(damaged)
+
+        open("Shop")
+
+        awaitText(unreadable)
+        await(line("Its refund:"))
+    }
+
     @Test
     fun anUnreadableOtherEntryIsNamedAsSuch() {
         val purchase = store(entry("Shop", "10000")).transaction

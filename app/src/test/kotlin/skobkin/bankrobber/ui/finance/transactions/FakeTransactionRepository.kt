@@ -36,6 +36,7 @@ import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionPage
 import skobkin.bankrobber.storage.TransactionQuery
 import skobkin.bankrobber.storage.TransactionRepository
+import skobkin.bankrobber.storage.UnreadableRelationException
 
 /** In memory, in the order of the list. Only what the screens use. */
 class FakeTransactionRepository : TransactionRepository {
@@ -45,6 +46,8 @@ class FakeTransactionRepository : TransactionRepository {
     val stored = mutableListOf<StoredTransaction>()
     val events = mutableMapOf<TransactionId, Set<String>>()
     val relations = mutableMapOf<TransactionId, Set<Relation>>()
+    /** How many relations of an entry cannot be read. */
+    val unreadableRelations = mutableMapOf<TransactionId, Int>()
 
     /** The most entries in one page, to have more pages than asked for. */
     var perPage = Int.MAX_VALUE
@@ -146,7 +149,8 @@ class FakeTransactionRepository : TransactionRepository {
         failure?.let { throw it }
         if (id in unreadable) return TransactionLookup.Unreadable
         val found = stored.find { it.transaction.id == id } ?: return TransactionLookup.Missing
-        return TransactionLookup.Found(found, events[id].orEmpty(), relations[id].orEmpty())
+        val damaged = unreadableRelations[id] ?: 0
+        return TransactionLookup.Found(found, events[id].orEmpty(), relations[id].orEmpty(), damaged)
     }
 
     override suspend fun linkCount(eventId: String): Int? {
@@ -319,6 +323,7 @@ class FakeTransactionRepository : TransactionRepository {
         val (survivor, absorbed) = listOf(request.survivor, request.absorbed).map { source ->
             val record = stored.find { it.transaction.id == source.id } ?: throw TransactionGoneException(source.id)
             val id = source.id
+            if ((unreadableRelations[id] ?: 0) > 0) throw UnreadableRelationException()
             if (record.revision != source.revision || events[id].orEmpty() != source.events ||
                 relations[id].orEmpty() != source.relations
             ) {

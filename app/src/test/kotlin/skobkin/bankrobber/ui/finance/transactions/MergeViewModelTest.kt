@@ -378,6 +378,39 @@ class MergeViewModelTest {
     }
 
     @Test
+    fun aRelationThatCannotBeReadBlocksThePreview() {
+        repository.add(paid, received)
+        for (damaged in listOf(paid, received)) {
+            repository.unreadableRelations.clear()
+            repository.unreadableRelations[damaged.id] = 1
+
+            val model = model(state = SavedStateHandle())
+
+            assertEquals(listOf(MergeBlock.UNREADABLE_RELATIONS), (model.found.plan as MergePlan.Blocked).reasons)
+            model.merge(approve = false)
+        }
+        assertTrue(repository.merges.isEmpty())
+    }
+
+    @Test
+    fun damageFoundAtTheMergeIsSaidAndShownAsABlockedPreview() {
+        val (from, to) = conflicting()
+        repository.add(from, to)
+        val model = model(from, to)
+        MergeField.entries.forEach { model.pick(it, Pick.FIRST) }
+        // Not signalled: the store finds it out when asked to merge.
+        repository.unreadableRelations[to.id] = 1
+
+        model.merge(approve = false)
+
+        assertEquals(R.string.merge_relation_unreadable, model.error)
+        assertEquals(listOf(MergeBlock.UNREADABLE_RELATIONS), (model.found.plan as MergePlan.Blocked).reasons)
+        assertTrue(model.picks.isEmpty())
+        assertNull(model.outcome)
+        assertEquals(2, repository.stored.size)
+    }
+
+    @Test
     fun aStaleRevisionIsAnsweredLikeAStaleMerge() {
         repository.add(paid, received)
         val model = model()

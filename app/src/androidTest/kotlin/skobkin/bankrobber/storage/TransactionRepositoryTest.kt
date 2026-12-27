@@ -982,18 +982,76 @@ class TransactionRepositoryTest {
     }
 
     @Test
+    fun relationsThatCannotBeReadAreCountedAtBothEnds() = test {
+        val app = stocked()
+        val (first, second, third) = List(3) { app.add(expense()).transaction.id }
+        val damaged = Relation.of(first, second, RelationKind.FEE)
+        val sound = Relation.of(second, third, RelationKind.REFUND)
+        app.transactions.relate(damaged)
+        app.transactions.relate(sound)
+        damage(damaged)
+
+        assertEquals(1, app.found(first).unreadableRelations)
+        assertEquals(1, app.found(second).unreadableRelations)
+        assertEquals(setOf(sound), app.found(second).relations)
+        assertEquals(0, app.found(third).unreadableRelations)
+
+        app.transactions.relate(damaged)
+        assertEquals(0, app.found(first).unreadableRelations)
+        assertEquals(0, app.found(second).unreadableRelations)
+        assertEquals(setOf(damaged, sound), app.found(second).relations)
+    }
+
+    @Test
+    fun aRelationWithADamagedIdIsCountedAtItsSoundEnd() = test {
+        val app = stocked()
+        val (first, second, third) = List(3) { app.add(expense()).transaction.id }
+        app.transactions.relate(Relation.of(first, second, RelationKind.FEE))
+        app.transactions.relate(Relation.of(third, first, RelationKind.REFUND))
+        // Only storage can do this: the keys forbid an end that is no transaction.
+        database {
+            it.execSQL("UPDATE transaction_relations SET to_id = 'FEF' WHERE from_id = ?", arrayOf(first.value))
+            val nobody = arrayOf(TransactionId.random().value, third.value)
+            it.execSQL("UPDATE transaction_relations SET from_id = ? WHERE from_id = ?", nobody)
+        }
+
+        val found = app.found(first)
+        assertEquals(emptySet<Relation>(), found.relations)
+        assertEquals(2, found.unreadableRelations)
+        assertEquals(0, app.found(second).unreadableRelations)
+        assertEquals(0, app.found(third).unreadableRelations)
+    }
+
+    @Test
     fun aTransactionWithADamagedRelationIsNotMerged() = test {
         val app = stocked()
         val (out, into) = app.pair()
         val third = app.found(into).relations.single().from
+        val sound = listOf(app.request(out, into), app.request(into, out))
         damage(Relation.of(third, into, RelationKind.FEE))
-        // A preview of what can still be read, so nothing else stands against the merge.
-        val request = app.request(out, into)
+        // A preview of the sound rows, and one of what can be read now, on either side.
+        val requests = sound + app.request(out, into) + app.request(into, out)
         val before = rows()
 
-        val refused = failure<IllegalStateException> { app.transactions.merge(request) }
+        for (request in requests) {
+            failure<UnreadableRelationException> { app.transactions.merge(request) }
+        }
 
-        assertEquals("A relation cannot be read", refused.message)
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aRelationToNoTransactionKeepsAMergeFromHappening() = test {
+        val app = stocked()
+        val (out, into) = app.pair()
+        database {
+            val nobody = arrayOf(TransactionId.random().value, into.value)
+            it.execSQL("UPDATE transaction_relations SET from_id = ? WHERE to_id = ?", nobody)
+        }
+        val before = rows()
+
+        assertEquals(1, app.found(into).unreadableRelations)
+        failure<UnreadableRelationException> { app.transactions.merge(app.request(out, into)) }
         assertEquals(before, rows())
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import skobkin.bankrobber.ui.finance.institutions.SectionTitle
 @Composable
 internal fun RelatedOperations(
     related: List<Related>,
+    unreadable: Int,
     shown: TransactionId,
     catalog: FinanceCatalog,
     canChange: Boolean,
@@ -48,7 +51,8 @@ internal fun RelatedOperations(
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
 
     SectionTitle(stringResource(R.string.transaction_relations_title))
-    if (related.isEmpty()) Text(stringResource(R.string.transaction_relations_none))
+    if (related.isEmpty() && unreadable == 0) Text(stringResource(R.string.transaction_relations_none))
+    if (unreadable > 0) UnreadableRelations(unreadable)
     for (entry in related) {
         val other = entry.relation.other(shown)
         Column(Modifier.fillMaxWidth()) {
@@ -105,6 +109,12 @@ internal fun RelatedOperations(
         )
     }
 }
+
+@Composable
+internal fun UnreadableRelations(count: Int) = Text(
+    pluralStringResource(R.plurals.transaction_relations_unreadable, count, count),
+    color = MaterialTheme.colorScheme.error,
+)
 
 private fun Relation.other(shown: TransactionId) = if (from == shown) to else from
 

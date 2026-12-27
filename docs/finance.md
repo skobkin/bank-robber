@@ -307,9 +307,9 @@ started only for the listener never touches it.
   such, kept, and cannot be edited, merged or deleted. One whose stored day, time or ID is damaged
   is listed last, under an unknown date, and never hides another. The accounts, cards and currencies
   named in its clear columns stay protected. A search by type, settlement or text cannot look into
-  it and says so. A relation that cannot be read is left out, and its transactions then cannot be
-  merged. If only its kind is damaged, relating the two again replaces it; if an ID is, that may
-  fail, and so may deleting either of the two.
+  it and says so. A relation that cannot be read is kept and not shown: the transaction says how
+  many there are, and it cannot be merged while there is one. If only its kind is damaged, relating
+  the two again replaces it; if an ID is, that may fail, and so may deleting either of the two.
 - **Stale edits.** Every saved change of a transaction raises its revision, and a change applies only
   to the revision it was made from. Otherwise nothing is saved, and the editor offers to discard the
   input or to move it onto the newer version, field by field. Where both changed a field in different
