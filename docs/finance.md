@@ -110,23 +110,23 @@ later and be corrected at any time. Nothing about it needs a network.
 | Type | Expense, income or transfer between two own accounts. May still be unknown. |
 | Side | An account, a card, an amount and its currency. A transfer has two sides, *from* and *to*; the others have one, which pays an expense or receives an income. |
 | Original amount | What was paid in the merchant's terms, apart from the amount booked on the account. |
-| Review state | How far the entry has been checked. |
+| Review state | How far the transaction has been checked. |
 | Settlement | Unknown, pending or settled: what the bank has done with the money. |
-| Evidence | A link to a recorded notification that the entry rests on. |
+| Evidence | A link to a recorded notification that the transaction rests on. |
 | Relation | A link between two transactions. |
 | Classification | Category, payee, budget tag and labels, taken from a list outside the app. |
 
-Besides these an entry has a time, a merchant text, a description, notes and the classifications.
+Besides these a transaction has a time, a merchant text, a description, notes and the classifications.
 Everything is optional until approval.
 
-Some rules hold for every stored entry, drafts included: amounts are above zero; a side with an
+Some rules hold for every stored transaction, drafts included: amounts are above zero; a side with an
 account has the currency of that account; the two sides of a transfer use different accounts; only a
 transfer has a second side, and it has no classifications. A merchant text is limited to 200
 characters, a description to 500, notes to 10,000, labels to 50.
 
 Choosing something anew has rules of its own. An archived account or card cannot be newly chosen, and
 a card goes only with an account it is linked to; the editor offers to add that link to the catalog,
-after asking. What an entry already has stays valid, whatever has become of it in the catalog since,
+after asking. What a transaction already has stays valid, whatever has become of it in the catalog since,
 also when it moves to the other side.
 
 ### Review states
@@ -138,17 +138,17 @@ also when it moves to the other side.
 | Approved | Complete and checked. | Return to review, ignore. |
 | Ignored | Kept, but set aside. | Restore, which leads to *needs review*. |
 
-Every entry can be edited, linked, related, given another settlement and deleted, whatever its state.
-The screens never make a draft of an entry that left that state, and an ignored entry cannot be
-approved or merged.
+Every transaction can be edited, linked, related, given another settlement and deleted, whatever its
+state. The screens never make a draft of a transaction that left that state, and an ignored transaction
+cannot be approved or merged.
 
 Approval needs a type, a time, and for every side an account, an amount and a currency. An original
 amount, if there is one, needs both amount and currency. A transfer between accounts in one currency
 needs equal amounts, and a category must fit the type. Archived accounts and cards are accepted.
 
 An approval covers the type, time, accounts, cards, amounts and original amount. Saving a change of
-one of them asks to approve again or to send the entry back to review. Texts, classifications and the
-settlement can change and leave the approval, as long as that does not open a new gap.
+one of them asks to approve again or to send the transaction back to review. Texts, classifications
+and the settlement can change and leave the approval, as long as that does not open a new gap.
 
 The settlement is independent of the review state and no rule depends on it.
 
@@ -159,7 +159,8 @@ text: the currency, its display precision and the language of the phone play no 
 
 - A dot or a comma separates decimals. Only spaces group thousands, in groups of three, so `1,234.56`
   is refused. Signs and zero are refused too: the type says which way the money went.
-- Typed input is always read that way, and the editor shows what it understood.
+- Typed input is always read that way, and the editor shows what it understood where that differs from
+  the text.
 - Text that arrived at once, such as a paste, can be ambiguous: in `1.234` and `1,234` the separator
   could group thousands. The editor then asks which of the two amounts is meant.
 - While that question is open, or the text is not an amount, everything that uses the amounts waits:
@@ -180,13 +181,13 @@ what to do, and cancelling changes nothing.
 
 ### Time
 
-A time is stored as the instant, the offset from UTC and, if known, the time zone. The day of an entry
-is the day by that offset, so it does not move when the phone travels. A new entry starts with the
-current time and zone. One made from a notification starts with the time the notification was posted,
-or captured if it has none; nothing else is taken from its text. The time can be changed, within the
-recorded zone, or cleared.
+A time is stored as the instant, the offset from UTC and, if known, the time zone. The day of a
+transaction is the day by that offset, so it does not move when the phone travels. A new transaction
+starts with the current time and zone. One made from a notification starts with the time the
+notification was posted, or captured if it has none; nothing else is taken from its text. The time
+can be changed, within the recorded zone, or cleared.
 
-Lists are newest first: by day, then instant. Entries without a time come first, as a group of their
+Lists are newest first: by day, then instant. Transactions without a time come first, as a group of their
 own, and a date filter leaves them out.
 
 ### Transfers
@@ -205,22 +206,23 @@ Merging makes one transfer of an expense and an income, for example when both ba
 movement. The preview shows both, and where they disagree on time, settlement, original amount,
 merchant text or description, one value has to be chosen. Nothing is preselected.
 
-The entry the merge was started from keeps its ID. It gets the notifications and relations of both,
+The transaction the merge was started from keeps its ID. It gets the notifications and relations of both,
 the notes of both, and a record of the IDs merged into it, earlier merges included. It goes to review,
 or is approved if nothing is missing.
 
-**A merge cannot be undone.** The other entry is deleted, and so are the classifications of both, the
-values that were not chosen and the former review states.
+**A merge cannot be undone.** The other transaction is deleted, and so are the classifications of
+both, the values that were not chosen and the former review states.
 
 It is refused if both use the same account, if the two are related to each other, if they have
-different relations to one third entry, or if their notes together are too long. It is also refused,
-with nothing written, when either entry, its evidence or its relations changed after the preview.
+different relations to one third transaction, or if their notes together are too long. It is also
+refused, with nothing written, when either transaction, its evidence or its relations changed after
+the preview.
 
 ### Relations
 
 A relation says that one transaction is a *fee* for, a *refund* of or a *reversal* of another, or just
 that the two are *related*. The first three have a direction, from the fee, refund or reversal to the
-original; *related* has none. Two entries have at most one relation, and replacing it asks first.
+original; *related* has none. Two transactions have at most one relation, and replacing it asks first.
 A relation changes no amount and no review state.
 
 ### Classifications
@@ -233,11 +235,11 @@ place.
   the direction it had when chosen. The item is recognized by everything but the name and direction,
   never by name alone.
 - The current name is shown where the list has the item. An item that is archived, gone, from another
-  source or cannot be checked right now stays in the entry and is marked. Items with the same name
+  source or cannot be checked right now stays in the transaction and is marked. Items with the same name
   are told apart by the owner's ID.
 - Approval compares the type with the stored direction, not with the list's current one. Choosing the
-  item an entry has already keeps the stored reference.
-- After a change of the source, references of both can stand in one entry.
+  item a transaction has already keeps the stored reference.
+- After a change of the source, references of both can stand in one transaction.
 - A source has to keep each of these texts within 200 characters.
 
 ### Notifications as evidence
@@ -247,9 +249,9 @@ transactions. A link holds only the ID of the event: the text stays where it is 
 from there.
 
 Deleting a transaction removes its links and relations. The notifications and the other transactions
-stay. Deleting a notification, or all of them, leaves the transactions and their links: the entry then
-says that the notification was deleted. The confirmation says how many transactions are linked, if
-that is known. Unlinking removes only the link.
+stay. Deleting a notification, or all of them, leaves the transactions and their links: the
+transaction then says that the notification was deleted. The confirmation says how many transactions
+are linked, if that is known. Unlinking removes only the link.
 
 ## Storage
 
@@ -330,9 +332,9 @@ IDs belong together, and about the transactions:
   was saved and how far the review has come;
 - which accounts, cards and currencies are used, how often and together with which others;
 - some meaning, although the type is encrypted: two accounts mean a transfer, an original currency
-  suggests a foreign purchase, and a relation says outright that one entry is a fee, refund or
+  suggests a foreign purchase, and a relation says outright that one transaction is a fee, refund or
   reversal of another, which also hints at its direction;
-- which entries rest on notifications, and on which event IDs.
+- which transactions rest on notifications, and on which event IDs.
 
 Not revealed are amounts, names, currency codes, card digits, packages, texts, settlement and
 classifications. The size of a payload hints at how much it holds.
@@ -340,7 +342,8 @@ classifications. The size of a payload hints at how much it holds.
 ### For later phases
 
 The catalog is small, so it is held in memory as a whole. Transactions are read row by row and must
-not become part of `FinanceCatalog` or of its load-and-compare update. IDs of external services never
-take the place of the UUIDs. To pass transactions on, the revision tells what changed, and a merged
-entry names what it absorbed; a deleted transaction leaves no trace, so deleting one that was passed
-on will need a record of its own. Classification lists come in through `LookupSource` only.
+not become part of `FinanceCatalog` or of its load-and-compare update. IDs of external services
+never take the place of the UUIDs. To pass transactions on, the revision tells what changed, and a
+merged transaction names what it absorbed; a deleted transaction leaves no trace, so deleting one
+that was passed on will need a record of its own. Classification lists come in through
+`LookupSource` only.

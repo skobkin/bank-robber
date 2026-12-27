@@ -36,9 +36,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
   deletes all data. Export your events before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
 - **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.2.0 cannot open
-  the financial data of 0.3.0: it shows it as unreadable and offers to erase it. **Do not erase it.**
-  Installing 0.3.0 again brings everything back. Version 0.1.0 keeps the data and ignores the
-  financial part.
+  the financial data of 0.3.0: it says that the data cannot be read and offers "Erase financial data".
+  **Do not erase it.** Installing 0.3.0 again brings everything back. Recorded notifications work in
+  0.2.0 as before. Version 0.1.0 keeps the data and ignores the financial part.
 
 The application ID is `in.skobk.bankrobber`.
 
@@ -82,7 +82,7 @@ See [docs/finance.md](docs/finance.md) for its rules and storage.
 
 Add one under "Transactions" on the dashboard, or with "Create transaction" on a notification in the
 history, which fills in the time and links the notification. Save it as a draft or send it to review,
-and approve it once nothing is missing. Two entries can be merged into a transfer, which cannot be
+and approve it once nothing is missing. Two transactions can be merged into a transfer, which cannot be
 undone, or related as fee, refund or reversal. The list can be searched and filtered.
 **Transactions cannot be exported yet.**
 
