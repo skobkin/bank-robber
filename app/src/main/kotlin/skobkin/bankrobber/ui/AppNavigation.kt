@@ -143,8 +143,10 @@ fun AppNavigation(container: AppContainer) {
             nav,
             container,
             onEvent = { nav.openEvent(it) },
+            // Not a screen over another one of the notification: the lower one keeps the draft.
             keepsDraft = { entry ->
                 entry.destination.route == Route.EVENT &&
+                    entry.savedStateHandle.get<Boolean>(OVER_ANOTHER) != true &&
                     drafts.isUnsaved(requireNotNull(entry.arguments?.getString("id")))
             },
             eventPicker = { linked, onPick, onBack ->

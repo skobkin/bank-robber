@@ -375,6 +375,35 @@ class TransactionTransferTest : TransactionUiTestBase() {
     }
 
     @Test
+    fun aScreenOverAnotherOneDoesNotStopTheWayBackAfterTheMerge() {
+        val out = expense()
+        val into = income()
+        val event = record()
+        store(out, events = setOf(event))
+        store(into, events = setOf(event))
+        open(out)
+        tap(hasText(TITLE) and hasClickAction())
+        type("Comment", "Half typed")
+        // The entry to be absorbed is between the two screens of the notification.
+        tap(hasText("Income") and hasClickAction())
+        awaitText("Received on account")
+        tap(hasText(TITLE) and hasClickAction())
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        combine("20000")
+        tap(choice("From"))
+        tap("Merge for review")
+        awaitText("From account")
+        gone(into)
+
+        // The lower screen keeps the draft, so nothing stays of what was above it.
+        tapIcon("Back")
+        await(field("Comment") and hasText("Half typed"))
+        tapIcon("Back")
+        awaitText("Discard unsaved comment?")
+    }
+
+    @Test
     fun aChangeBehindThePreviewAsksForEveryChoiceAgain() {
         val out = expense()
         val into = income()
