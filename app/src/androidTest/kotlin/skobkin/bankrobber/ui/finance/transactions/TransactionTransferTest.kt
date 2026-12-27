@@ -1,6 +1,5 @@
 package skobkin.bankrobber.ui.finance.transactions
 
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,9 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -50,9 +47,6 @@ class TransactionTransferTest : TransactionUiTestBase() {
             .account(rubles, institution, "Rubles", "RUB")
             .addCard(card, institution, CardDetails("Both", accountIds = setOf(drams, savings)))
     }
-
-    @After
-    fun restoreDisplay() = shell("settings put system font_scale 1.0")
 
     private fun expense(
         account: AccountId = drams,
@@ -356,8 +350,7 @@ class TransactionTransferTest : TransactionUiTestBase() {
         val into = income()
         store(out)
         store(into)
-        shell("settings put system font_scale 2.0")
-        awaitThat { rule.activity.resources.configuration.fontScale == 2f }
+        useLargeFont()
         open(out)
         combine("20000")
 
@@ -368,10 +361,5 @@ class TransactionTransferTest : TransactionUiTestBase() {
         node(button("Merge and approve")).assertIsDisplayed()
         tap("Merge and approve")
         awaitText("Return to review")
-    }
-
-    private fun shell(command: String) {
-        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        val ignored = ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 }

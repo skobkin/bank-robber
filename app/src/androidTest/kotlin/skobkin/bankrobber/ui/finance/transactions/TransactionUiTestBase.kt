@@ -1,11 +1,13 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import android.database.sqlite.SQLiteDatabase
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -53,6 +55,31 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
 
     @After
     fun removeEvents() = runBlocking { container.events.deleteAll() }
+
+    /** The commands that put back what a test has changed of how the device displays. */
+    private val displayBefore = mutableListOf<String>()
+
+    @After
+    fun restoreDisplay() = displayBefore.forEach { shell(it) }
+
+    /** The largest common font size. */
+    protected fun useLargeFont() {
+        val before = shell("settings get system font_scale")
+        displayBefore +=
+            if (before == "null") "settings delete system font_scale" else "settings put system font_scale $before"
+        shell("settings put system font_scale 2.0")
+        awaitThat { rule.activity.resources.configuration.fontScale == 2f }
+    }
+
+    protected fun useDarkTheme() {
+        displayBefore += "cmd uimode night " + shell("cmd uimode night").substringAfter(": ")
+        shell("cmd uimode night yes")
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString().trim() }
+    }
 
     private fun currency(code: String) = checkNotNull(catalog.currencyByCode(code))
 

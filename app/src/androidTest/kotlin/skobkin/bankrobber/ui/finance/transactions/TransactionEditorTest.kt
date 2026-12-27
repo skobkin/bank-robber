@@ -2,7 +2,6 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,9 +24,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -75,9 +72,6 @@ class TransactionEditorTest : TransactionUiTestBase() {
             .account(drams, institution, "Cash", "AMD")
             .addCard(card, institution, CardDetails("Spare card"))
     }
-
-    @After
-    fun restoreDisplay() = shell("settings put system font_scale 1.0")
 
     // The acceptance examples of the specification.
 
@@ -524,8 +518,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
 
     @Test
     fun theSaveButtonsStayReachableWithALargeFontAndTheKeyboardOpen() {
-        shell("settings put system font_scale 2.0")
-        awaitThat { rule.activity.resources.configuration.fontScale == 2f }
+        useLargeFont()
         openTransactions()
         tap("New")
 
@@ -649,11 +642,6 @@ class TransactionEditorTest : TransactionUiTestBase() {
             withKeyDown(Key.CtrlLeft) { pressKey(Key.V) }
         }
         rule.waitForIdle()
-    }
-
-    private fun shell(command: String) {
-        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        val ignored = ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
     }
 
     private companion object {
