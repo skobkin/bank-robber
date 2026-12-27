@@ -29,7 +29,7 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
     /** What [reset] ends with. */
     var afterReset: FinanceState = FinanceState.Ready(FinanceCatalog())
 
-    /** While set, [update] waits for it. */
+    /** While set, [update] and [retry] wait for it. */
     var gate: CompletableDeferred<Unit>? = null
 
     var updates = 0
@@ -66,6 +66,7 @@ class FakeFinanceRepository(initial: FinanceCatalog = FinanceCatalog()) : Financ
 
     override suspend fun retry() {
         retries++
+        gate?.await()
         mutableState.value = stored
     }
 

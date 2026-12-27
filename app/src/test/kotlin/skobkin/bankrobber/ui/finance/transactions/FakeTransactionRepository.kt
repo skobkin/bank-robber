@@ -61,7 +61,7 @@ class FakeTransactionRepository : TransactionRepository {
     var countsFailure: Exception? = null
     var changeFailure: Exception? = null
 
-    /** As a key that fails on reads: the store reads everything again and signals that. */
+    /** As a key that fails on reads, when the store ends in another state and signals that. */
     var failingReads = 0
     /** Rows that are stored but cannot be read. */
     val unreadable = mutableSetOf<TransactionId>()
@@ -349,7 +349,14 @@ class FakeEventLookups : EventRepository by FakeEvents() {
     val lookups = mutableMapOf<String, EventLookup>()
     val deleted = mutableListOf<String>()
 
-    override suspend fun find(eventId: String): EventLookup = lookups[eventId] ?: EventLookup.Missing
+    /** While set, [find] answers only after it, with what was there before. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun find(eventId: String): EventLookup {
+        val found = lookups[eventId] ?: EventLookup.Missing
+        gate?.await()
+        return found
+    }
 
     override suspend fun delete(eventId: String) {
         deleted += eventId

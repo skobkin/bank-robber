@@ -14,7 +14,10 @@ import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.NotWritableException
+import skobkin.bankrobber.storage.ReadOnlyCatalogException
 import skobkin.bankrobber.storage.TransactionEntry
+import skobkin.bankrobber.storage.TransactionGoneException
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.ActionViewModel
 import skobkin.bankrobber.ui.knownCount
@@ -50,20 +53,32 @@ class EventDetailViewModel(
     private var failedAt: Long? = null
 
     fun retryLinks() {
+        // Shows the progress meanwhile, and no button to tap again.
+        linksFailed = false
         viewModelScope.launch { loadLinks() }
     }
 
-    /** Also opens the finance storage again, which the links need. */
+    /** True while the finance storage is opened again. Further taps are ignored until then. */
+    var retrying by mutableStateOf(false)
+        private set
+
+    /**
+     * Also opens the finance storage again, which the links need. Reports a problem that is still there
+     * as a failure, so that the tap has a visible outcome.
+     */
     fun retryFinance() {
-        viewModelScope.launch {
+        if (retrying) return
+        retrying = true
+        linksFailed = false
+        action(R.string.finance_failed_retry) {
             try {
                 finance.retry()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // The state says what is wrong.
+                loadLinks()
+                val now = finance.state.value
+                check(now is FinanceState.Ready && !now.readOnly)
+            } finally {
+                retrying = false
             }
-            loadLinks()
         }
     }
 
@@ -87,6 +102,12 @@ class EventDetailViewModel(
         action(R.string.transaction_failed_change) {
             try {
                 transactions.unlink(TransactionId(id), eventId)
+            } catch (_: TransactionGoneException) {
+                error = R.string.transaction_gone
+            } catch (_: NotWritableException) {
+                error = R.string.finance_failed_not_writable
+            } catch (_: ReadOnlyCatalogException) {
+                error = R.string.finance_failed_read_only
             } finally {
                 unlinking = false
             }

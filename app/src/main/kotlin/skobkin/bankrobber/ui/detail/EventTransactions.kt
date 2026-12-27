@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -56,7 +57,7 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
         val problem = (finance as? FinanceState.Unavailable)?.problem
         if (problem != null) {
             Text(stringResource(problemTitle(problem)))
-            TextButton(onClick = model::retryFinance) { Text(stringResource(R.string.retry)) }
+            RetryFinance(model)
             return@Column
         }
         if (model.linksFailed) {
@@ -69,6 +70,11 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
             }
         }
         if (ready == null || links == null) return@Column
+        if (ready.readOnly) {
+            Text(stringResource(R.string.finance_read_only_title))
+            Text(pluralStringResource(R.plurals.finance_unreadable, ready.unreadable, ready.unreadable))
+            RetryFinance(model)
+        }
         CompositionLocalProvider(LocalReadOnly provides ready.readOnly) {
             for (entry in links) {
                 LinkedTransaction(
@@ -106,6 +112,12 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
             onDismiss = { unlinking = null },
         )
     }
+}
+
+/** Reads the finance storage again, for either of its problems. */
+@Composable
+private fun RetryFinance(model: EventDetailViewModel) {
+    TextButton(onClick = model::retryFinance, enabled = !model.retrying) { Text(stringResource(R.string.retry)) }
 }
 
 @Composable
