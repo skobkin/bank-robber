@@ -33,17 +33,19 @@ sealed interface AmountReading {
 }
 
 private const val DECIMAL_SEPARATORS = ".,"
-private const val GROUP_SEPARATORS = " \u00a0\u202f"
 private const val SIGNS = "+-\u2212"
 
 /** Far above any amount in range, so that a huge paste costs nothing. */
 private const val MAX_TEXT = 200
 
-private val WHOLE = Regex("[0-9]+|[1-9][0-9]{0,2}([$GROUP_SEPARATORS][0-9]{3})+")
+private val WHOLE = Regex("[0-9]+|[1-9][0-9]{0,2}(\\p{Zs}[0-9]{3})+")
 private val FRACTION = Regex("[0-9]+")
 private val AMBIGUOUS = Regex("[1-9][0-9]{0,2}[$DECIMAL_SEPARATORS][0-9]{3}")
 
 private fun String.trimSpaces() = trim { it.isWhitespace() || Character.isSpaceChar(it) }
+
+/** Any space: banks use the usual one, no-break ones, thin ones and others. */
+private fun Char.isGroupSeparator() = category == CharCategory.SPACE_SEPARATOR
 
 /** A dot or a comma separates decimals, spaces group thousands. Never [AmountReading.Unresolved]. */
 fun parseAmount(text: String): AmountReading {
@@ -51,7 +53,7 @@ fun parseAmount(text: String): AmountReading {
     fun invalid(reason: AmountFault) = AmountReading.Invalid(reason)
     if (trimmed.isEmpty()) return AmountReading.Empty
     if (trimmed.length > MAX_TEXT) return invalid(AmountFault.OUT_OF_RANGE)
-    if (trimmed.any { it !in '0'..'9' && it !in DECIMAL_SEPARATORS && it !in GROUP_SEPARATORS && it !in SIGNS }) {
+    if (trimmed.any { it !in '0'..'9' && it !in DECIMAL_SEPARATORS && !it.isGroupSeparator() && it !in SIGNS }) {
         return invalid(AmountFault.NOT_A_NUMBER)
     }
     if (trimmed.any { it in SIGNS }) return invalid(AmountFault.SIGN)
@@ -63,7 +65,7 @@ fun parseAmount(text: String): AmountReading {
     if (!WHOLE.matches(whole) || (fraction != null && !FRACTION.matches(fraction))) {
         return invalid(AmountFault.WRONG_GROUPS)
     }
-    val digits = whole.filter { it !in GROUP_SEPARATORS } + if (fraction == null) "" else ".$fraction"
+    val digits = whole.filterNot { it.isGroupSeparator() } + if (fraction == null) "" else ".$fraction"
     val value = BigDecimal(digits)
     if (value.signum() == 0) return invalid(AmountFault.NOT_POSITIVE)
     return try {

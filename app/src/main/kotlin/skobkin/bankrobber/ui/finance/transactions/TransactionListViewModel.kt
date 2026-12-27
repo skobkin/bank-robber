@@ -17,12 +17,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.storage.Cursor
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionQuery
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
+import skobkin.bankrobber.ui.finance.lineInput
 
 private const val FILTER = "transactionFilter"
 internal const val PAGE = 50
@@ -108,8 +110,9 @@ class TransactionListViewModel(
         restart()
     }
 
-    fun search(next: ListSearch) {
+    fun search(changed: ListSearch) {
         val before = search
+        val next = changed.copy(text = lineInput(changed.text, before.text, TransactionLimits.DESCRIPTION))
         if (next == before) return
         search = next
         next.save(saved)

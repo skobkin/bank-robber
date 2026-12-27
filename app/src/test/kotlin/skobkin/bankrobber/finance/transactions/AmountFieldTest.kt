@@ -28,6 +28,7 @@ class AmountFieldTest {
         val values = mapOf(
             "7 620" to "7620", "10 072,38" to "10072.38", "10080.01" to "10080.01", "2 103,10" to "2103.1",
             "20\u00a0000" to "20000", "1\u202f234\u00a0567.5" to "1234567.5", " 5 " to "5", "\u00a05\n" to "5",
+            "1\u2009234,5" to "1234.5", "12\u2007345" to "12345", "1\u205f234\u205f567" to "1234567",
             "007" to "7", "1234,567" to "1234.567", "0,123" to "0.123", "1 234,567" to "1234.567",
         )
         for ((text, amount) in values) assertEquals(text, exact(amount), parseAmount(text))
@@ -42,7 +43,8 @@ class AmountFieldTest {
             AmountFault.SIGN to listOf("-5", "+5", "-0", "\u22125"),
             AmountFault.NOT_A_NUMBER to listOf("1e3", "1E+3", "abc", "5 AMD", "\u0661", "\uff11", "1'000"),
             AmountFault.MISSING_DIGIT to listOf(".5", ",5", "5.", "5,", "."),
-            AmountFault.WRONG_GROUPS to listOf("12 34", "1234 567", "1  234", "1 2345", "0 123", "1,234 567"),
+            AmountFault.WRONG_GROUPS to
+                listOf("12 34", "1234 567", "1  234", "1 2345", "0 123", "1,234 567", "12\u200934"),
             AmountFault.NOT_POSITIVE to listOf("0", "0,00", "000"),
             AmountFault.OUT_OF_RANGE to listOf("1" + "0".repeat(40), "0." + "0".repeat(30) + "1", "1".repeat(100_000)),
         )

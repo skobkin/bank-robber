@@ -14,6 +14,7 @@ import org.junit.Test
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
+import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.storage.TransactionQuery
@@ -223,6 +224,22 @@ class TransactionListViewModelTest {
         assertEquals(listOf("bakery"), repository.queries.map { it.text })
         assertEquals(1, model.shown!!.entries.size)
         assertFalse(model.shown!!.loading)
+    }
+
+    @Test
+    fun aPastedTextIsSearchedForAsItIsShown() = runTest {
+        repository.add(merchant(1, "Coffee House Main street"), merchant(2, "Cinema"))
+        val model = model()
+
+        model.type("Coffee House\nMain street\n")
+        advanceTimeBy(SEARCH_PAUSE + 1)
+
+        assertEquals("Coffee House Main street", model.search.text)
+        assertEquals(1, model.shown!!.entries.size)
+
+        // One that is too large for saved state is cut.
+        model.type("a".repeat(500_000))
+        assertEquals(2 * TransactionLimits.DESCRIPTION, ListSearch.restore(saved).text.length)
     }
 
     @Test
