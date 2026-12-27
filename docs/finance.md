@@ -251,7 +251,8 @@ and is shown from there.
 Deleting a transaction removes its links to notifications and to related operations. The
 notifications and the other transactions stay. Deleting a notification, or all of them, leaves the
 transactions and their links: the transaction then says that the notification was deleted. The
-confirmation says how many transactions are linked, if that is known.
+confirmation says how many transactions are linked to the notification or, for all of them, how many
+have linked transactions at most, if that is known.
 
 Unlinking, from the transaction or from the notification, removes only the link. From the transaction
 it also works for a notification that was deleted or cannot be read.
@@ -312,10 +313,10 @@ started only for the listener never touches it.
   classifications are chosen as one. Linking and relating add to sets and need no revision.
 - **Failed commits.** After a failed commit everything is read again. A change of a transaction that
   turns out to be on the disk counts as saved.
-- **Saved state.** So that they survive the end of the process, the app hands the input of the editor,
-  with the stored transaction it started from, and the search text of the list to Android's saved state.
-  Android holds them in plain text until these screens are left, also while the app is in the
-  background. The app does not write them to disk.
+- **Saved state.** So that it survives the end of the process, the app hands unsaved input to Android's
+  saved state: that of the catalog forms, that of the transaction editor with the stored transaction it
+  started from, and search texts. Android holds it in plain text until it is saved or the screen is
+  left, also while the app is in the background. The app does not write it to disk.
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
   transactions included; opening decrypts one of them to see that the key works. A save then creates
   a missing key, and replaces once a key that cannot be looked up or used. If records exist
