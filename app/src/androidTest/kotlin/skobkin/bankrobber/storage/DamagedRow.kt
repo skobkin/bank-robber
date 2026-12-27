@@ -1,0 +1,26 @@
+package skobkin.bankrobber.storage
+
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
+import java.io.RandomAccessFile
+
+/**
+ * Zeroes the header size of the first transaction's record: SQLite then reads all its columns as NULL,
+ * without an error. Nobody may have [file] open, and its transactions have to fit on one page.
+ */
+internal fun zeroFirstTransactionHeader(file: File) {
+    val (size, root) = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        DatabaseUtils.longForQuery(db, "PRAGMA page_size", null) to
+            DatabaseUtils.longForQuery(db, "SELECT rootpage FROM sqlite_master WHERE name = 'transactions'", null)
+    }
+    RandomAccessFile(file, "rw").use {
+        val page = (root - 1) * size
+        // The pointers to the records follow the eight bytes of the header of a leaf page.
+        it.seek(page + 8)
+        it.seek(page + it.readUnsignedShort())
+        // Before the record stand its length and its row number.
+        repeat(2) { _ -> while (it.read() >= 128) {} }
+        it.write(0)
+    }
+}

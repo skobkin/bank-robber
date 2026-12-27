@@ -49,7 +49,10 @@ internal class FinanceStore(
 
     private val mutableChanges = MutableStateFlow(0L)
 
-    /** Rises after everything was read again and after every [changed], so that lists load again. */
+    /**
+     * Rises after everything was read again and after every [changed], so that lists load again. A
+     * [recheck] that ends in the state it began with does not raise it.
+     */
     val changes: StateFlow<Long> = mutableChanges.asStateFlow()
 
     /** Only for something that has been committed. */
@@ -117,8 +120,16 @@ internal class FinanceStore(
         load()
     }
 
+    /** As [reload], after a key that failed: nothing was written, so without news nobody has to load again. */
+    suspend fun recheck() {
+        val before = mutableState.value
+        helper.close()
+        cipher = null
+        load(before)
+    }
+
     /** Never throws. */
-    private suspend fun load() {
+    private suspend fun load(before: FinanceState? = null) {
         mutableState.value = try {
             read(openDatabase()).also { failure = null }
         } catch (e: CancellationException) {
@@ -128,7 +139,7 @@ internal class FinanceStore(
             failure = e
             FinanceState.Unavailable(problemOf(e))
         }
-        changed()
+        if (mutableState.value != before) changed()
     }
 
     /** Opening may write, for an upgrade, so it can fail for lack of space as a change does. */
@@ -188,14 +199,21 @@ internal class FinanceStore(
     /** The ID and payload of one row, null when it cannot be fetched. */
     private fun sealedTransaction(db: SQLiteDatabase, rowId: Long): Pair<String, ByteArray>? = try {
         db.query(TRANSACTIONS, arrayOf("id", "payload"), "rowid = $rowId", null, null, null, null).use {
-            if (it.moveToFirst()) it.getString(0) to it.getBlob(1) else null
+            // A damaged row can read as NULL; without the checks that would pass for a failure of the key.
+            if (it.moveToFirst()) it.getString(0)!! to it.getBlob(1)!! else null
         }
     } catch (_: RuntimeException) {
         null
     }
 
-    private fun hasRecords(db: SQLiteDatabase): Boolean =
-        ENCRYPTED_TABLES.any { DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $it)", null) > 0 }
+    private fun hasRecords(db: SQLiteDatabase): Boolean = ENCRYPTED_TABLES.any {
+        try {
+            DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $it)", null) > 0
+        } catch (_: SQLiteException) {
+            // It may hold records, so the key is needed and never replaced.
+            true
+        }
+    }
 
     /** Tries once more with a key looked up again. A bad value throws as [RecordCipher.decrypt] does. */
     suspend fun decrypt(payload: ByteArray, purpose: RecordPurpose, recordId: String): ByteArray {

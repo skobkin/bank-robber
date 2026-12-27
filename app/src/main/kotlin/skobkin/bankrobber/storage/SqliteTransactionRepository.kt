@@ -224,10 +224,10 @@ class SqliteTransactionRepository internal constructor(
     private suspend fun <T> outageOnKeyFailure(block: suspend () -> T): T = try {
         block()
     } catch (e: KeyLostException) {
-        store.reload()
+        store.recheck()
         throw e
     } catch (e: KeystoreUnavailableException) {
-        store.reload()
+        store.recheck()
         throw e
     }
 
@@ -313,7 +313,10 @@ class SqliteTransactionRepository internal constructor(
     private suspend fun previewed(db: SQLiteDatabase, source: MergeSource): Previewed {
         val stored = read(db, checkNotNull(rowId(db, source.id))) ?: throw UnreadableTransactionException()
         val events = eventsOf(db, source.id)
-        val relations = relationsOf(db, source.id)
+        val rows = relationRows(db, source.id)
+        // The merge writes all of them anew, and one that cannot be read would be lost.
+        check(null !in rows) { "A relation cannot be read" }
+        val relations = rows.filterNotNull().toSet()
         if (stored.revision != source.revision || events != source.events || relations != source.relations) {
             throw StaleMergeException()
         }
@@ -378,7 +381,10 @@ class SqliteTransactionRepository internal constructor(
     private fun headers(db: SQLiteDatabase, sql: String, arguments: Array<String>): List<Header> =
         db.rawQuery(sql, arguments).use {
             buildList {
-                while (it.moveToNext()) add(Header(it.getLong(0), it.getString(1), it.getLong(2), it.getLong(3)))
+                while (it.moveToNext()) {
+                    // A damaged row can read as NULL. It stays in, as unreadable: page() counts the rows.
+                    add(Header(it.getLong(0), it.getString(1).orEmpty(), it.getLong(2), it.getLong(3)))
+                }
             }
         }
 
@@ -475,14 +481,24 @@ class SqliteTransactionRepository internal constructor(
             buildSet { while (it.moveToNext()) add(it.getString(0)) }
         }
 
-    private fun relationsOf(db: SQLiteDatabase, id: TransactionId): Set<Relation> {
+    /** Without the rows that cannot be read, so that one of them does not take both transactions with it. */
+    private fun relationsOf(db: SQLiteDatabase, id: TransactionId): Set<Relation> =
+        relationRows(db, id).filterNotNull().toSet()
+
+    /** Null for a row that cannot be read. */
+    private fun relationRows(db: SQLiteDatabase, id: TransactionId): List<Relation?> {
         val columns = arrayOf("from_id", "to_id", "kind")
         val arguments = arrayOf(id.value, id.value)
         return db.query(RELATIONS, columns, "from_id = ? OR to_id = ?", arguments, null, null, null).use {
-            buildSet {
+            buildList {
                 while (it.moveToNext()) {
-                    val (from, to) = TransactionId(it.getString(0)) to TransactionId(it.getString(1))
-                    add(Relation(from, to, RelationKind.valueOf(it.getString(2))))
+                    val relation = try {
+                        val (from, to) = TransactionId(it.getString(0)) to TransactionId(it.getString(1))
+                        Relation(from, to, RelationKind.valueOf(it.getString(2)))
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                    add(relation)
                 }
             }
         }
@@ -502,7 +518,8 @@ class SqliteTransactionRepository internal constructor(
             put("to_id", relation.to.value)
             put("kind", relation.kind.name)
         }
-        db.insertOrThrow(RELATIONS, null, values)
+        // Only a row that cannot be read can be in the way: the callers have looked for every other one.
+        db.insertWithOnConflict(RELATIONS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     private fun removeRelation(db: SQLiteDatabase, relation: Relation) {

@@ -118,7 +118,10 @@ class SelectionRefused(val problems: List<SelectionProblem>) : IllegalArgumentEx
  * the disk could not be read afterwards is that not certain, and the old revision then tells.
  */
 interface TransactionRepository {
-    /** Rises after every change here or in the catalog, and whenever everything was read again. */
+    /**
+     * Rises after every change here or in the catalog, and whenever everything was read again; after a
+     * key that failed only if that ended in another state.
+     */
     val changes: StateFlow<Long>
 
     /** At most [limit] entries after [after]; the first page for null. */

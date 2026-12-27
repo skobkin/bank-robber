@@ -270,6 +270,13 @@ class TransactionRepositoryTest {
 
     private fun damage(id: TransactionId) = sql("UPDATE transactions SET payload = x'00' WHERE id = ?", id.value)
 
+    /** The app cannot write such a kind, but storage can turn one into it. */
+    private fun damage(relation: Relation) = database {
+        it.execSQL("PRAGMA ignore_check_constraints = 1")
+        val pair = arrayOf(relation.from.value, relation.to.value)
+        it.execSQL("UPDATE transaction_relations SET kind = 'FEF' WHERE from_id = ? AND to_id = ?", pair)
+    }
+
     private inline fun <reified E : Exception> failure(block: () -> Unit): E {
         val error = runCatching(block).exceptionOrNull()
         assertTrue("$error", error is E)
@@ -933,16 +940,68 @@ class TransactionRepositoryTest {
     fun aDamagedReviewStateHidesOnlyItsOwnRow() = test {
         val app = stocked()
         val ids = List(3) { app.add(expense(occurrence = at(it * 1_000L))).transaction.id }
-        database {
-            // The app cannot write such a value, but storage can turn one into it.
-            it.execSQL("PRAGMA ignore_check_constraints = 1")
-            it.execSQL("UPDATE transactions SET review = 'DRAFU' WHERE id = ?", arrayOf(ids[1].value))
-        }
+        app.store.close()
+        // An UPDATE would move the index entry; damage leaves it between the others of its state.
+        // In the row the state follows the ID, in the index it precedes the times and the ID.
+        val id = ids[1].value
+        val state = Regex("(?<=$id)DRAFT|DRAFT(?=.{0,16}$id)", RegexOption.DOT_MATCHES_ALL)
+        file.writeText(file.readText(Charsets.ISO_8859_1).replace(state, "DRAFU"), Charsets.ISO_8859_1)
         app.finance.retry()
 
         assertEquals(Review.entries.associateWith { if (it == Review.DRAFT) 2 else 0 }, app.transactions.counts())
         assertEquals(3, app.entries().size)
         assertEquals(TransactionLookup.Unreadable, app.transactions.find(ids[1]))
+    }
+
+    @Test
+    fun aDamagedRelationIsLeftOutAndCanBeMadeAgain() = test {
+        val app = stocked()
+        val (first, second, third) = List(3) { app.add(expense()).transaction.id }
+        val damaged = Relation.of(first, second, RelationKind.FEE)
+        val sound = Relation.of(second, third, RelationKind.REFUND)
+        app.transactions.relate(damaged)
+        app.transactions.relate(sound)
+        damage(damaged)
+
+        assertEquals(emptySet<Relation>(), app.found(first).relations)
+        assertEquals(setOf(sound), app.found(second).relations)
+
+        // The other way round: only the pair is what the damaged row has in common with it.
+        val again = Relation.of(second, first, RelationKind.REVERSAL)
+        app.transactions.relate(again)
+        assertEquals(setOf(again), app.found(first).relations)
+        assertEquals(setOf(again, sound), app.found(second).relations)
+    }
+
+    @Test
+    fun aTransactionWithADamagedRelationIsNotMerged() = test {
+        val app = stocked()
+        val (out, into) = app.pair()
+        val third = app.found(into).relations.single().from
+        damage(Relation.of(third, into, RelationKind.FEE))
+        // A preview of what can still be read, so nothing else stands against the merge.
+        val request = app.request(out, into)
+        val before = rows()
+
+        val refused = failure<IllegalStateException> { app.transactions.merge(request) }
+
+        assertEquals("A relation cannot be read", refused.message)
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aRowThatReadsAsNullIsListedAsUnreadable() = test {
+        val app = stocked()
+        app.add(expense("1"))
+        val kept = app.add(expense("2"))
+        app.store.close()
+        zeroFirstTransactionHeader(file)
+
+        val entries = open().transactions.page(TransactionQuery(account = rubles), null, 10).entries
+
+        assertEquals(2, entries.size)
+        assertEquals(listOf(TransactionEntry.Readable(kept)), entries.filterIsInstance<TransactionEntry.Readable>())
+        assertEquals(1, entries.filterIsInstance<TransactionEntry.Unreadable>().size)
     }
 
     @Test
@@ -1080,6 +1139,32 @@ class TransactionRepositoryTest {
         assertEquals(listOf(TransactionEntry.Readable(stored)), app.entries())
     }
 
+    /** Whoever failed to load would otherwise wake everybody else who did, without an end. */
+    @Test
+    fun aKeyThatFailsForOneReadTellsNobodyToLoadAgain() = test {
+        val key = BreakableKey()
+        var lookups = 0
+        val source = object : KeySource by keys {
+            // The read looks the key up once more; it is whole again when the store is looked at.
+            override fun find(): SecretKey {
+                if (++lookups == 2) key.broken = false
+                return key
+            }
+        }
+        val app = stocked(source)
+        val stored = app.add(expense())
+        val state = app.finance.state.value
+        val signal = app.transactions.changes.value
+
+        lookups = 0
+        key.broken = true
+        failure<KeystoreUnavailableException> { app.transactions.find(stored.transaction.id) }
+
+        assertEquals(state, app.finance.state.value)
+        assertEquals(signal, app.transactions.changes.value)
+        assertEquals(stored, app.found(stored.transaction.id).stored)
+    }
+
     @Test
     fun aDraftAloneKeepsItsKeyAndStays() = test {
         val app = open()
@@ -1101,6 +1186,22 @@ class TransactionRepositoryTest {
             assertEquals(before, rows())
         }
         assertEquals(1, open().entries().size)
+    }
+
+    @Test
+    fun aDraftAloneKeepsAKeyThatStartsFailingAfterOpening() = test {
+        val key = BreakableKey()
+        val source = FlakyKeySource(object : KeySource by keys {
+            override fun find(): SecretKey = key
+        })
+        val app = open(source)
+        app.add(expense(account = null, currency = null))
+        val before = rows()
+
+        key.broken = true
+        failure<KeystoreUnavailableException> { app.add(expense(account = null, currency = null)) }
+        assertEquals(0, source.created)
+        assertEquals(before, rows())
     }
 
     // Failures of the storage.

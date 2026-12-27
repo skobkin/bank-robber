@@ -447,13 +447,15 @@ class FinanceStoreTest {
         assertEquals(before, rows("transactions"))
     }
 
-    /** Which index the store asks for a transaction is up to SQLite, so all of them are damaged. */
     @Test
-    fun damagedIndexesOfTheTransactionsDoNotLockTheCatalog() = test {
-        val repository = opened()
-        repository.update(::sample)
-        addTransaction(RecordCipher(checkNotNull(keys.find())))
-        repository.close()
+    fun aTransactionThatReadsAsNullDoesNotCountAgainstTheKey() = test {
+        onlyTransactions(count = 2)
+        zeroFirstTransactionHeader(file)
+        assertEquals(FinanceState.Ready(FinanceCatalog()), opened().state.value)
+    }
+
+    /** Which index the store asks for a transaction is up to SQLite, so all of them are damaged. */
+    private fun damageTransactionIndexes() {
         val (size, roots) = database { db ->
             val indexes = "SELECT rootpage FROM sqlite_master WHERE type = 'index' AND tbl_name = 'transactions'"
             DatabaseUtils.longForQuery(db, "PRAGMA page_size", null) to db.dump(indexes).map(String::toLong)
@@ -465,10 +467,36 @@ class FinanceStoreTest {
                 it.write(ByteArray(size.toInt()))
             }
         }
+    }
+
+    @Test
+    fun damagedIndexesOfTheTransactionsDoNotLockTheCatalog() = test {
+        val repository = opened()
+        repository.update(::sample)
+        addTransaction(RecordCipher(checkNotNull(keys.find())))
+        repository.close()
+        damageTransactionIndexes()
 
         repository.retry()
 
         assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+    }
+
+    /** With an empty catalog only the damaged table is left to say whether the key is needed. */
+    @Test
+    fun damagedIndexesOfTheOnlyRecordsDoNotLockTheStore() = test {
+        onlyTransactions()
+        damageTransactionIndexes()
+        val source = FlakyKeySource(keys)
+        val repository = opened(source)
+        assertEquals(FinanceState.Ready(FinanceCatalog()), repository.state.value)
+
+        // Taken for empty, the damaged table would let a key that is not found now be replaced.
+        source.missing = 1
+        repository.update(::sample)
+
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+        assertEquals(0, source.created)
     }
 
     @Test
