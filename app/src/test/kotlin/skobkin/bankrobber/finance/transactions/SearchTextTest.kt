@@ -30,6 +30,8 @@ class SearchTextTest {
         assertTrue("a no-break space", found("coffee house", "Coffee\u00a0House"))
         assertTrue("a soft hyphen", found("supermarket", "Super\u00admarket"))
         assertTrue("isolated by an app", found("market 5", "\u2068Market\u2069 5"))
+        assertTrue("a mark and a space at the start", found("\u200e coffee", "Coffee"))
+        assertTrue("a space and a mark at the end", found("coffee \u200e", "Coffee"))
         assertFalse(found("cafe", "Caf\u00e9"))
         assertFalse(found("\u0435\u043b\u043a\u0430", "\u0401\u041b\u041a\u0410"))
         assertFalse(found("coffeehouse", "Coffee\u00a0House"))
