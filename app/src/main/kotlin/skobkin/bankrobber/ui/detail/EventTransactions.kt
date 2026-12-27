@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.ConfirmDialog
@@ -80,7 +81,9 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
                 LinkedTransaction(
                     entry,
                     ready.catalog,
-                    canUnlink = !ready.readOnly,
+                    // One with a damaged ID cannot be named to anything.
+                    canOpen = isUuid(entry.id),
+                    canUnlink = !ready.readOnly && isUuid(entry.id),
                     onOpen = dropUnlessStarted { actions.open(entry.id) },
                     onUnlink = dropUnlessStarted { unlinking = entry.id },
                 )
@@ -124,12 +127,14 @@ private fun RetryFinance(model: EventDetailViewModel) {
 private fun LinkedTransaction(
     entry: TransactionEntry,
     catalog: FinanceCatalog,
+    canOpen: Boolean,
     canUnlink: Boolean,
     onOpen: () -> Unit,
     onUnlink: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp)) {
+        val open = Modifier.clickable(enabled = canOpen, role = Role.Button, onClick = onOpen)
+        Column(Modifier.fillMaxWidth().then(open).heightIn(min = 48.dp)) {
             when (entry) {
                 is TransactionEntry.Readable -> {
                     val transaction = entry.stored.transaction
