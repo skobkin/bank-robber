@@ -247,18 +247,19 @@ private fun Answers(
     }
     if (plan.classifications) Classifications(model, paying, receiving, enabled)
 
-    val gaps = model.gaps(catalog)
-    if (gaps == null) {
+    val issues = model.gaps(catalog)
+    if (issues == null) {
         Text(stringResource(R.string.merge_refused), color = MaterialTheme.colorScheme.error)
         return
     }
-    if (gaps.isNotEmpty()) {
+    if (issues.isNotEmpty()) {
         Column {
             SectionTitle(stringResource(R.string.transaction_needed_title))
-            for (name in gaps.map { stringResource(issueText(it, true)) }.distinct()) {
+            for (name in gapTexts(gaps(issues, ready.readOnly), transfer = true)) {
                 Text("\u2022 $name", color = MaterialTheme.colorScheme.error)
             }
-            Text(stringResource(R.string.merge_only_review))
+            // In a read-only catalog it cannot be saved at all.
+            if (!ready.readOnly) Text(stringResource(R.string.merge_only_review))
         }
     }
     if (!model.answered) Text(stringResource(R.string.merge_unanswered))
@@ -272,7 +273,7 @@ private fun Answers(
         ) { Text(stringResource(R.string.merge_for_review)) }
         Button(
             onClick = dropUnlessStarted { model.merge(approve = true) },
-            enabled = enabled && model.answered && gaps.isEmpty(),
+            enabled = enabled && model.answered && issues.isEmpty(),
         ) { Text(stringResource(R.string.merge_and_approve)) }
     }
 }

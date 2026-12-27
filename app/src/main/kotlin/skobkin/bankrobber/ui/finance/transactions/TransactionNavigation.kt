@@ -202,7 +202,16 @@ fun NavGraphBuilder.transactionGraph(
         TransactionEditorScreen(
             model = model,
             isNew = target is EditorTarget.New,
-            onDone = { nav.from(entry) { popBackStack() } },
+            onDone = {
+                nav.from(entry) {
+                    popBackStack()
+                    model.savedInstead?.let {
+                        // The screen below is that of the deleted entry.
+                        popBackStack()
+                        navigate(transactionRoute(it.value))
+                    }
+                }
+            },
             onNewCurrency = { nav.from(entry) { navigate(NEW_CURRENCY_ROUTE) } },
         )
     }

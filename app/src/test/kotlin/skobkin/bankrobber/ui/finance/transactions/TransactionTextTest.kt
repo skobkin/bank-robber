@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.transactions.AmountSlot
 import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.Occurrence
 import skobkin.bankrobber.finance.transactions.SideRole
@@ -14,6 +15,7 @@ import skobkin.bankrobber.finance.transactions.drams
 import skobkin.bankrobber.finance.transactions.kzt
 import skobkin.bankrobber.finance.transactions.side
 import skobkin.bankrobber.finance.transactions.transaction
+import skobkin.bankrobber.model.NotificationText
 import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
@@ -96,5 +98,37 @@ class TransactionTextTest {
         assertEquals(false, gone.unchecked)
         assertEquals(emptyList<Issue>(), unread.other)
         assertEquals(true, unread.unchecked)
+    }
+
+    @Test
+    fun issuesFoundElsewhereAreSetApartInTheSameWay() {
+        val unknown = listOf(
+            Issue.UnknownAccount(SideRole.PRIMARY),
+            Issue.UnknownCard(SideRole.PRIMARY),
+            Issue.UnknownCurrency(AmountSlot.DESTINATION),
+        )
+        val found = listOf(Issue.MissingType) + unknown + Issue.UnequalAmounts
+
+        assertEquals(
+            Gaps(listOf(Issue.MissingType), unknown + Issue.UnequalAmounts, unchecked = false),
+            gaps(found, readOnly = false),
+        )
+        assertEquals(
+            Gaps(listOf(Issue.MissingType), listOf(Issue.UnequalAmounts), unchecked = true),
+            gaps(found, readOnly = true),
+        )
+    }
+
+    @Test
+    fun theSourceTextHasEveryTitleAndTheTickerEachOnce() {
+        assertEquals("Ticker only", sourceText(NotificationText(tickerText = "Ticker only")))
+        assertEquals("Title\nTicker", sourceText(NotificationText(title = "Title", tickerText = "Ticker")))
+        assertEquals(
+            "Title\nBig title\nChat\nText",
+            sourceText(
+                NotificationText(title = "Title", titleBig = "Big title", conversationTitle = "Chat", text = "Text"),
+            ),
+        )
+        assertEquals("Title\nText", sourceText(NotificationText(title = "Title", text = "Text", tickerText = "Text")))
     }
 }

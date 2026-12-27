@@ -17,6 +17,7 @@ import skobkin.bankrobber.finance.transactions.TransactionRefused
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.finance.RuleViolation
 import skobkin.bankrobber.finance.EntityKind
+import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.AccountOption
@@ -33,6 +34,7 @@ import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.finance.transactions.TransactionText
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.amd
@@ -59,6 +61,7 @@ import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.institutions.Outcome
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -76,9 +79,13 @@ class TransactionEditorViewModelTest {
     private val events = FakeEventLookups()
     private var saved = SavedStateHandle()
 
-    private fun model(target: EditorTarget = EditorTarget.New(), separator: Char = '.'): TransactionEditorViewModel =
+    private fun model(
+        target: EditorTarget = EditorTarget.New(),
+        separator: Char = '.',
+        zone: String = "Asia/Yerevan",
+    ): TransactionEditorViewModel =
         TransactionEditorViewModel(
-            finance, repository, events, saved, target, separator, { NOW }, { ZoneId.of("Asia/Yerevan") },
+            finance, repository, events, saved, target, separator, { NOW }, { ZoneId.of(zone) },
         ).also { it.load() }
 
     /** What the system keeps and gives back to a new process. */
@@ -233,6 +240,22 @@ class TransactionEditorViewModelTest {
     }
 
     @Test
+    fun anOlderReadOfTheNotificationsDoesNotReplaceANewerOne() {
+        events.lookups[EVENT] = EventLookup.Found(storedEvent(1))
+        val model = model(EditorTarget.New(EVENT))
+        val gate = CompletableDeferred<Unit>()
+        events.gate = gate
+        model.refreshEvidence()
+        events.gate = null
+        events.lookups[EVENT] = EventLookup.Missing
+
+        model.refreshEvidence()
+        gate.complete(Unit)
+
+        assertEquals(listOf(EventLookup.Missing), model.evidence.map { it.lookup })
+    }
+
+    @Test
     fun anEntryThatIsGoneOrUnreadableSaysSo() {
         assertEquals(EditorStatus.GONE, model(EditorTarget.Existing(TransactionId.random())).status)
 
@@ -252,6 +275,31 @@ class TransactionEditorViewModelTest {
         model.load()
 
         assertEquals(EditorStatus.READY, model.status)
+    }
+
+    @Test
+    fun aFailedLoadIsTriedAgainWhenTheStorageSignalsAChange() {
+        val target = existing(complete())
+        repository.failure = IllegalStateException()
+        val model = model(target)
+        assertEquals(EditorStatus.FAILED, model.status)
+
+        repository.failure = null
+        repository.changed()
+
+        assertEquals(EditorStatus.READY, model.status)
+    }
+
+    @Test
+    fun aLoadThatKeepsFailingIsNotRepeatedByItsOwnSignal() {
+        val target = existing(complete())
+        repository.failingReads = 100
+
+        val model = model(target)
+
+        assertEquals(EditorStatus.FAILED, model.status)
+        // The first load and the retry that model() asks for.
+        assertEquals(2, repository.finds)
     }
 
     // Everything survives the process.
@@ -444,6 +492,61 @@ class TransactionEditorViewModelTest {
         assertEquals(Refused(AmountSlot.PRIMARY, AMOUNT_INPUT), model.tooLong)
     }
 
+    private fun TransactionEditorViewModel.refuse(slot: AmountSlot) {
+        assertFalse(amount(slot, "1".repeat(AMOUNT_INPUT + 1), 0))
+        assertEquals(Refused(slot, AMOUNT_INPUT), tooLong)
+    }
+
+    @Test
+    fun aRefusedPasteIsForgottenOnceTheAppChangesTheAmount() {
+        val model = model()
+        model.paste(AmountSlot.PRIMARY, "1,234")
+        model.refuse(AmountSlot.PRIMARY)
+        model.answer(AmountSlot.PRIMARY, grouped = true)
+        assertNull(model.tooLong)
+
+        // The amount moves to the other side.
+        model.refuse(AmountSlot.PRIMARY)
+        model.setType(TransactionType.TRANSFER)
+        model.answerSide(SideRole.DESTINATION)
+
+        assertEquals("", model.form.primary.text)
+        assertNull(model.tooLong)
+    }
+
+    @Test
+    fun sameAmountForgetsARefusalEvenOfAnAmountThatWasThereAlready() {
+        val entry = transaction(
+            type = TransactionType.TRANSFER,
+            primary = side(rubles, "100", rub),
+            destination = side(moreRubles, "100", rub),
+        )
+        val model = model(existing(entry))
+        model.refuse(AmountSlot.DESTINATION)
+
+        model.copyAmount()
+
+        assertNull(model.tooLong)
+        // Another field keeps its message.
+        assertFalse(model.text(TransactionText.NOTES, "x".repeat(TransactionLimits.NOTES + 1)))
+        model.copyAmount()
+        assertEquals(Refused(TransactionText.NOTES, TransactionLimits.NOTES), model.tooLong)
+    }
+
+    @Test
+    fun movingOntoANewerVersionForgetsWhatWasRefused() {
+        val model = model(existing(complete()))
+        model.text(TransactionText.MERCHANT, "Mine")
+        assertFalse(model.text(TransactionText.NOTES, "x".repeat(TransactionLimits.NOTES + 1)))
+        changeElsewhere { it.copy(notes = "Theirs") }
+        model.save(SaveAs.KEEP)
+
+        model.keepMine()
+
+        assertEquals("Theirs", model.values.notes)
+        assertNull(model.tooLong)
+    }
+
     // Account and currency.
 
     @Test
@@ -544,6 +647,24 @@ class TransactionEditorViewModelTest {
     }
 
     @Test
+    fun anAmountThatMovesToTheOriginalIsShown() {
+        val model = model(existing(transaction(primary = side(drams, "100", amd))))
+        assertEquals(false, model.editing?.expanded)
+
+        model.take(SideRole.PRIMARY, rubles)
+        model.chooseAccountOption(AccountOption.MOVE_TO_ORIGINAL)
+        assertEquals(true, model.editing?.expanded)
+
+        model.expand(false)
+        model.type(AmountSlot.PRIMARY, "200")
+        model.take(SideRole.PRIMARY, tenge)
+        model.chooseAccountOption(AccountOption.REPLACE_ORIGINAL)
+
+        assertEquals(exact("200"), model.reading(AmountSlot.ORIGINAL))
+        assertEquals(true, model.editing?.expanded)
+    }
+
+    @Test
     fun aCurrencyMadeElsewhereGoesToTheFieldThatAskedForIt() {
         val model = model()
         model.openCurrency(AmountSlot.ORIGINAL)
@@ -554,6 +675,26 @@ class TransactionEditorViewModelTest {
         again.currencyCreated(kzt)
 
         assertEquals(kzt, again.values.original.currencyId)
+    }
+
+    @Test
+    fun theFormOfANewCurrencyIsNotOpenedWhileAnotherChoiceIsStored() {
+        val model = model()
+        model.openCurrency(AmountSlot.PRIMARY)
+        val gate = CompletableDeferred<Unit>().also { finance.gate = it }
+        model.pickCurrency(CurrencyChoice.Template(checkNotNull(IsoCurrencies.find("USD"))))
+
+        assertFalse(model.leaveForNewCurrency())
+        gate.complete(Unit)
+
+        // Nor once that choice has closed the picker.
+        assertFalse(model.leaveForNewCurrency())
+        assertEquals("USD", finance.catalog.currencies[model.values.primary.money.currencyId]?.code)
+
+        model.openCurrency(AmountSlot.PRIMARY)
+        assertTrue(model.leaveForNewCurrency())
+        model.currencyCreated(kzt)
+        assertEquals(kzt, model.values.primary.money.currencyId)
     }
 
     @Test
@@ -682,6 +823,17 @@ class TransactionEditorViewModelTest {
         model.pickTime(0, 0)
 
         assertEquals(Occurrence(86_400_000L - 14_400_000, 14_400, "Asia/Yerevan"), model.values.occurrence)
+    }
+
+    @Test
+    fun aNewTimeThatComesTwiceIsTheFirstEvenWhereWinterIsUtc() {
+        val model = model(zone = "Europe/London")
+        model.clearTime()
+        model.openDate()
+        model.pickDate(LocalDate.of(2026, 10, 25).toEpochDay())
+        model.pickTime(1, 30)
+        val first = Instant.parse("2026-10-25T00:30:00Z").toEpochMilli()
+        assertEquals(Occurrence(first, 3_600, "Europe/London"), model.values.occurrence)
     }
 
     // Saving.
@@ -908,7 +1060,8 @@ class TransactionEditorViewModelTest {
         val entry = complete()
         repository.events[entry.id] = setOf(EVENT)
         existing(entry)
-        val editor = model(EditorTarget.Existing(entry.id))
+        val target = EditorTarget.Existing(entry.id)
+        val editor = model(target)
         editor.text(TransactionText.MERCHANT, "Mine")
         repository.stored.clear()
 
@@ -923,9 +1076,27 @@ class TransactionEditorViewModelTest {
         assertNull(editor.editing?.revision)
         assertTrue(editor.values.id != entry.id)
         assertEquals("Mine", editor.values.merchant)
+        assertNull(editor.savedInstead)
         editor.save(SaveAs.DRAFT)
         assertEquals("Mine", stored.merchant)
         assertEquals(setOf(EVENT), repository.events[stored.id])
+        assertEquals(stored.id, editor.savedInstead)
+
+        // Also in a new process, here one that died before it heard of the save.
+        val again = restarted(target)
+        again.save(SaveAs.DRAFT)
+        assertEquals(stored.id, again.savedInstead)
+
+        // Not when the input is dropped, nor when the entry that was opened is saved.
+        val dropped = restarted(target)
+        dropped.discard()
+        assertNull(dropped.savedInstead)
+        saved = SavedStateHandle()
+        repository.stored.clear()
+        val usual = model(existing(complete()))
+        usual.save(SaveAs.KEEP)
+        assertEquals(Outcome.SAVED, usual.outcome)
+        assertNull(usual.savedInstead)
     }
 
     @Test

@@ -2,6 +2,8 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import android.database.sqlite.SQLiteDatabase
 import android.os.ParcelFileDescriptor
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -35,6 +37,7 @@ import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.ui.finance.FinanceUiTest
 import java.io.File
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.util.UUID
 
 /** A bank with a tenge account, and transactions and notifications stored as the app stores them. */
@@ -85,11 +88,23 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
 
     protected fun money(amount: String, code: String) = PartialMoney(BigDecimal(amount), currency(code).id)
 
+    private val locale get() = rule.activity.resources.configuration.locales[0]
+
     /** The amount as the screens show it. */
     protected fun shown(amount: String, code: String): String = formatMoney(
         Money.of(BigDecimal(amount), currency(code).id),
         currency(code),
-        rule.activity.resources.configuration.locales[0],
+        locale,
+    )
+
+    /** The amount as an amount field writes it: without groups, with the separator of the device's language. */
+    protected fun plain(amount: String): String = amount.replace('.', decimalSeparator(locale))
+
+    /** How the date picker names a day, in the language of the device. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    protected fun pickerDay(day: LocalDate): String = checkNotNull(
+        DatePickerDefaults.dateFormatter()
+            .formatDate(day.toEpochDay() * 86_400_000, locale, forContentDescription = true),
     )
 
     /** 10 072,38 KZT debited for something that cost 7 620 AMD. */

@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
+import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -53,7 +54,6 @@ import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.TypeChange
 import skobkin.bankrobber.finance.transactions.changeType
 import skobkin.bankrobber.finance.transactions.chooseAccount
-import skobkin.bankrobber.finance.transactions.issues
 import skobkin.bankrobber.finance.transactions.suggestedInstitution
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.FinanceState
@@ -150,10 +150,7 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                 catalog = catalog,
                 selected = currency?.let(CurrencyChoice::Stored),
                 onPick = model::pickCurrency,
-                onNewCurrency = {
-                    model.leaveForNewCurrency()
-                    onNewCurrency()
-                },
+                onNewCurrency = { if (model.leaveForNewCurrency()) onNewCurrency() },
                 onDismiss = model::dismiss,
             )
         }
@@ -176,7 +173,7 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
         is Ask.PickTime -> TimeDialog(model, values)
         Ask.Missing -> {
             val transfer = preview.type == TransactionType.TRANSFER
-            val names = issues(preview, catalog).map { stringResource(issueText(it, transfer)) }.distinct()
+            val names = gapTexts(gaps(preview, catalog, ready.readOnly), transfer)
             AlertDialog(
                 onDismissRequest = model::dismiss,
                 title = { Text(stringResource(R.string.transaction_needed_title)) },
@@ -381,7 +378,11 @@ private fun TimeDialog(model: TransactionEditorViewModel, values: Transaction) {
         title = { Text(stringResource(R.string.transaction_pick_time_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { TimeInput(state) } },
         confirmButton = {
-            TextButton(onClick = { model.pickTime(state.hour, state.minute) }) { Text(stringResource(R.string.ok)) }
+            // An impossible number stays in its field, while the state keeps the last valid value.
+            TextButton(
+                onClick = { model.pickTime(state.hour, state.minute) },
+                enabled = state.isInputValid,
+            ) { Text(stringResource(R.string.ok)) }
         },
         dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
     )
@@ -418,13 +419,16 @@ private fun ConflictDialog(
                     )
                     val original = rebase.operationIncludesOriginal
                     Option(
-                        stringResource(R.string.transaction_conflicts_mine, conflictValue(field, mine, catalog, original)),
+                        stringResource(
+                            R.string.transaction_conflicts_mine,
+                            conflictValue(field, mine, ask.theirs, catalog, original),
+                        ),
                         ask.choices[field] == Pick.FIRST,
                     ) { model.choose(field, Pick.FIRST) }
                     Option(
                         stringResource(
                             R.string.transaction_conflicts_theirs,
-                            conflictValue(field, ask.theirs, catalog, original),
+                            conflictValue(field, ask.theirs, mine, catalog, original),
                         ),
                         ask.choices[field] == Pick.SECOND,
                     ) { model.choose(field, Pick.SECOND) }
@@ -465,11 +469,15 @@ private fun conflictTitle(field: RebaseField, transfer: Boolean): Int = when (fi
     RebaseField.BUDGET_TAG -> R.string.transaction_field_budget_tag
 }
 
-/** What [transaction] says about [field]. [withOriginal] makes the original amount part of the operation. */
+/**
+ * What [transaction] says about [field], a time so that it reads differently from that of [other].
+ * [withOriginal] makes the original amount part of the operation.
+ */
 @Composable
 private fun conflictValue(
     field: RebaseField,
     transaction: Transaction,
+    other: Transaction,
     catalog: FinanceCatalog,
     withOriginal: Boolean,
 ): String {
@@ -482,7 +490,10 @@ private fun conflictValue(
 
     return when (field) {
         RebaseField.OPERATION -> operationText(transaction, catalog, withOriginal)
-        RebaseField.OCCURRENCE -> transaction.occurrence?.let { occurrenceText(it, currentLocale()) }
+        RebaseField.OCCURRENCE -> transaction.occurrence?.let { own ->
+            val locale = currentLocale()
+            other.occurrence?.let { occurrenceChoices(own, it, locale).first } ?: occurrenceText(own, locale)
+        }
         RebaseField.SETTLEMENT -> stringResource(settlementText(transaction.settlement))
         RebaseField.PRIMARY_ACCOUNT -> transaction.primary.accountId?.let { accountText(it, catalog) }
         RebaseField.PRIMARY_CARD -> card(transaction.primary)
@@ -504,8 +515,15 @@ private fun conflictValue(
 private fun operationText(transaction: Transaction, catalog: FinanceCatalog, withOriginal: Boolean): String {
     val lines = mutableListOf(stringResource(typeText(transaction.type)), amountsText(transaction, catalog))
     accountsLine(transaction, catalog)?.let { lines += it }
-    for (side in listOf(transaction.primary, transaction.destination)) {
-        side.cardId?.let { lines += cardText(it, catalog) }
+    // The two cards of a transfer are told apart by their side.
+    for ((side, label) in listOf(
+        transaction.primary to R.string.transaction_field_source_card,
+        transaction.destination to R.string.transaction_field_destination_card,
+    )) {
+        side.cardId?.let {
+            val card = cardText(it, catalog)
+            lines += if (transaction.type == TransactionType.TRANSFER) stringResource(label) + ": " + card else card
+        }
     }
     if (withOriginal) {
         val original = moneyText(transaction.original, catalog) ?: stringResource(R.string.transaction_not_set)

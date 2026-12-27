@@ -147,9 +147,7 @@ private fun FoundTransaction(
     if (!gaps.isEmpty) {
         Column {
             SectionTitle(stringResource(R.string.transaction_needed_title))
-            val names = (gaps.missing + gaps.other).map { stringResource(issueText(it, transfer)) }.distinct()
-            val unchecked = if (gaps.unchecked) stringResource(R.string.transaction_unchecked) else null
-            for (name in names + listOfNotNull(unchecked)) {
+            for (name in gapTexts(gaps, transfer)) {
                 Text("\u2022 $name", color = MaterialTheme.colorScheme.error)
             }
         }

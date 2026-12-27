@@ -2,11 +2,13 @@ package skobkin.bankrobber.ui.finance.transactions
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.material3.R as MaterialR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -53,8 +55,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** The editor and the links, on the real activity and storage. */
 @OptIn(ExperimentalTestApi::class)
@@ -167,7 +167,8 @@ class TransactionEditorTest : TransactionUiTestBase() {
         rule.activityRule.scenario.recreate()
         awaitText(QUESTION)
 
-        tap("1.234")
+        // Where a comma separates decimals, the field reads the same as this answer.
+        tap(hasText(plain("1.234")) and hasClickAction() and !hasSetTextAction())
         awaitGone(hasText(QUESTION))
         tap("Save draft")
         awaitThat { found(transfer.id.value).stored.revision > revision }
@@ -203,7 +204,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
         rule.activityRule.scenario.recreate()
         awaitText("The account has another currency")
         tapInDialog("Cancel")
-        assertInput("Amount", "10072.38")
+        assertInput("Amount", plain("10072.38"))
 
         chooseAccount("account:", "Cash")
         tapInDialog("Keep the original and drop this amount")
@@ -272,6 +273,18 @@ class TransactionEditorTest : TransactionUiTestBase() {
         awaitText("Financial data cannot be read")
         node(hasText("Retry") and hasClickAction()).assertIsDisplayed()
         awaitGone(hasText("Create transaction"))
+    }
+
+    @Test
+    fun aNotificationSaysWhyNothingCanBeCreatedInAReadOnlyCatalog() {
+        record()
+        damage("institutions", institution.value)
+        openEvent()
+
+        awaitText("Financial data is read-only")
+        for (action in listOf("Create transaction", "Link to existing")) {
+            node(hasText(action) and hasClickAction()).assertIsNotEnabled()
+        }
     }
 
     // Saving.
@@ -439,6 +452,12 @@ class TransactionEditorTest : TransactionUiTestBase() {
         assertEquals(purchase.primary, result.primary)
         assertEquals(purchase.original, result.original)
         assertEquals(TransactionLookup.Missing, find(purchase))
+
+        // The new entry is shown, and the screen of the deleted one is gone from below it.
+        awaitText("Send to review")
+        await(hasText("Merchant text") and hasText("Changed"))
+        tapIcon("Back")
+        await(row("Changed"))
     }
 
     @Test
@@ -485,13 +504,29 @@ class TransactionEditorTest : TransactionUiTestBase() {
         openEditor()
 
         tap("Change date")
-        pickDay("May 15, 2026")
+        pickDay(LocalDate.of(2026, 5, 15))
         tap("Change time")
         enterTime("11", "45")
         tap("Save draft")
 
         awaitThat { stored(purchase).occurrence != purchase.occurrence }
         assertEquals(yerevan(15, 11, 45), stored(purchase).occurrence)
+    }
+
+    @Test
+    fun anImpossibleTimeCannotBeConfirmed() {
+        store(purchase(), SaveAs.DRAFT)
+        openEditor()
+        tap("Change time")
+        awaitText("Time of day")
+        val ok = hasText("OK") and hasClickAction() and hasAnyAncestor(isDialog())
+
+        typeTime(MaterialR.string.m3c_time_picker_hour_text_field, "25")
+        rule.onNode(ok).assertIsNotEnabled()
+
+        // An hour of a 12-hour and of a 24-hour clock.
+        typeTime(MaterialR.string.m3c_time_picker_hour_text_field, "11")
+        rule.onNode(ok).assertIsEnabled()
     }
 
     @Test
@@ -504,7 +539,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
         tap("Set date and time")
         // Without a time there is no chosen month, so the picker shows the current one.
         val day = LocalDate.now().withDayOfMonth(1)
-        pickDay(day.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)))
+        pickDay(day)
         enterTime("9", "05")
         tap("Save draft")
 
@@ -555,19 +590,24 @@ class TransactionEditorTest : TransactionUiTestBase() {
     private fun keyboardShown() = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
         ?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
-    private fun pickDay(date: String) {
-        tap(hasText(date, substring = true) and hasClickAction())
+    private fun pickDay(day: LocalDate) {
+        tap(hasText(pickerDay(day), substring = true) and hasClickAction())
         tapInDialog("OK")
     }
 
     /** The picker takes the hour and then the minute, in the half of the day it opened with. */
     private fun enterTime(hour: String, minute: String) {
         awaitText("Time of day")
-        for ((field, value) in listOf("for hour" to hour, "for minutes" to minute)) {
-            rule.onNode(hasContentDescription(field) and hasSetTextAction()).performTextReplacement(value)
-            rule.waitForIdle()
-        }
+        typeTime(MaterialR.string.m3c_time_picker_hour_text_field, hour)
+        typeTime(MaterialR.string.m3c_time_picker_minute_text_field, minute)
         tapInDialog("OK")
+    }
+
+    /** Types into the field of the time picker that Material names by [field]. */
+    private fun typeTime(field: Int, value: String) {
+        rule.onNode(hasContentDescription(rule.activity.getString(field)) and hasSetTextAction())
+            .performTextReplacement(value)
+        rule.waitForIdle()
     }
 
     private fun yerevan(day: Int, hour: Int, minute: Int) = Occurrence(

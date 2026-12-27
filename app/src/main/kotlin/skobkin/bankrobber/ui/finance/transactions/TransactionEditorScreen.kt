@@ -77,7 +77,6 @@ import skobkin.bankrobber.ui.finance.refusal
 import skobkin.bankrobber.ui.finance.violationText
 import skobkin.bankrobber.ui.formatTime
 import skobkin.bankrobber.ui.history.appName
-import skobkin.bankrobber.ui.history.displayTitle
 import skobkin.bankrobber.ui.selectedMark
 import java.math.BigDecimal
 import java.text.DecimalFormatSymbols
@@ -132,7 +131,8 @@ fun TransactionEditorScreen(
         }
     }
 
-    if (ready != null) {
+    // A declined dialog would stay on screen while the editor closes.
+    if (ready != null && model.outcome == null) {
         CompositionLocalProvider(LocalReadOnly provides ready.readOnly) { EditorDialogs(model, ready, onNewCurrency) }
     }
     MessageDialog(model.notice, model::clearNotice)
@@ -359,13 +359,17 @@ private fun AmountInput(
             }
         }
         if (accountId == null) {
+            // One without a record is chosen all the same.
+            val chosen = currency?.code ?: currencyId?.let {
+                unknownText(R.string.transaction_unknown_currency, R.string.transaction_cannot_be_read)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = dropUnlessStarted { model.openCurrency(slot) }, enabled = enabled) {
                     Text(
                         stringResource(
                             R.string.transaction_edit_currency,
                             name,
-                            currency?.code ?: stringResource(R.string.transaction_no_choice),
+                            chosen ?: stringResource(R.string.transaction_no_choice),
                         ),
                     )
                 }
@@ -598,9 +602,11 @@ internal fun missingEvidenceText(lookup: EventLookup): Int = when (lookup) {
     else -> R.string.transaction_evidence_unavailable
 }
 
-/** Every text of a notification once, with its line breaks. */
+/** Every text of a notification, with its line breaks. Equal ones appear once, senders of messages not at all. */
 internal fun sourceText(text: NotificationText): String = buildList {
-    add(text.displayTitle())
+    add(text.title)
+    add(text.titleBig)
+    add(text.conversationTitle)
     add(text.text)
     add(text.bigText)
     addAll(text.textLines.orEmpty())
@@ -609,4 +615,5 @@ internal fun sourceText(text: NotificationText): String = buildList {
     add(text.subText)
     add(text.summaryText)
     add(text.infoText)
+    add(text.tickerText)
 }.filterNot { it.isNullOrBlank() }.distinct().joinToString("\n")

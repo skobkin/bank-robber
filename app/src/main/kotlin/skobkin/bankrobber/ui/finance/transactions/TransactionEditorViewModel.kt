@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.R
@@ -147,6 +148,11 @@ class TransactionEditorViewModel(
     /** Saved input was there and could not be read. */
     private var inputLost = false
 
+    /** The value of changes after the last failed load, which may have caused it itself. */
+    private var failedAt: Long? = null
+
+    private var reading: Job? = null
+
     init {
         if (newId == null) newId = TransactionId.random().value
         // Saved state comes first: it is what the user was working on, with the record it started from.
@@ -161,6 +167,10 @@ class TransactionEditorViewModel(
             }
         }
         load()
+        // The storage may have been opened again.
+        viewModelScope.launch {
+            transactions.changes.collect { if (status == EditorStatus.FAILED && it != failedAt) load() }
+        }
     }
 
     fun isDirty(): Boolean {
@@ -185,6 +195,7 @@ class TransactionEditorViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                failedAt = transactions.changes.value
                 status = EditorStatus.FAILED
             }
         }
@@ -262,7 +273,9 @@ class TransactionEditorViewModel(
     fun refreshEvidence() {
         val current = editing ?: return
         val ids = (current.linked + current.events).sorted()
-        viewModelScope.launch {
+        // An older read that finishes last would show what is no longer linked.
+        reading?.cancel()
+        reading = viewModelScope.launch {
             try {
                 evidence = events.evidenceOf(ids)
             } catch (e: CancellationException) {
@@ -298,6 +311,7 @@ class TransactionEditorViewModel(
 
     private fun edited(slot: AmountSlot) {
         if (attention == slot) attention = null
+        if (tooLong?.field == slot) tooLong = null
         refused = null
     }
 
@@ -355,6 +369,7 @@ class TransactionEditorViewModel(
             for (slot in AmountSlot.entries) {
                 if (next.amountOf(slot) != old.amountOf(slot)) {
                     form = form.withAmount(slot, AmountField.of(next.amountOf(slot), separator))
+                    edited(slot)
                 }
             }
             current.copy(form = form, ask = null)
@@ -420,6 +435,8 @@ class TransactionEditorViewModel(
         val change = chooseAccount(before, asked.role, account)
         if (change !is AccountChange.NeedsChoice || option !in change.options) return ask(null)
         apply(before, chooseAccount(before, asked.role, account, option))
+        // The amount is in the details now, where it would vanish unseen.
+        if (option == AccountOption.MOVE_TO_ORIGINAL || option == AccountOption.REPLACE_ORIGINAL) expand(true)
     }
 
     fun openCard(role: SideRole) = ask(Ask.PickCard(role))
@@ -497,9 +514,11 @@ class TransactionEditorViewModel(
         }
     }
 
-    fun leaveForNewCurrency() {
-        val slot = (editing?.ask as? Ask.PickCurrency)?.slot ?: return
-        if (changeable() != null) update { it.copy(ask = null, newCurrencyFor = slot) }
+    /** False if no picker is open or another change runs: then nothing would wait for the new currency. */
+    fun leaveForNewCurrency(): Boolean {
+        val slot = (changeable()?.ask as? Ask.PickCurrency)?.slot ?: return false
+        update { it.copy(ask = null, newCurrencyFor = slot) }
+        return true
     }
 
     fun currencyCreated(id: CurrencyId) {
@@ -531,7 +550,13 @@ class TransactionEditorViewModel(
     fun copyAmount() {
         val before = confirmed() ?: return
         val copied = copyAmount(before)
-        if (copied == null) notice = R.string.transaction_copy_needs_currency else apply(before, copied)
+        if (copied == null) {
+            notice = R.string.transaction_copy_needs_currency
+            return
+        }
+        apply(before, copied)
+        // Also where the amounts were equal already and nothing was replaced.
+        edited(AmountSlot.DESTINATION)
     }
 
     fun showClassifications(shown: Boolean) = update { it.copy(classified = shown) }
@@ -614,7 +639,8 @@ class TransactionEditorViewModel(
     private fun setTime(local: LocalDateTime, old: Occurrence?) {
         fun toMinutes(time: LocalDateTime) = time.truncatedTo(ChronoUnit.MINUTES)
         val next = when {
-            old == null -> localOccurrence(local, zone().id, 0)
+            // Without an offset to keep, a time that comes twice is the first one.
+            old == null -> zone().let { localOccurrence(local, it.id, it.rules.getOffset(local).totalSeconds) }
             // The dialogs show no seconds, so this was confirmed and not changed.
             toMinutes(local) == toMinutes(old.local()) -> old
             else -> localOccurrence(local, old.zone, old.offsetSeconds)
@@ -809,6 +835,8 @@ class TransactionEditorViewModel(
     private fun adopt(mine: Transaction, result: Transaction) {
         val asked = editing?.ask as? Ask.Conflicts ?: return
         apply(mine, result)
+        // Every field comes from the rebase now.
+        tooLong = null
         update {
             it.copy(
                 base = asked.theirs,
@@ -846,6 +874,11 @@ class TransactionEditorViewModel(
             ),
         )
     }
+
+    /** The new entry that was saved in place of the deleted one this was opened for. */
+    val savedInstead: TransactionId?
+        get() = editing?.form?.values?.id
+            ?.takeIf { outcome == Outcome.SAVED && target is EditorTarget.Existing && it != target.id }
 
     fun dismiss() {
         if ((editing?.ask as? Ask.Clear)?.closes == true) discard() else ask(null)

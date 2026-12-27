@@ -87,7 +87,7 @@ internal fun amountsText(
 
 /** A catalog that is not read completely cannot tell that something no longer exists. */
 @Composable
-private fun unknownText(@StringRes unknown: Int, @StringRes unread: Int): String =
+internal fun unknownText(@StringRes unknown: Int, @StringRes unread: Int): String =
     stringResource(if (LocalReadOnly.current) unread else unknown)
 
 @Composable
@@ -218,15 +218,24 @@ internal data class Gaps(
     val isEmpty: Boolean get() = missing.isEmpty() && other.isEmpty() && !unchecked
 }
 
+internal fun gaps(transaction: Transaction, catalog: FinanceCatalog, readOnly: Boolean): Gaps =
+    gaps(issues(transaction, catalog), readOnly)
+
 /** In a read-only catalog what is not found may only be unreadable, so it is not called gone. */
-internal fun gaps(transaction: Transaction, catalog: FinanceCatalog, readOnly: Boolean): Gaps {
-    val all = issues(transaction, catalog)
-    val unchecked = all.filter {
+internal fun gaps(issues: List<Issue>, readOnly: Boolean): Gaps {
+    val unchecked = issues.filter {
         readOnly && (it is Issue.UnknownAccount || it is Issue.UnknownCard || it is Issue.UnknownCurrency)
     }
-    val (missing, other) = (all - unchecked.toSet()).partition {
+    val (missing, other) = (issues - unchecked.toSet()).partition {
         it == Issue.MissingType || it == Issue.MissingTime || it is Issue.MissingAccount ||
             it is Issue.MissingAmount || it is Issue.MissingCurrency
     }
     return Gaps(missing, other, unchecked.isNotEmpty())
+}
+
+/** The lines that say what [gaps] are, each once. */
+@Composable
+internal fun gapTexts(gaps: Gaps, transfer: Boolean): List<String> {
+    val names = (gaps.missing + gaps.other).map { stringResource(issueText(it, transfer)) }.distinct()
+    return if (gaps.unchecked) names + stringResource(R.string.transaction_unchecked) else names
 }
