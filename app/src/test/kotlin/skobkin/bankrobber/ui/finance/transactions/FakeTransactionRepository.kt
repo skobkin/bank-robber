@@ -320,10 +320,12 @@ class FakeTransactionRepository : TransactionRepository {
             mergeFailure = null
             throw it
         }
-        val (survivor, absorbed) = listOf(request.survivor, request.absorbed).map { source ->
-            val record = stored.find { it.transaction.id == source.id } ?: throw TransactionGoneException(source.id)
+        val sources = listOf(request.survivor, request.absorbed)
+        for ((id) in sources) if (stored.none { it.transaction.id == id }) throw TransactionGoneException(id)
+        if (sources.any { (unreadableRelations[it.id] ?: 0) > 0 }) throw UnreadableRelationException()
+        val (survivor, absorbed) = sources.map { source ->
             val id = source.id
-            if ((unreadableRelations[id] ?: 0) > 0) throw UnreadableRelationException()
+            val record = stored.first { it.transaction.id == id }
             if (record.revision != source.revision || events[id].orEmpty() != source.events ||
                 relations[id].orEmpty() != source.relations
             ) {
