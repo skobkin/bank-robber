@@ -108,12 +108,13 @@ class FakeTransactionRepository : TransactionRepository {
         // Read before waiting, as what a step of a scan has seen.
         val all = sorted().filter { matches(it.transaction, query) }
         withContext(NonCancellable) { onPage(query) }
-        if (emptyPages > 0 && after == null) return TransactionPage(emptyList(), Cursor(0, 0, "start"))
-        val from = if (after == null || after.id == "start") 0 else all.indexOfFirst { it.transaction.id.value == after.id } + 1
+        if (emptyPages > 0 && after == null) return TransactionPage(emptyList(), Cursor.Place(0, 0, "start"))
+        val start = (after as Cursor.Place?)?.id
+        val from = if (start == null || start == "start") 0 else all.indexOfFirst { it.transaction.id.value == start } + 1
         val entries = all.drop(from).take(minOf(limit, perPage))
         val last = entries.lastOrNull()?.transaction
         val next = if (last != null && from + entries.size < all.size) {
-            Cursor(last.sortKey.day, last.sortKey.at, last.id.value)
+            Cursor.Place(last.sortKey.day, last.sortKey.at, last.id.value)
         } else {
             null
         }

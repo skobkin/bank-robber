@@ -104,7 +104,7 @@ private fun TransactionRows(
         list?.entries.orEmpty().groupBy {
             when (it) {
                 is TransactionEntry.Readable -> it.stored.transaction.sortKey.day
-                is TransactionEntry.Unreadable -> it.key.day
+                is TransactionEntry.Unreadable -> it.key?.day
             }
         }.toList()
     }
@@ -139,9 +139,13 @@ private fun TransactionRows(
                 }
             }
             for ((day, entries) in days) {
-                item(key = "day $day") {
+                item(key = "day ${day ?: "unknown"}") {
                     Text(
-                        dayText(day, locale, unknownDay) ?: stringResource(R.string.transactions_no_date),
+                        if (day == null) {
+                            unknownDay
+                        } else {
+                            dayText(day, locale, unknownDay) ?: stringResource(R.string.transactions_no_date)
+                        },
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                             .semantics { heading() },
                         style = MaterialTheme.typography.titleSmall,

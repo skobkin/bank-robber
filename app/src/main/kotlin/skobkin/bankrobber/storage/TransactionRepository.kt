@@ -31,19 +31,30 @@ data class TransactionQuery(
     override fun toString(): String = "TransactionQuery"
 }
 
-/** Where a page ended: the place of its last row in the order of the list. */
-data class Cursor(val day: Long, val at: Long, val id: String)
+/** Where a page ended: its last row. */
+sealed interface Cursor {
+    /** The place of the row in the order of the list. */
+    data class Place(val day: Long, val at: Long, val id: String) : Cursor
+
+    /** A row without a sound place. These come after all others, by row number. */
+    data class DamagedRow(val rowId: Long) : Cursor
+}
 
 sealed interface TransactionEntry {
     data class Readable(val stored: StoredTransaction) : TransactionEntry
 
     /** The row cannot be read. It is kept, cannot be edited and still protects what it uses. */
-    data class Unreadable(val id: String, val key: SortKey) : TransactionEntry
+    data class Unreadable(
+        /** Not a UUID where the stored ID cannot be read; still its own in every list. */
+        val id: String,
+        /** Null where the stored day, time or ID is damaged. */
+        val key: SortKey?,
+    ) : TransactionEntry
 }
 
 /**
- * Newest first, undated ones on top. There may be fewer entries than asked for, even none, before the
- * end: only a null [next] says that there is nothing more. [skipped] counts the rows that were left out
+ * Newest first, undated ones on top, those without a sound place last. There may be fewer entries than
+ * asked for, even none, before the end: only a null [next] says that there is nothing more. [skipped] counts the rows that were left out
  * because they cannot be read, so that a filter on what is encrypted cannot tell whether they match.
  */
 data class TransactionPage(val entries: List<TransactionEntry>, val next: Cursor?, val skipped: Int = 0)

@@ -40,6 +40,7 @@ import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.RuleViolation
 import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.finance.transactions.CategoryDirection
 import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.LookupKind
@@ -206,15 +207,22 @@ class TransactionRepositoryTest {
         query: TransactionQuery = TransactionQuery(),
         limit: Int = 50,
     ): List<TransactionEntry> {
+        return walk(query, limit).first
+    }
+
+    /** All pages: the entries, and how many rows were skipped. A cursor that stands still fails. */
+    private suspend fun Open.walk(query: TransactionQuery, limit: Int): Pair<List<TransactionEntry>, Int> {
         val all = mutableListOf<TransactionEntry>()
         var after: Cursor? = null
-        do {
+        var skipped = 0
+        repeat(1_000) {
             val page = transactions.page(query, after, limit)
             assertTrue(page.entries.size <= limit)
             all += page.entries
-            after = page.next
-        } while (after != null)
-        return all
+            skipped += page.skipped
+            after = page.next ?: return all to skipped
+        }
+        throw AssertionError("the pages do not end")
     }
 
     /** A recorded event is known by a UUID; [name] stands for one. */
@@ -1578,7 +1586,7 @@ class TransactionRepositoryTest {
         val stored = List(30) { app.add(expense(occurrence = at(it * 1_000L))) }
         val first = app.transactions.page(TransactionQuery(), null, 10)
         // The row the cursor names goes, one appears above and one below it.
-        app.transactions.delete(TransactionId(checkNotNull(first.next).id), 1)
+        app.transactions.delete(TransactionId((first.next as Cursor.Place).id), 1)
         app.add(expense(occurrence = at(1_000_000)))
         val added = app.add(expense(occurrence = at(500))).transaction.id
         val rest = mutableListOf<String>()
@@ -1592,6 +1600,171 @@ class TransactionRepositoryTest {
         assertEquals(seen.distinct(), seen)
         val expected = stored.map { it.transaction.id.value } + added.value
         assertEquals(expected.toSet(), seen.toSet())
+    }
+
+    // Rows whose place in the order is damaged.
+
+    /** 04:00 of day 20801 where [at] has its offset. */
+    private val noon = 20_801L * 86_400_000
+
+    private suspend fun Open.addAt(time: Long, merchant: String? = null) =
+        add(expense(occurrence = at(time), merchant = merchant)).transaction.id
+
+    private fun set(id: TransactionId, column: String, value: String) =
+        sql("UPDATE transactions SET $column = $value WHERE id = ?", id.value)
+
+    /** Every healthy row in order, then the damaged ones without a place, the last stored first. */
+    private suspend fun Open.assertPaged(
+        healthy: List<TransactionId>,
+        damaged: List<TransactionId>,
+        query: TransactionQuery = TransactionQuery(),
+        limits: List<Int> = listOf(50, 1, 3),
+    ) {
+        for (limit in limits) {
+            val entries = entries(query, limit)
+            assertEquals("limit $limit", (healthy + damaged.reversed()).map { it.value }, entries.map { it.id })
+            assertTrue(entries.take(healthy.size).all { it is TransactionEntry.Readable })
+            for (entry in entries.drop(healthy.size)) assertNull((entry as TransactionEntry.Unreadable).key)
+        }
+    }
+
+    @Test
+    fun aDamagedDayAtTheEndOfAPageHidesNoHealthyRow() = test {
+        val app = stocked()
+        val older = List(5) { app.addAt(noon + (it + 1) * 1_000L) }
+        val damaged = app.addAt(noon)
+        val newer = List(49) { app.addAt(noon + 86_400_000 + it * 1_000L) }
+        set(damaged, "day", "20801.5")
+
+        app.assertPaged(newer.reversed() + older.reversed(), listOf(damaged))
+    }
+
+    @Test
+    fun aDamagedTimeOfAnyStorageClassHidesNoHealthyRow() = test {
+        val app = stocked()
+        val damaged = mutableListOf<TransactionId>()
+        val healthy = mutableListOf<TransactionId>()
+        // A healthy row on both sides of each damaged one. The fraction of the first reads as a whole day.
+        val cases = listOf(
+            "day" to "20801.0000001",
+            "day" to "20801.5",
+            "day" to "'soon'",
+            "day" to "x'3230383031'",
+            "occurred_at" to "occurred_at + 0.5",
+            "occurred_at" to "'soon'",
+            "occurred_at" to "x'00'",
+        )
+        cases.forEachIndexed { index, (column, value) ->
+            healthy += app.addAt(noon + index * 2_000L)
+            val id = app.addAt(noon + index * 2_000L + 1_000)
+            set(id, column, value)
+            damaged += id
+        }
+        healthy += app.addAt(noon + cases.size * 2_000L)
+
+        app.assertPaged(healthy.reversed(), damaged)
+        for (id in damaged) assertEquals(TransactionLookup.Unreadable, app.transactions.find(id))
+    }
+
+    @Test
+    fun moreDamagedRowsThanAPageAreAllReached() = test {
+        val app = stocked()
+        val damaged = List(60) { app.addAt(noon + it * 1_000L) }
+        val healthy = List(3) { app.addAt(noon + 100_000 + it * 1_000L) }
+        damaged.forEachIndexed { index, id ->
+            set(id, if (index % 2 == 0) "day" else "occurred_at", if (index % 3 == 0) "'soon'" else "x'00'")
+        }
+
+        app.assertPaged(healthy.reversed(), damaged, limits = listOf(50, 7))
+    }
+
+    @Test
+    fun aRowThatReadsAsNullIsListedOnceAfterTheHealthyOnes() = test {
+        var app = stocked()
+        val zeroed = app.addAt(noon + 10_000)
+        val healthy = List(4) { app.addAt(noon + it * 1_000L) }.reversed()
+        app.store.close()
+        zeroFirstTransactionHeader(file)
+        app = open()
+
+        for (query in listOf(
+            TransactionQuery(),
+            TransactionQuery(account = rubles),
+            TransactionQuery(review = Review.DRAFT),
+        )) {
+            for (limit in listOf(1, 2, 50)) {
+                val entries = app.entries(query, limit)
+                assertEquals("$query $limit", 5, entries.size)
+                assertEquals(healthy.map { it.value }, entries.take(4).map { it.id })
+                val last = entries.last() as TransactionEntry.Unreadable
+                assertNull(last.key)
+                // Its ID may still be known from an index.
+                assertTrue(last.id == zeroed.value || !isUuid(last.id))
+            }
+        }
+    }
+
+    @Test
+    fun damagedIdsAreListedApartAndDoNotHoldThePagesUp() = test {
+        val app = stocked()
+        val damaged = List(3) { app.addAt(noon + it * 1_000L) }
+        val healthy = List(2) { app.addAt(noon + 10_000 + it * 1_000L) }.reversed()
+        // Not UTF-8, and two with a NUL, after which SQLite compares no further.
+        listOf("x'61ff'", "x'610062'", "x'610063'").zip(damaged).forEach { (value, id) ->
+            set(id, "id", "CAST($value AS TEXT)")
+        }
+
+        for (limit in listOf(1, 2, 50)) {
+            val entries = app.entries(limit = limit)
+            assertEquals(5, entries.size)
+            assertEquals(healthy.map { it.value }, entries.take(2).map { it.id })
+            val others = entries.drop(2).map { it as TransactionEntry.Unreadable }
+            assertEquals(3, others.map { it.id }.distinct().size)
+            for (entry in others) {
+                assertTrue(!isUuid(entry.id))
+                assertNull(entry.key)
+            }
+        }
+    }
+
+    @Test
+    fun filteredScansPassDamagedRows() = test {
+        val app = stocked()
+        // More than one scan, which ends among the damaged rows: they come after 198 healthy ones.
+        val damaged = List(3) { app.addAt(noon) }
+        val healthy = List(198) { app.addAt(noon + (it + 1) * 1_000L, merchant = if (it % 50 == 0) "Needle" else null) }
+        damaged.forEach { set(it, "day", "20801.5") }
+        val newestFirst = healthy.reversed()
+        val needles = healthy.filterIndexed { index, _ -> index % 50 == 0 }.reversed()
+
+        for (query in listOf(TransactionQuery(review = Review.DRAFT), TransactionQuery(account = rubles))) {
+            app.assertPaged(newestFirst, damaged, query, limits = listOf(50, 199))
+        }
+        for ((query, matches) in listOf(
+            TransactionQuery(type = TransactionType.EXPENSE) to newestFirst,
+            TransactionQuery(text = "needle") to needles,
+            TransactionQuery(text = "needle", account = rubles) to needles,
+        )) {
+            for (limit in listOf(2, 50)) {
+                val (entries, skipped) = app.walk(query, limit)
+                assertEquals(matches.map { it.value }, entries.map { it.id })
+                assertEquals(3, skipped)
+            }
+        }
+    }
+
+    @Test
+    fun aDamagedRowOfAnEventIsListedLastAndWithoutADay() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val damaged = app.add(expense(occurrence = at(noon)), events = setOf(event)).transaction.id
+        val healthy = app.add(expense(occurrence = at(noon + 1_000)), events = setOf(event)).transaction.id
+        for (value in listOf("x'00'", "20801.5")) {
+            set(damaged, "day", value)
+            val entries = app.transactions.ofEvent(event)
+            assertEquals(listOf(healthy.value, damaged.value), entries.map { it.id })
+            assertNull((entries.last() as TransactionEntry.Unreadable).key)
+        }
     }
 
     // What the catalog may not do to transactions.

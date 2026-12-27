@@ -299,6 +299,20 @@ class TransactionScreensTest : TransactionUiTestBase() {
     }
 
     @Test
+    fun anEntryWithADamagedDayIsListedUnderAnUnknownDateBesideTheOthers() {
+        val damaged = purchase()
+        store(damaged)
+        store(purchase().copy(id = TransactionId.random()))
+        changeDatabase { it.execSQL("UPDATE transactions SET day = day + 0.5 WHERE id = ?", arrayOf(damaged.id.value)) }
+
+        openTransactions()
+
+        awaitText("Unknown date")
+        await(row())
+        await(row("This transaction cannot be read"))
+    }
+
+    @Test
     fun scrollingLoadsOlderEntriesAndAnActionKeepsThePlace() {
         val entries = (1..130).map { number ->
             purchase().copy(

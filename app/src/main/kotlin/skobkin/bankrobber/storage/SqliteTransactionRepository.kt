@@ -63,7 +63,7 @@ class SqliteTransactionRepository internal constructor(
                 }
             }
             val last = if (visited < headers.size) headers[visited - 1] else null
-            TransactionPage(entries, last?.let { Cursor(it.day, it.at, it.id) }, skipped)
+            TransactionPage(entries, last?.cursor(), skipped)
         }
     }
 
@@ -87,9 +87,11 @@ class SqliteTransactionRepository internal constructor(
     }
 
     override suspend fun ofEvent(eventId: String): List<TransactionEntry> = reading { db ->
-        val sql = "SELECT t.rowid, t.id, t.day, t.occurred_at FROM $EVENTS AS e " +
-            "JOIN $TRANSACTIONS AS t ON t.id = e.transaction_id WHERE e.event_id = ? " +
-            "ORDER BY t.day DESC, t.occurred_at DESC, t.id DESC"
+        // As in the lists: by their place, then those without a sound one.
+        val sql = "SELECT $HEADER_COLUMNS FROM $EVENTS AS e " +
+            "JOIN $TRANSACTIONS ON id = e.transaction_id WHERE e.event_id = ? " +
+            "ORDER BY $SOUND DESC, CASE WHEN NOT $SOUND THEN $TRANSACTIONS.rowid END DESC, " +
+            "day DESC, occurred_at DESC, id DESC"
         headers(db, sql, arrayOf(eventId)).map { header ->
             read(db, header.rowId)?.let(TransactionEntry::Readable) ?: header.unreadable()
         }
@@ -350,11 +352,17 @@ class SqliteTransactionRepository internal constructor(
             (needle.isEmpty() || contains(transaction.merchant) || contains(transaction.description))
     }
 
-    private class Header(val rowId: Long, val id: String, val day: Long, val at: Long) {
-        fun unreadable() = TransactionEntry.Unreadable(id, SortKey(day, at))
+    /** [key] is null for a row without a sound place. */
+    private class Header(val rowId: Long, val id: String, val key: SortKey?) {
+        fun cursor() = key?.let { Cursor.Place(it.day, it.at, id) } ?: Cursor.DamagedRow(rowId)
+
+        fun unreadable() = TransactionEntry.Unreadable(id, key)
     }
 
-    /** The columns in the clear that lists are filtered and ordered by. */
+    /**
+     * The columns in the clear that lists are filtered and ordered by. The rows with a sound place come
+     * first, in the order of the index, then the others by row number: their columns are no order.
+     */
     private fun headers(db: SQLiteDatabase, query: TransactionQuery, after: Cursor?, limit: Int): List<Header> {
         val conditions = mutableListOf<String>()
         val arguments = mutableListOf<String>()
@@ -368,22 +376,38 @@ class SqliteTransactionRepository internal constructor(
         }
         // Numbers are written into the statement: a bound text does not compare as a number everywhere.
         query.days?.let { conditions += "day BETWEEN ${it.start} AND ${it.endInclusive}" }
-        after?.let {
-            conditions += "(day, occurred_at, id) < (${it.day}, ${it.at}, ?)"
-            arguments += it.id
+
+        fun select(more: List<String>, moreArguments: List<String>, order: String, rows: Int): List<Header> {
+            val sql = "SELECT $HEADER_COLUMNS FROM $TRANSACTIONS " +
+                "WHERE ${(conditions + more).joinToString(" AND ")} ORDER BY $order LIMIT $rows"
+            return headers(db, sql, (arguments + moreArguments).toTypedArray())
         }
-        val where = if (conditions.isEmpty()) "" else " WHERE ${conditions.joinToString(" AND ")}"
-        val sql = "SELECT rowid, id, day, occurred_at FROM $TRANSACTIONS$where " +
-            "ORDER BY day DESC, occurred_at DESC, id DESC LIMIT $limit"
-        return headers(db, sql, arguments.toTypedArray())
+
+        val placed = when (after) {
+            is Cursor.DamagedRow -> emptyList()
+            is Cursor.Place -> select(
+                listOf(SOUND, "(day, occurred_at, id) < (${after.day}, ${after.at}, ?)"),
+                listOf(after.id),
+                LIST_ORDER,
+                limit,
+            )
+            null -> select(listOf(SOUND), emptyList(), LIST_ORDER, limit)
+        }
+        if (placed.size == limit) return placed
+        val below = (after as? Cursor.DamagedRow)?.let { listOf("rowid < ${it.rowId}") }.orEmpty()
+        return placed + select(listOf("NOT $SOUND") + below, emptyList(), "rowid DESC", limit - placed.size)
     }
 
+    /** [sql] selects [HEADER_COLUMNS]. */
     private fun headers(db: SQLiteDatabase, sql: String, arguments: Array<String>): List<Header> =
         db.rawQuery(sql, arguments).use {
             buildList {
                 while (it.moveToNext()) {
-                    // A damaged row can read as NULL. It stays in, as unreadable: page() counts the rows.
-                    add(Header(it.getLong(0), it.getString(1).orEmpty(), it.getLong(2), it.getLong(3)))
+                    val rowId = it.getLong(0)
+                    // Damaged values arrive as NULL. Such an ID is replaced by one that is no UUID.
+                    val id = if (it.isNull(1)) "row $rowId" else it.getString(1)
+                    val key = if (it.isNull(2)) null else SortKey(it.getLong(2), it.getLong(3))
+                    add(Header(rowId, id, key))
                 }
             }
         }
@@ -404,7 +428,8 @@ class SqliteTransactionRepository internal constructor(
         val columns = arrayOf("id", "revision", "payload", *CLEAR_COLUMNS)
         repeat(2) {
             try {
-                db.query(TRANSACTIONS, columns, "rowid = $rowId", null, null, null, null).use {
+                // A damaged value may convert to the very text that is expected: SOUND looks at what it is.
+                db.query(TRANSACTIONS, columns, "rowid = $rowId AND $SOUND", null, null, null, null).use {
                     if (!it.moveToFirst()) return null
                     val clear = List(CLEAR_COLUMNS.size) { index -> it.getString(3 + index) }
                     return Row(it.getString(0), it.getLong(1), clear, it.getBlob(2))
@@ -560,6 +585,23 @@ class SqliteTransactionRepository internal constructor(
 
         /** The most rows that one page decrypts, so that the lock is released between steps of a search. */
         const val SCAN = 200
+
+        /** An ID as the app writes it, or a part of one: no NUL, after which SQLite compares nothing. */
+        const val CLEAN_ID = "(typeof(id) = 'text' AND id NOT GLOB '*[^0-9a-f-]*' " +
+            "AND length(id) = length(CAST(id AS BLOB)))"
+
+        /**
+         * The row has a place in the order of the lists. The payload is in no index, so asking for it
+         * makes a row whose record reads as NULL unsound, whichever index the other columns are from.
+         */
+        const val SOUND = "(typeof(day) = 'integer' AND typeof(occurred_at) = 'integer' " +
+            "AND typeof(payload) = 'blob' AND $CLEAN_ID)"
+
+        /** Without a damaged value: NULL in its place. */
+        const val HEADER_COLUMNS = "$TRANSACTIONS.rowid, CASE WHEN $CLEAN_ID THEN id END, " +
+            "CASE WHEN $SOUND THEN day END, CASE WHEN $SOUND THEN occurred_at END"
+
+        const val LIST_ORDER = "day DESC, occurred_at DESC, id DESC"
 
         /** In the order of [clearValues]. */
         val CLEAR_COLUMNS = arrayOf(
