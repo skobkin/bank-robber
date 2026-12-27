@@ -69,6 +69,29 @@ class CommentDraftTest : TransactionUiTestBase() {
         awaitText("Discard unsaved comment?")
     }
 
+    @Test
+    fun anotherNotificationAboveHasADraftOfItsOwnAndAsks() {
+        event = record()
+        store(purchase(), events = setOf(event, record("Another payment")))
+        tap("History")
+        tap(hasText(TITLE) and hasClickAction())
+        type("Comment", "Older draft")
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        tap(hasText("Another payment") and hasClickAction())
+        await(field("Comment"))
+        awaitGone(field("Comment") and hasText("Older draft"))
+
+        type("Comment", "Other draft")
+        tapIcon("Back")
+        awaitText("Discard unsaved comment?")
+        tapInDialog("Discard")
+
+        awaitText("Paid from account")
+        tapIcon("Back")
+        await(field("Comment") and hasText("Older draft"))
+    }
+
     /** History, the notification with a comment typed on it, its transaction, the notification again. */
     private fun openAgainWithADraft() {
         event = record()

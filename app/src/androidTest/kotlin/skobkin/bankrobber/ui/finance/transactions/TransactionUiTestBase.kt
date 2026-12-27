@@ -134,7 +134,7 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
 
     protected fun stored(transaction: Transaction) = (find(transaction) as TransactionLookup.Found).stored.transaction
 
-    protected fun record(): String {
+    protected fun record(title: String = TITLE): String {
         val id = UUID.randomUUID().toString()
         runBlocking {
             container.events.append(
@@ -159,7 +159,7 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
                     notificationWhen = 0,
                     removalReason = null,
                     template = null,
-                    text = NotificationText(title = TITLE, text = TEXT),
+                    text = NotificationText(title = title, text = TEXT),
                     extras = emptyList(),
                 ),
             )

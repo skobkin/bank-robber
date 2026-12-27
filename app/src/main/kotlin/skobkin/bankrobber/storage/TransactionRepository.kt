@@ -54,8 +54,9 @@ sealed interface TransactionEntry {
 
 /**
  * Newest first, undated ones on top, those without a sound place last. There may be fewer entries than
- * asked for, even none, before the end: only a null [next] says that there is nothing more. [skipped] counts the rows that were left out
- * because they cannot be read, so that a filter on what is encrypted cannot tell whether they match.
+ * asked for, even none, before the end: only a null [next] says that there is nothing more. [skipped]
+ * counts the rows that were left out because they cannot be read, so that a filter on what is encrypted
+ * cannot tell whether they match.
  */
 data class TransactionPage(val entries: List<TransactionEntry>, val next: Cursor?, val skipped: Int = 0)
 

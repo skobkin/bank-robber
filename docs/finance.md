@@ -302,7 +302,7 @@ started only for the listener never touches it.
 - **Lists.** Transactions are read in pages. Review state, account and dates are filtered on the clear
   columns; type, settlement and text after decryption, so there is no plaintext index. A search and
   the merge picker over thousands of transactions may therefore take seconds on a phone; this was not
-  measured on one.
+  measured on one. Reaching the end of a list looks through all rows once for damaged ones.
 - **Damaged transactions.** A transaction that cannot be read affects only itself. It is listed as
   such, kept, and cannot be edited, merged or deleted. One whose stored day, time or ID is damaged
   is listed last, under an unknown date, and never hides another. The accounts, cards and currencies
