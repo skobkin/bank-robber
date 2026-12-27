@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
@@ -47,15 +49,21 @@ class MergePickViewModel(
     var failed by mutableStateOf(false)
         private set
 
+    // Loads take turns, so that the first part of one never replaces the whole of another.
+    private val turns = Mutex()
+
     /** The value of changes after the last failed load, which may have caused it itself. */
     private var failedAt: Long? = null
 
     init {
-        viewModelScope.launch { transactions.changes.collectLatest { if (it != failedAt) load() } }
+        viewModelScope.launch {
+            transactions.changes.collectLatest { turns.withLock { if (it != failedAt) load() } }
+        }
     }
 
+    /** Tries again after a failure. A second tap finds nothing left to do once the first one has loaded. */
     fun refresh() {
-        viewModelScope.launch { load() }
+        viewModelScope.launch { turns.withLock { if (failed) load() } }
     }
 
     /**

@@ -44,6 +44,9 @@ private object Route {
     fun export(filtered: Boolean) = "export?filtered=$filtered"
 }
 
+/** Set on a notification screen that was left for a transaction while its comment was not saved. */
+internal const val UNSAVED_COMMENT = "unsavedComment"
+
 @Composable
 fun AppNavigation(container: AppContainer) {
     val nav = rememberNavController()
@@ -99,7 +102,12 @@ fun AppNavigation(container: AppContainer) {
                 },
             )
             val actions = TransactionActions(
-                open = { nav.from(entry) { navigate(transactionRoute(it)) } },
+                open = {
+                    nav.from(entry) {
+                        entry.savedStateHandle[UNSAVED_COMMENT] = model.draft != null
+                        navigate(transactionRoute(it))
+                    }
+                },
                 create = { nav.from(entry) { navigate(newTransactionRoute(id)) } },
                 link = { nav.from(entry) { navigate(linkTransactionRoute(id)) } },
             )

@@ -323,6 +323,28 @@ class TransactionTransferTest : TransactionUiTestBase() {
     }
 
     @Test
+    fun aCommentTypedOnTheWayIsNotLostByTheMerge() {
+        val out = expense()
+        val into = income()
+        val event = record()
+        store(out, events = setOf(event))
+        store(into, events = setOf(event))
+        open(into)
+        tap(hasText(TITLE) and hasClickAction())
+        type("Comment", "Half typed")
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        combine("20000")
+        tap(choice("From"))
+        tap("Merge for review")
+        awaitText("From account")
+        gone(into)
+
+        tapIcon("Back")
+        awaitText("Half typed")
+    }
+
+    @Test
     fun aChangeBehindThePreviewAsksForEveryChoiceAgain() {
         val out = expense()
         val into = income()

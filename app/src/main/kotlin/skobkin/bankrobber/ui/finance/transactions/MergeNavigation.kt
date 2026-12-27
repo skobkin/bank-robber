@@ -9,6 +9,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.ui.UNSAVED_COMMENT
 import skobkin.bankrobber.ui.from
 
 private const val STARTED = "routeStarted"
@@ -55,8 +56,11 @@ internal fun NavGraphBuilder.mergeGraph(nav: NavController, container: AppContai
             onBack = { nav.from(entry) { popBackStack() } },
             onMerged = {
                 nav.from(entry) {
-                    // No screen of an entry may stay below, as one of them may be of the absorbed one.
-                    while (popBackStack(DETAIL_ROUTE, inclusive = true)) Unit
+                    // No screen of an entry may stay below, as one of them may be of the absorbed one. Only
+                    // a notification with a comment typed on it ends that: the comment would be lost unasked.
+                    while (currentBackStackEntry?.savedStateHandle?.get<Boolean>(UNSAVED_COMMENT) != true) {
+                        if (!popBackStack(DETAIL_ROUTE, inclusive = true)) break
+                    }
                     navigate(transactionRoute(started.value))
                 }
             },
