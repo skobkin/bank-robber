@@ -1,6 +1,5 @@
 package skobkin.bankrobber.ui.detail
 
-import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -33,8 +32,10 @@ class EventDetailViewModelTest {
     private val transactions = FakeTransactionRepository()
     private val events = FakeEventLookups()
 
+    private var draftsDropped = 0
+
     private fun model(eventId: String = "shown", repository: TransactionRepository = transactions) =
-        EventDetailViewModel(eventId, events, finance, repository, SavedStateHandle())
+        EventDetailViewModel(eventId, events, finance, repository) { draftsDropped++ }
 
     /** Holds back the links of an event, which [FakeTransactionRepository] cannot. */
     private class HeldLinks(private val fake: FakeTransactionRepository) : TransactionRepository by fake {
@@ -92,6 +93,7 @@ class EventDetailViewModelTest {
         model.delete()
 
         assertEquals(listOf("shown"), events.deleted)
+        assertEquals(1, draftsDropped)
         assertTrue(model.deleted)
         assertNull(model.linkedTransactions)
     }

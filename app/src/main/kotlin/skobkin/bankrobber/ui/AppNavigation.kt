@@ -18,6 +18,7 @@ import skobkin.bankrobber.ui.apps.AppSelectionScreen
 import skobkin.bankrobber.ui.apps.AppSelectionViewModel
 import skobkin.bankrobber.ui.dashboard.DashboardScreen
 import skobkin.bankrobber.ui.dashboard.DashboardViewModel
+import skobkin.bankrobber.ui.detail.CommentDraftsViewModel
 import skobkin.bankrobber.ui.detail.EventDetailScreen
 import skobkin.bankrobber.ui.detail.EventDetailViewModel
 import skobkin.bankrobber.ui.detail.TransactionActions
@@ -44,8 +45,8 @@ private object Route {
     fun export(filtered: Boolean) = "export?filtered=$filtered"
 }
 
-/** Set on a notification screen that was left for a transaction while its comment was not saved. */
-internal const val UNSAVED_COMMENT = "unsavedComment"
+/** Set on a notification screen opened while another screen of the same notification was below it. */
+private const val OVER_ANOTHER = "overAnother"
 
 @Composable
 fun AppNavigation(container: AppContainer) {
@@ -54,6 +55,11 @@ fun AppNavigation(container: AppContainer) {
     // Activity scoped, so all screens share one decrypted history and one filter.
     val history: HistoryViewModel = viewModel(
         factory = viewModelFactory { initializer { HistoryViewModel(container, createSavedStateHandle()) } },
+    )
+    val drafts: CommentDraftsViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { CommentDraftsViewModel(container.events, createSavedStateHandle()) }
+        },
     )
 
     NavHost(nav, startDestination = Route.DASHBOARD) {
@@ -82,7 +88,7 @@ fun AppNavigation(container: AppContainer) {
             HistoryScreen(
                 model = history,
                 onBack = { nav.from(entry) { popBackStack() } },
-                onOpen = { id -> nav.from(entry) { navigate(Route.event(id)) } },
+                onOpen = { id -> nav.from(entry) { openEvent(id) } },
                 onExport = { nav.from(entry) { navigate(Route.export(true)) } },
             )
         }
@@ -96,22 +102,24 @@ fun AppNavigation(container: AppContainer) {
                             container.events,
                             container.finance,
                             container.transactions,
-                            createSavedStateHandle(),
+                            onDeleted = { drafts.edit(id, null) },
                         )
                     }
                 },
             )
             val actions = TransactionActions(
-                open = {
-                    nav.from(entry) {
-                        entry.savedStateHandle[UNSAVED_COMMENT] = model.draft != null
-                        navigate(transactionRoute(it))
-                    }
-                },
+                open = { nav.from(entry) { navigate(transactionRoute(it)) } },
                 create = { nav.from(entry) { navigate(newTransactionRoute(id)) } },
                 link = { nav.from(entry) { navigate(linkTransactionRoute(id)) } },
             )
-            EventDetailScreen(model, history, actions, onBack = { nav.from(entry) { popBackStack() } })
+            EventDetailScreen(
+                model,
+                drafts,
+                history,
+                actions,
+                overAnother = entry.savedStateHandle.get<Boolean>(OVER_ANOTHER) == true,
+                onBack = { nav.from(entry) { popBackStack() } },
+            )
         }
         composable(
             Route.EXPORT,
@@ -127,19 +135,30 @@ fun AppNavigation(container: AppContainer) {
                 model = model,
                 history = history,
                 onBack = { nav.from(entry) { popBackStack() } },
-                onOpen = { id -> nav.from(entry) { navigate(Route.event(id)) } },
+                onOpen = { id -> nav.from(entry) { openEvent(id) } },
             )
         }
         financeGraph(nav, container, context)
         transactionGraph(
             nav,
             container,
-            onEvent = { nav.navigate(Route.event(it)) },
+            onEvent = { nav.openEvent(it) },
+            keepsDraft = { entry ->
+                entry.destination.route == Route.EVENT &&
+                    drafts.isUnsaved(requireNotNull(entry.arguments?.getString("id")))
+            },
             eventPicker = { linked, onPick, onBack ->
                 HistoryScreen(history, onBack = onBack, onOpen = onPick, onExport = {}, linked = linked)
             },
         )
     }
+}
+
+private fun NavController.openEvent(id: String) {
+    // Throws if no screen of this notification is on the stack.
+    val overAnother = runCatching { getBackStackEntry(Route.event(id)) }.isSuccess
+    navigate(Route.event(id))
+    if (overAnother) checkNotNull(currentBackStackEntry).savedStateHandle[OVER_ANOTHER] = true
 }
 
 // Ignores taps that arrive while the screen is already animating away (double taps).

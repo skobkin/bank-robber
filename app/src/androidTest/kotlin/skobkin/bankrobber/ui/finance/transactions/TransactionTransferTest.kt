@@ -347,6 +347,34 @@ class TransactionTransferTest : TransactionUiTestBase() {
     }
 
     @Test
+    fun aCommentSavedAboveNoLongerStopsTheWayBackAfterTheMerge() {
+        val out = expense()
+        val into = income()
+        val event = record()
+        store(out, events = setOf(event))
+        store(into, events = setOf(event))
+        open(into)
+        tap(hasText(TITLE) and hasClickAction())
+        type("Comment", "Half typed")
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        // Saved on a second screen of the notification, so the first one has nothing left to lose.
+        tap(hasText(TITLE) and hasClickAction())
+        tap("Save comment")
+        awaitText("Saved")
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        combine("20000")
+        tap(choice("From"))
+        tap("Merge for review")
+        awaitText("From account")
+        gone(into)
+
+        tapIcon("Back")
+        awaitText("Needs review (1)")
+    }
+
+    @Test
     fun aChangeBehindThePreviewAsksForEveryChoiceAgain() {
         val out = expense()
         val into = income()

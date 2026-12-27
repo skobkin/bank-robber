@@ -51,8 +51,11 @@ import skobkin.bankrobber.ui.linkWarning
 @Composable
 fun EventDetailScreen(
     model: EventDetailViewModel,
+    drafts: CommentDraftsViewModel,
     history: HistoryViewModel,
     transactions: TransactionActions,
+    /** Another screen of this notification is below, which keeps the draft when this one is left. */
+    overAnother: Boolean,
     onBack: () -> Unit,
 ) {
     val snapshot by history.history.collectAsStateWithLifecycle()
@@ -61,25 +64,27 @@ fun EventDetailScreen(
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
-    val draft = model.draft
+    val id = model.eventId
+    val draft = drafts.text(id)
     // While the record is not available (still loading, or gone) any typed text counts as unsaved.
     val dirty = draft != null && (stored == null || draft != stored.comment.orEmpty())
     // Once storage shows the typed text there is nothing left to keep or to ask about. Compares the
     // current draft: typing may have gone on since this composition.
     LaunchedEffect(stored?.comment, draft) {
-        if (stored != null && model.draft == stored.comment.orEmpty()) {
-            model.edit(null)
+        if (stored != null && drafts.text(id) == stored.comment.orEmpty()) {
+            drafts.edit(id, null)
             confirmDiscard = false
         }
     }
     LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
     // During a save it is too late to discard the text and too early to know that it is safe.
-    val askToDiscard = { confirmDiscard = !model.saving }
-    BackHandler(enabled = dirty, onBack = askToDiscard)
+    val askToDiscard = { confirmDiscard = !drafts.isSaving(id) }
+    val guarded = dirty && !overAnother
+    BackHandler(enabled = guarded, onBack = askToDiscard)
 
     Screen(
         title = stored?.event?.appName() ?: stringResource(R.string.detail_title),
-        onBack = if (dirty) askToDiscard else onBack,
+        onBack = if (guarded) askToDiscard else onBack,
         actions = {
             if (stored != null) {
                 IconButton(onClick = { confirmDelete = true }) {
@@ -91,7 +96,7 @@ fun EventDetailScreen(
         val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
         val problem = storage.problem
         if (stored != null) {
-            EventContent(model, stored, dirty, transactions, modifier)
+            EventContent(model, drafts, stored, dirty, transactions, modifier)
         } else {
             Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 if (problem != null) StorageProblemCard(problem, onRetry = history::retry)
@@ -130,19 +135,21 @@ fun EventDetailScreen(
             confirm = stringResource(R.string.detail_discard_confirm),
             onConfirm = {
                 confirmDiscard = false
-                model.edit(null)
+                drafts.edit(id, null)
                 onBack()
             },
             onDismiss = { confirmDiscard = false },
         )
     }
     MessageDialog(model.error, model::clearError)
+    MessageDialog(R.string.failed_comment.takeIf { drafts.failed(id) }) { drafts.clearFailure(id) }
     MessageDialog(history.error, history::clearError)
 }
 
 @Composable
 private fun EventContent(
     model: EventDetailViewModel,
+    drafts: CommentDraftsViewModel,
     stored: StoredEvent,
     dirty: Boolean,
     transactions: TransactionActions,
@@ -157,18 +164,18 @@ private fun EventContent(
         item(key = "comment") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = model.draft ?: stored.comment.orEmpty(),
-                    onValueChange = model::edit,
+                    value = drafts.text(model.eventId) ?: stored.comment.orEmpty(),
+                    onValueChange = { drafts.edit(model.eventId, it) },
                     label = { Text(stringResource(R.string.detail_comment)) },
                     minLines = 2,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = model::save, enabled = dirty && !model.saving) {
+                    Button(onClick = { drafts.save(model.eventId) }, enabled = dirty && !drafts.isSaving(model.eventId)) {
                         Text(stringResource(R.string.detail_comment_save))
                     }
-                    if (model.saving) {
+                    if (drafts.isSaving(model.eventId)) {
                         Text(stringResource(R.string.detail_comment_saving))
                     } else if (dirty) {
                         Text(stringResource(R.string.detail_comment_unsaved))

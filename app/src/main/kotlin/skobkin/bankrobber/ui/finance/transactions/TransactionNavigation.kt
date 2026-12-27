@@ -8,6 +8,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
@@ -62,6 +63,8 @@ fun NavGraphBuilder.transactionGraph(
     nav: NavController,
     container: AppContainer,
     onEvent: (String) -> Unit,
+    /** True of a screen with typed text that popping it would lose. */
+    keepsDraft: (NavBackStackEntry) -> Boolean,
     /** The history as a picker: it shows what is linked already and hands back the picked one. */
     eventPicker: @Composable (linked: Set<String>, onPick: (String) -> Unit, onBack: () -> Unit) -> Unit,
 ) {
@@ -133,7 +136,7 @@ fun NavGraphBuilder.transactionGraph(
         ReplaceRelationDialog(relate)
         MessageDialog(relate.error, relate::clearError)
     }
-    mergeGraph(nav, container)
+    mergeGraph(nav, container, keepsDraft)
     composable(ATTACH) { entry ->
         val id = TransactionId(checkNotNull(entry.arguments?.getString(TRANSACTION_ID)))
         val link = linkModel(container, LinkTarget.Entry(id))

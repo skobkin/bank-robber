@@ -4,12 +4,12 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.finance.transactions.TransactionId
-import skobkin.bankrobber.ui.UNSAVED_COMMENT
 import skobkin.bankrobber.ui.from
 
 private const val STARTED = "routeStarted"
@@ -20,7 +20,11 @@ private const val MERGE = "merge/{$STARTED}/{$CHOSEN}"
 internal fun combineRoute(id: String) = "combine/$id"
 
 /** Picking the other side of a transfer, and the preview of the merge. */
-internal fun NavGraphBuilder.mergeGraph(nav: NavController, container: AppContainer) {
+internal fun NavGraphBuilder.mergeGraph(
+    nav: NavController,
+    container: AppContainer,
+    keepsDraft: (NavBackStackEntry) -> Boolean,
+) {
     composable(PICK) { entry ->
         val id = TransactionId(checkNotNull(entry.arguments?.getString(STARTED)))
         val model: MergePickViewModel = viewModel(
@@ -58,7 +62,7 @@ internal fun NavGraphBuilder.mergeGraph(nav: NavController, container: AppContai
                 nav.from(entry) {
                     // No screen of an entry may stay below, as one of them may be of the absorbed one. Only
                     // a notification with a comment typed on it ends that: the comment would be lost unasked.
-                    while (currentBackStackEntry?.savedStateHandle?.get<Boolean>(UNSAVED_COMMENT) != true) {
+                    while (currentBackStackEntry?.let(keepsDraft) != true) {
                         if (!popBackStack(DETAIL_ROUTE, inclusive = true)) break
                     }
                     navigate(transactionRoute(started.value))
