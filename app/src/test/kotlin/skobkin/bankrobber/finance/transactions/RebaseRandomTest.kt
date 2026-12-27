@@ -63,11 +63,13 @@ class RebaseRandomTest {
         }
     }
 
-    private val fields: List<(Transaction) -> Any?> = listOf(
+    private val operation: List<(Transaction) -> Any?> = listOf(
         { it.type }, { it.primary.accountId }, { it.primary.cardId }, { it.primary.money },
-        { it.destination.accountId }, { it.destination.cardId }, { it.destination.money }, { it.original },
-        { it.merchant }, { it.settlement }, { it.payee }, { it.category },
+        { it.destination.accountId }, { it.destination.cardId }, { it.destination.money },
+        { it.payee }, { it.category },
     )
+    private val original: (Transaction) -> Any? = { it.original }
+    private val fields = operation + original + listOf<(Transaction) -> Any?>({ it.merchant }, { it.settlement })
 
     /** [mover] put the booked amount into the original, and [other] corrected that same amount. */
     private fun leftBehind(base: Transaction, mover: Transaction, other: Transaction, result: Transaction): Boolean {
@@ -95,7 +97,9 @@ class RebaseRandomTest {
                 val value = field(result)
                 assertTrue("Field $index from neither: $case", value == field(mine) || value == field(theirs))
                 // A whole operation is taken from one side; everything else keeps each single change.
-                if (RebaseField.OPERATION !in rebase.conflicts) {
+                val whole = RebaseField.OPERATION in rebase.conflicts &&
+                    (field in operation || field == original && rebase.operationIncludesOriginal)
+                if (!whole) {
                     if (field(mine) == field(base)) assertTrue("Field $index lost: $case", value == field(theirs))
                     if (field(theirs) == field(base)) assertTrue("Field $index lost: $case", value == field(mine))
                 }

@@ -5,7 +5,6 @@ import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.transactions.Relation
@@ -143,6 +142,6 @@ class RelationScreensTest : TransactionUiTestBase() {
         tap(line("Its fee:"))
         awaitPart("This transaction is stored but cannot be read.")
         tapIcon("Back")
-        assertNotNull(find(purchase))
+        assertEquals(purchase, stored(purchase))
     }
 }

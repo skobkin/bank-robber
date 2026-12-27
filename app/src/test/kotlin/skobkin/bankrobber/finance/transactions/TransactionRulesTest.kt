@@ -251,6 +251,7 @@ class TransactionRulesTest {
         val income = transaction(TransactionType.INCOME, side(rubles, "1", rub, card))
         val moved = transaction(TransactionType.TRANSFER, destination = side(rubles, "1", rub, card))
         assertEquals(emptyList<SelectionProblem>(), checkSelections(moved, Associations.of(income), changed))
+        assertEquals(emptyList<SelectionProblem>(), checkSelections(income, Associations.of(moved), changed))
     }
 
     @Test

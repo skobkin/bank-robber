@@ -112,6 +112,7 @@ class MergeTest {
     fun droppingClassificationsNeedsConsent() {
         val paying = expense.copy(category = groceries, labels = listOf(travel))
         assertTrue(preview(paying, income).classifications)
+        assertTrue(preview(expense, income.copy(category = rewards)).classifications)
         assertTrue(!preview(expense, income).classifications)
         assertEquals(
             TransactionViolation.MergeChoiceMissing,

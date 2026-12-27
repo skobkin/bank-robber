@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -378,6 +380,10 @@ class TransactionTransferTest : TransactionUiTestBase() {
 
         node(hasText("From")).assertIsDisplayed()
         node(hasText("To")).assertIsDisplayed()
+        // Both at one scroll position, and unclipped, so that it does not matter what is in view.
+        val from = rule.onNode(hasText("From")).getUnclippedBoundsInRoot()
+        val to = rule.onNode(hasText("To")).getUnclippedBoundsInRoot()
+        assertTrue("next to each other: $from, $to", to.top >= from.bottom)
         node(choice("From")).assertIsNotSelected()
         tap(choice("From"))
         node(button("Merge and approve")).assertIsDisplayed()
