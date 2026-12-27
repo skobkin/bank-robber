@@ -314,7 +314,8 @@ started only for the listener never touches it.
   turns out to be on the disk counts as saved.
 - **Saved state.** So that they survive the end of the process, the app hands the input of the editor,
   with the stored transaction it started from, and the search text of the list to Android's saved state.
-  Android holds them in plain text while the screens are open; the app does not write them to disk.
+  Android holds them in plain text until these screens are left, also while the app is in the
+  background. The app does not write them to disk.
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
   transactions included; opening decrypts one of them to see that the key works. A save then creates
   a missing key, and replaces once a key that cannot be looked up or used. If records exist

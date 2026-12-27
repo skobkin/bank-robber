@@ -118,9 +118,9 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
 - To sort, filter and link, some things are **not encrypted**: among others the time and review state
   of a transaction, the random IDs of its accounts, and which transactions rest on which notifications
   or belong together. [What that reveals](docs/finance.md#what-the-clear-columns-reveal).
-- While the transaction editor or list is open, Android holds the input, the stored transaction behind
-  it and the search text in plain text, so that they survive the end of the process. The app does not
-  write them to disk.
+- Until you leave the transaction editor or list, also while the app is in the background, Android holds
+  the input, the stored transaction behind it and the search text in plain text, so that they survive
+  the end of the process. The app does not write them to disk.
 - **Also not encrypted**, but private to the app: the collection switch, the selected package names, and
   failure counters. They contain no notification content.
 - Data is excluded from backup and device transfer. Exported notifications are the only copy you can keep.
