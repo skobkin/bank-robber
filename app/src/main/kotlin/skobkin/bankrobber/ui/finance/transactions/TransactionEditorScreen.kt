@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,7 +132,9 @@ fun TransactionEditorScreen(
         }
     }
 
-    if (ready != null) EditorDialogs(model, ready, onNewCurrency)
+    if (ready != null) {
+        CompositionLocalProvider(LocalReadOnly provides ready.readOnly) { EditorDialogs(model, ready, onNewCurrency) }
+    }
     MessageDialog(model.notice, model::clearNotice)
 }
 
@@ -443,7 +446,8 @@ private fun CardButton(
         cardText(card, catalog)
     }
     val unlinked = role in model.unlinkedCards(catalog)
-    val problem = model.selectionProblems.firstOrNull { it.role == role }
+    // The account may have a problem as well, and it comes first.
+    val problem = model.selectionProblems.firstOrNull { it.role == role && it.isAboutCard() }
     val violation = model.violation?.takeIf { model.violationRole == role }?.let { violationText(it) }
     val error = when {
         problem is SelectionProblem.CardMissing -> stringResource(R.string.transaction_card_missing)

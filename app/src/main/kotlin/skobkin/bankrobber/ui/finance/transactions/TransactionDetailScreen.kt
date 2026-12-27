@@ -360,15 +360,7 @@ private fun unlinkBody(lookup: EventLookup): Int = when (lookup) {
 private fun EvidenceCard(evidence: Evidence, onOpenEvent: (String) -> Unit) {
     val lookup = evidence.lookup
     if (lookup !is EventLookup.Found) {
-        Text(
-            stringResource(
-                when (lookup) {
-                    EventLookup.Missing -> R.string.transaction_evidence_deleted
-                    EventLookup.Unreadable -> R.string.transaction_evidence_unreadable
-                    else -> R.string.transaction_evidence_unavailable
-                },
-            ),
-        )
+        Text(stringResource(missingEvidenceText(lookup)))
         return
     }
     val event = lookup.event.event

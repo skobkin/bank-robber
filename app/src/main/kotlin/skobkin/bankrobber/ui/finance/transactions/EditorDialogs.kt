@@ -87,9 +87,16 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             val packages = model.evidence.mapNotNull { (it.lookup as? EventLookup.Found)?.event?.event?.packageName }
             val suggested = suggestedInstitution(packages.toSet(), catalog)
             val current = side(ask.role).accountId
-            val accounts = accountChoices(catalog, current, suggested)
+            val accounts = accountChoices(catalog, editing.known.accounts + setOfNotNull(current), suggested)
             ListDialog(R.string.transaction_pick_account_title, model::dismiss) {
-                if (accounts.isEmpty()) Text(stringResource(R.string.transaction_no_accounts))
+                if (accounts.isEmpty()) {
+                    val none = catalog.accounts.isEmpty()
+                    Text(
+                        stringResource(
+                            if (none) R.string.transaction_no_accounts else R.string.transaction_accounts_archived,
+                        ),
+                    )
+                }
                 Option(stringResource(R.string.transaction_no_account_choice), current == null) {
                     model.pickAccount(ask.role, null)
                 }
@@ -106,7 +113,8 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                 Option(stringResource(R.string.transaction_no_card_choice), current == null) {
                     model.pickCard(ask.role, null)
                 }
-                for (card in cardChoices(catalog, side(ask.role).accountId, current)) {
+                val kept = editing.known.cards + setOfNotNull(current)
+                for (card in cardChoices(catalog, side(ask.role).accountId, kept)) {
                     Option(describeCard(card, catalog), card.id == current) { model.pickCard(ask.role, card.id) }
                 }
             }

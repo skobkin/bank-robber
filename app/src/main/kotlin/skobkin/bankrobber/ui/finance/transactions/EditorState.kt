@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.transactions.AmountField
 import skobkin.bankrobber.finance.transactions.AmountSlot
+import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.RebaseField
@@ -130,5 +131,8 @@ data class Editing(
     /** The slot waiting for a currency that is made on another screen. */
     val newCurrencyFor: AmountSlot? = null,
 ) {
+    /** What the stored record has already. That may be chosen again, archived or not. */
+    val known: Associations get() = base?.let { Associations.of(it) } ?: Associations.of()
+
     override fun toString(): String = "Editing"
 }

@@ -18,7 +18,6 @@ import skobkin.bankrobber.finance.transactions.AccountChange
 import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountField
 import skobkin.bankrobber.finance.transactions.AmountSlot
-import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.FormAmounts
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.LookupRef
@@ -81,6 +80,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /** What the editor was opened for. */
 sealed interface EditorTarget {
@@ -241,8 +241,7 @@ class TransactionEditorViewModel(
             base = record,
             revision = found.stored.revision,
             linked = found.events,
-            expanded = record.primary.cardId != null || record.destination.cardId != null || !record.original.isEmpty ||
-                listOf(record.merchant, record.description, record.notes).any { it != null },
+            expanded = record.hasDetails,
             classified = record.isClassified,
         )
     }
@@ -362,6 +361,7 @@ class TransactionEditorViewModel(
         }
         refused = null
         selectionProblems = emptyList()
+        clearViolation()
         showUnlinkedCards()
     }
 
@@ -612,10 +612,12 @@ class TransactionEditorViewModel(
 
     /** In the zone of [old], or without it in the one the phone is in. */
     private fun setTime(local: LocalDateTime, old: Occurrence?) {
-        val next = if (old == null) {
-            localOccurrence(local, zone().id, 0)
-        } else {
-            localOccurrence(local, old.zone, old.offsetSeconds)
+        fun toMinutes(time: LocalDateTime) = time.truncatedTo(ChronoUnit.MINUTES)
+        val next = when {
+            old == null -> localOccurrence(local, zone().id, 0)
+            // The dialogs show no seconds, so this was confirmed and not changed.
+            toMinutes(local) == toMinutes(old.local()) -> old
+            else -> localOccurrence(local, old.zone, old.offsetSeconds)
         }
         setOccurrence(next)
     }
@@ -812,7 +814,8 @@ class TransactionEditorViewModel(
                 base = asked.theirs,
                 revision = asked.revision,
                 start = EditorForm.of(asked.theirs, separator),
-                // What the newer version classified must not be saved unseen.
+                // What the newer version brought must not be saved unseen.
+                expanded = it.expanded || result.hasDetails,
                 classified = it.classified || result.isClassified,
             )
         }
@@ -873,8 +876,7 @@ class TransactionEditorViewModel(
 
     fun unlinkedCards(catalog: FinanceCatalog): List<SideRole> {
         val current = editing ?: return emptyList()
-        val known = current.base?.let { Associations.of(it) } ?: Associations.of()
-        return checkSelections(current.form.values, known, catalog)
+        return checkSelections(current.form.values, current.known, catalog)
             .filterIsInstance<SelectionProblem.CardNotLinked>().map { it.role }
     }
 
@@ -885,6 +887,11 @@ class TransactionEditorViewModel(
 
 internal fun SelectionProblem.isAboutCard() = this is SelectionProblem.CardMissing ||
     this is SelectionProblem.CardArchived || this is SelectionProblem.CardNotLinked
+
+/** Whether it has anything that the collapsed section of the editor hides. */
+private val Transaction.hasDetails: Boolean
+    get() = primary.cardId != null || destination.cardId != null || !original.isEmpty ||
+        listOf(merchant, description, notes).any { it != null }
 
 internal fun Transaction.amountOf(slot: AmountSlot): BigDecimal? = when (slot) {
     AmountSlot.PRIMARY -> primary.money.amount

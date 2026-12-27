@@ -237,6 +237,7 @@
     <string name="transaction_pick_account_title">Account</string>
     <string name="transaction_pick_card_title">Card</string>
     <string name="transaction_no_accounts">There are no accounts yet. Add them under Institutions and accounts.</string>
+    <string name="transaction_accounts_archived">All accounts are archived. Restore one, or its institution, under Institutions and accounts.</string>
 
     <string name="transaction_amount_no_currency_yet">The currency is missing.</string>
     <string name="transaction_amount_read_no_currency">Read as %1$s. The currency is missing.</string>

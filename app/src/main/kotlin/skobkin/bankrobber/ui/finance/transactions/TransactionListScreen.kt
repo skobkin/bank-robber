@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.finance.transactions.Issue
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.Settlement
@@ -149,8 +150,10 @@ private fun TransactionRows(
                 }
                 items(entries, key = { it.id }) { entry ->
                     val taken = linked != null && entry.id in linked
-                    // What cannot be read cannot be picked: nothing shows what it is.
-                    val pickable = linked == null || !taken && entry is TransactionEntry.Readable
+                    // What cannot be read cannot be picked: nothing shows what it is. It can be opened, unless
+                    // its ID is damaged too.
+                    val pickable =
+                        if (linked == null) isUuid(entry.id) else !taken && entry is TransactionEntry.Readable
                     val open = Modifier.fillMaxWidth()
                         .clickable(enabled = pickable, role = Role.Button) {
                             // What a tap opens, a dialog too, is not to be under the keyboard of the search.
@@ -240,7 +243,7 @@ private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) ->
                 leadingIcon = selectedMark(selected),
                 onClick = { onSelect(filter) },
                 // Counts are of everything, which next to filtered rows would mislead.
-                label = { Text(filterText(filter, model.list?.counts.orEmpty().takeUnless { model.search.active })) },
+                label = { Text(filterText(filter, model.list?.counts?.takeUnless { model.search.active })) },
                 modifier = Modifier.bringIntoViewRequester(view),
             )
         }

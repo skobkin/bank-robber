@@ -51,24 +51,28 @@ class EditorChoicesTest {
 
     @Test
     fun theSuggestedInstitutionOnlyComesFirst() {
-        val names = { suggested: InstitutionId? -> accountChoices(two, null, suggested).map { it.name } }
+        val names = { suggested: InstitutionId? -> accountChoices(two, emptySet(), suggested).map { it.name } }
 
         assertEquals(listOf("Drams", "More rubles", "Rubles", "Tenge", "Spare"), names(null))
         assertEquals(listOf("Spare", "Drams", "More rubles", "Rubles", "Tenge"), names(wallet))
     }
 
     @Test
-    fun archivedAccountsAreNotOfferedExceptTheCurrentOne() {
+    fun archivedAccountsAreNotOfferedExceptThoseTheEntryHas() {
         val archived = two.setAccountArchived(drams, true).setAccountArchived(tenge, true)
+        fun offered(kept: Set<AccountId>) = accountChoices(archived, kept, null).map { it.id }
 
-        assertEquals(listOf(drams, moreRubles, rubles, spare), accountChoices(archived, drams, null).map { it.id })
+        assertEquals(listOf(moreRubles, rubles, spare), offered(emptySet()))
+        assertEquals(listOf(drams, moreRubles, rubles, spare), offered(setOf(drams)))
+        assertEquals(listOf(drams, moreRubles, rubles, tenge, spare), offered(setOf(drams, tenge)))
     }
 
     @Test
-    fun cardsOfTheAccountComeFirstAndArchivedOnesOnlyIfChosen() {
-        assertEquals(listOf(card, other), cardChoices(two, rubles, null).map { it.id })
-        assertEquals(listOf(other), cardChoices(two.setCardArchived(card, true), rubles, null).map { it.id })
-        assertEquals(listOf(card, other), cardChoices(two.setCardArchived(card, true), rubles, card).map { it.id })
+    fun cardsOfTheAccountComeFirstAndArchivedOnesOnlyIfTheEntryHasThem() {
+        val archived = two.setCardArchived(card, true)
+        assertEquals(listOf(card, other), cardChoices(two, rubles, emptySet()).map { it.id })
+        assertEquals(listOf(other), cardChoices(archived, rubles, emptySet()).map { it.id })
+        assertEquals(listOf(card, other), cardChoices(archived, rubles, setOf(card)).map { it.id })
     }
 
     @Test

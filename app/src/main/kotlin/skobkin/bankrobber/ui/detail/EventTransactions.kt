@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,7 +32,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.ConfirmDialog
-import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.ui.finance.LocalReadOnly
 import skobkin.bankrobber.ui.finance.institutions.SectionTitle
 import skobkin.bankrobber.ui.finance.problemTitle
 import skobkin.bankrobber.ui.finance.transactions.amountsText
@@ -55,10 +56,7 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
         val problem = (finance as? FinanceState.Unavailable)?.problem
         if (problem != null) {
             Text(stringResource(problemTitle(problem)))
-            // A lost key does not come back by trying again.
-            if (problem != StorageProblem.KEY_LOST) {
-                TextButton(onClick = model::retryFinance) { Text(stringResource(R.string.retry)) }
-            }
+            TextButton(onClick = model::retryFinance) { Text(stringResource(R.string.retry)) }
             return@Column
         }
         if (model.linksFailed) {
@@ -71,14 +69,16 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
             }
         }
         if (ready == null || links == null) return@Column
-        for (entry in links) {
-            LinkedTransaction(
-                entry,
-                ready.catalog,
-                canUnlink = !ready.readOnly,
-                onOpen = dropUnlessStarted { actions.open(entry.id) },
-                onUnlink = dropUnlessStarted { unlinking = entry.id },
-            )
+        CompositionLocalProvider(LocalReadOnly provides ready.readOnly) {
+            for (entry in links) {
+                LinkedTransaction(
+                    entry,
+                    ready.catalog,
+                    canUnlink = !ready.readOnly,
+                    onOpen = dropUnlessStarted { actions.open(entry.id) },
+                    onUnlink = dropUnlessStarted { unlinking = entry.id },
+                )
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = dropUnlessStarted(block = actions.create), enabled = !ready.readOnly) {

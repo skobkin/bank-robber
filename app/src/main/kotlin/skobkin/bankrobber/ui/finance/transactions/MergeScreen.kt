@@ -200,9 +200,7 @@ private fun SideCard(title: Int, entry: MergeEntry, catalog: FinanceCatalog, mod
 @Composable
 private fun evidenceLine(lookup: EventLookup): String = when (lookup) {
     is EventLookup.Found -> lookup.event.event.appName() + "\n" + formatTime(lookup.event.event.capturedAt)
-    EventLookup.Missing -> stringResource(R.string.transaction_evidence_deleted)
-    EventLookup.Unreadable -> stringResource(R.string.transaction_evidence_unreadable)
-    else -> stringResource(R.string.transaction_evidence_unavailable)
+    else -> stringResource(missingEvidenceText(lookup))
 }
 
 @Composable

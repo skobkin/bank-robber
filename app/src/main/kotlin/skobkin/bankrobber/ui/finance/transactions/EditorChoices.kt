@@ -11,10 +11,14 @@ import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 
-/** The active accounts and the chosen one, those of [suggested] first. Nothing is chosen by that. */
-internal fun accountChoices(catalog: FinanceCatalog, current: AccountId?, suggested: InstitutionId?): List<Account> =
+/** The active accounts and those in [kept], those of [suggested] first. Nothing is chosen by that. */
+internal fun accountChoices(
+    catalog: FinanceCatalog,
+    kept: Set<AccountId>,
+    suggested: InstitutionId?,
+): List<Account> =
     catalog.accounts.values
-        .filter { it.id == current || !catalog.isArchived(it) }
+        .filter { it.id in kept || !catalog.isArchived(it) }
         .sortedWith(
             compareBy<Account>(
                 { it.institutionId != suggested },
@@ -24,10 +28,10 @@ internal fun accountChoices(catalog: FinanceCatalog, current: AccountId?, sugges
             ),
         )
 
-/** The active cards and the chosen one, those linked to [account] first. */
-internal fun cardChoices(catalog: FinanceCatalog, account: AccountId?, current: CardId?): List<Card> =
+/** The active cards and those in [kept], those linked to [account] first. */
+internal fun cardChoices(catalog: FinanceCatalog, account: AccountId?, kept: Set<CardId>): List<Card> =
     catalog.cards.values
-        .filter { it.id == current || !catalog.isArchived(it) }
+        .filter { it.id in kept || !catalog.isArchived(it) }
         .sortedWith(compareBy<Card>({ account !in it.accountIds }, { it.name.lowercase() }, { it.id.value }))
 
 internal data class SaveOption(@StringRes val label: Int, val saveAs: SaveAs)

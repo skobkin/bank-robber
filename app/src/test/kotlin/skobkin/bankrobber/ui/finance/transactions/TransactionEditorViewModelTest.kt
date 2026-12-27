@@ -23,6 +23,7 @@ import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountReading
 import skobkin.bankrobber.finance.transactions.AmountSlot
 import skobkin.bankrobber.finance.transactions.Occurrence
+import skobkin.bankrobber.finance.transactions.PartialMoney
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.RebaseField
 import skobkin.bankrobber.finance.transactions.Review
@@ -57,7 +58,9 @@ import skobkin.bankrobber.ui.finance.FakeFinanceRepository
 import skobkin.bankrobber.ui.finance.MainDispatcherRule
 import skobkin.bankrobber.ui.finance.institutions.Outcome
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 import skobkin.bankrobber.ui.stored as storedEvent
 
@@ -232,6 +235,10 @@ class TransactionEditorViewModelTest {
     @Test
     fun anEntryThatIsGoneOrUnreadableSaysSo() {
         assertEquals(EditorStatus.GONE, model(EditorTarget.Existing(TransactionId.random())).status)
+
+        val unreadable = TransactionId.random()
+        repository.unreadable += unreadable
+        assertEquals(EditorStatus.UNREADABLE, model(EditorTarget.Existing(unreadable)).status)
     }
 
     @Test
@@ -647,6 +654,23 @@ class TransactionEditorViewModelTest {
     }
 
     @Test
+    fun aDateOrTimeConfirmedUnchangedStaysExact() {
+        // The offset is one that the zone does not have by today's rules.
+        val exact = Occurrence(1_780_000_012_345, 10_800, "Asia/Yerevan")
+        val model = model(existing(complete().copy(occurrence = exact)))
+        val local = Instant.ofEpochMilli(exact.at).atOffset(ZoneOffset.ofTotalSeconds(exact.offsetSeconds))
+
+        model.openTime()
+        model.pickTime(local.hour, local.minute)
+        assertEquals(exact, model.values.occurrence)
+        assertNull(model.ask)
+        model.openDate()
+        model.pickDate(local.toLocalDate().toEpochDay())
+        assertEquals(exact, model.values.occurrence)
+        assertFalse(model.isDirty())
+    }
+
+    @Test
     fun aDateForAClearedTimeAsksForTheTimeToo() {
         val model = model()
         model.clearTime()
@@ -821,6 +845,20 @@ class TransactionEditorViewModelTest {
         model.save(SaveAs.KEEP)
         assertEquals("Mine", stored.merchant)
         assertEquals("Theirs", stored.notes)
+    }
+
+    @Test
+    fun detailsThatOnlyTheNewVersionHasAreShown() {
+        val model = model(existing(complete().copy(original = PartialMoney.NONE)))
+        assertEquals(false, model.editing?.expanded)
+        model.setSettlement(Settlement.SETTLED)
+        changeElsewhere { it.copy(original = money("10", kzt)) }
+        model.save(SaveAs.KEEP)
+
+        model.keepMine()
+
+        assertEquals(money("10", kzt), model.preview()?.original)
+        assertEquals(true, model.editing?.expanded)
     }
 
     @Test
@@ -1114,5 +1152,21 @@ class TransactionEditorViewModelTest {
 
         assertEquals(SideRole.PRIMARY, model.violationRole)
         assertTrue(model.violation != null)
+
+        // It says nothing about another account.
+        model.take(SideRole.PRIMARY, rubles)
+        assertNull(model.violation)
+    }
+
+    @Test
+    fun whatTheStoredEntryHasStaysToBeChosenAgain() {
+        val entry = complete().copy(primary = side(rubles, "500", rub, card))
+        val model = model(existing(entry))
+
+        model.takeCard(SideRole.PRIMARY, null)
+        model.take(SideRole.PRIMARY, null)
+
+        assertEquals(setOf(rubles), model.editing?.known?.accounts)
+        assertEquals(setOf(card), model.editing?.known?.cards)
     }
 }

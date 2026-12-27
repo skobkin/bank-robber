@@ -52,8 +52,13 @@ value class CurrencyId(val value: String) {
     }
 }
 
-internal fun requireUuid(value: String) =
-    require(value.length == 36 && UUID.fromString(value).toString() == value) { "Not a canonical UUID" }
+internal fun requireUuid(value: String) = require(isUuid(value)) { "Not a canonical UUID" }
+
+internal fun isUuid(value: String): Boolean = value.length == 36 && try {
+    UUID.fromString(value).toString() == value
+} catch (_: IllegalArgumentException) {
+    false
+}
 
 @Serializable
 data class Institution(
