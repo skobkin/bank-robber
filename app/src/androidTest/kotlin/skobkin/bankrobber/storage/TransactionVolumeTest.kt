@@ -239,10 +239,8 @@ class TransactionVolumeTest {
         await { model.shown?.takeIf { !it.loading } }
         for (wanted in listOf(PAGE_SIZE, 500, 2_000, ENTRIES)) {
             timed("scroll on to $wanted entries") {
-                while (onMain { model.shown?.takeIf { !it.loading }?.entries?.size ?: 0 } < wanted) {
-                    onMain { model.loadMore() }
-                    delay(5)
-                }
+                // In one go: a page that arrived in between would be followed by one too many.
+                while (onMain { model.loadUpTo(wanted) }) delay(5)
             }
             val loaded = onMain { checkNotNull(model.shown).entries.size }
             val settlement = next(newest)
@@ -254,6 +252,13 @@ class TransactionVolumeTest {
             // All that was loaded is read again, so that the place in the list stays.
             assertEquals(loaded, onMain { checkNotNull(model.shown).entries.size })
         }
+    }
+
+    /** Asks for the next page while there are fewer than [wanted], and says whether there are. */
+    private fun TransactionListViewModel.loadUpTo(wanted: Int): Boolean {
+        val missing = (shown?.takeIf { !it.loading }?.entries?.size ?: 0) < wanted
+        if (missing) loadMore()
+        return missing
     }
 
     private suspend fun measureSearchReload(oldest: TransactionId) {
