@@ -70,7 +70,12 @@ class SqliteTransactionRepository internal constructor(
     override suspend fun counts(): Map<Review, Int> = reading { db ->
         val counts = Review.entries.associateWith { 0 }.toMutableMap()
         db.rawQuery("SELECT review, COUNT(*) FROM $TRANSACTIONS GROUP BY review", null).use {
-            while (it.moveToNext()) counts[Review.valueOf(it.getString(0))] = it.getInt(1)
+            while (it.moveToNext()) {
+                // A damaged value stands between the rows of its group: it is left out, and they are added up.
+                val name = it.getString(0)
+                val review = Review.entries.find { entry -> entry.name == name } ?: continue
+                counts[review] = counts.getValue(review) + it.getInt(1)
+            }
         }
         counts
     }

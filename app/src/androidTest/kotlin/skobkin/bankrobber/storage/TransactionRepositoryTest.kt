@@ -930,6 +930,22 @@ class TransactionRepositoryTest {
     // Rows that cannot be read.
 
     @Test
+    fun aDamagedReviewStateHidesOnlyItsOwnRow() = test {
+        val app = stocked()
+        val ids = List(3) { app.add(expense(occurrence = at(it * 1_000L))).transaction.id }
+        database {
+            // The app cannot write such a value, but storage can turn one into it.
+            it.execSQL("PRAGMA ignore_check_constraints = 1")
+            it.execSQL("UPDATE transactions SET review = 'DRAFU' WHERE id = ?", arrayOf(ids[1].value))
+        }
+        app.finance.retry()
+
+        assertEquals(Review.entries.associateWith { if (it == Review.DRAFT) 2 else 0 }, app.transactions.counts())
+        assertEquals(3, app.entries().size)
+        assertEquals(TransactionLookup.Unreadable, app.transactions.find(ids[1]))
+    }
+
+    @Test
     fun aBadRowHidesOnlyItselfAndIsNotEdited() = test {
         val app = stocked()
         val good = app.add(expense("1", occurrence = at(9_000_000_000_000)))

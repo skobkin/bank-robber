@@ -50,8 +50,10 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
         if (current.readOnly) throw ReadOnlyCatalogException()
         val catalog = transform(current.catalog)
         if (catalog != current.catalog) {
-            requireUnused(store.database(), current.catalog, catalog)
-            store.reloadingOnFailure { save(current.catalog, catalog) }
+            store.reloadingOnFailure {
+                writing { requireUnused(store.database(), current.catalog, catalog) }
+                save(current.catalog, catalog)
+            }
             store.publish(catalog)
             store.changed()
         }

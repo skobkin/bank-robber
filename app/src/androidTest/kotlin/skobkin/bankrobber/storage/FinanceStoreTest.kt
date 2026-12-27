@@ -3,6 +3,7 @@ package skobkin.bankrobber.storage
 import android.content.Context
 import android.database.Cursor
 import android.database.DatabaseErrorHandler
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
@@ -39,6 +40,7 @@ import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.model.NotificationText
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import kotlin.random.Random
 
@@ -443,6 +445,30 @@ class FinanceStoreTest {
         assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
         assertEquals(0, source.created)
         assertEquals(before, rows("transactions"))
+    }
+
+    /** Which index the store asks for a transaction is up to SQLite, so all of them are damaged. */
+    @Test
+    fun damagedIndexesOfTheTransactionsDoNotLockTheCatalog() = test {
+        val repository = opened()
+        repository.update(::sample)
+        addTransaction(RecordCipher(checkNotNull(keys.find())))
+        repository.close()
+        val (size, roots) = database { db ->
+            val indexes = "SELECT rootpage FROM sqlite_master WHERE type = 'index' AND tbl_name = 'transactions'"
+            DatabaseUtils.longForQuery(db, "PRAGMA page_size", null) to db.dump(indexes).map(String::toLong)
+        }
+        assertTrue(roots.isNotEmpty())
+        RandomAccessFile(file, "rw").use {
+            for (root in roots) {
+                it.seek((root - 1) * size)
+                it.write(ByteArray(size.toInt()))
+            }
+        }
+
+        repository.retry()
+
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
     }
 
     @Test

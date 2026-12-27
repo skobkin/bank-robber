@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.RuleViolation
 import java.io.Closeable
 import java.io.File
 import javax.crypto.AEADBadTagException
@@ -99,10 +100,12 @@ internal class FinanceStore(
 
     /**
      * Runs a change. A commit that failed may have reached the disk, so after a failure only the disk
-     * knows the state, and everything is read again.
+     * knows the state, and everything is read again. A change that a rule forbids was never begun.
      */
     suspend fun <T> reloadingOnFailure(change: suspend () -> T): T = try {
         change()
+    } catch (e: RuleViolation) {
+        throw e
     } catch (e: Exception) {
         reload()
         throw e
@@ -163,8 +166,13 @@ internal class FinanceStore(
      * empty catalog would not tell. A bad record says nothing about the key, so a few may be tried.
      */
     private suspend fun probeKeyOnTransactions(db: SQLiteDatabase) {
-        val rowIds = db.query(TRANSACTIONS, arrayOf("rowid"), null, null, null, null, null, "$PROBES").use {
-            buildList { while (it.moveToNext()) add(it.getLong(0)) }
+        val rowIds: List<Long> = try {
+            db.query(TRANSACTIONS, arrayOf("rowid"), null, null, null, null, null, "$PROBES").use {
+                buildList { while (it.moveToNext()) add(it.getLong(0)) }
+            }
+        } catch (_: SQLiteException) {
+            // Nor does a damaged page say anything about it. The catalog is read next and needs the key too.
+            return
         }
         for (rowId in rowIds) {
             val (id, payload) = sealedTransaction(db, rowId) ?: continue
