@@ -101,8 +101,14 @@ abstract class FinanceUiTest {
     }
 
     protected fun tap(matcher: SemanticsMatcher) {
-        val target = node(matcher)
+        var target = node(matcher)
         awaitStill(target)
+        // The keyboard may have come up late and covered it: a tap there would go to the keyboard.
+        var tries = 0
+        while (!isWhole(target) && tries++ < COVERED_TRIES) {
+            target = node(matcher)
+            awaitStill(target)
+        }
         target.performClick()
         rule.waitForIdle()
     }
@@ -123,6 +129,13 @@ abstract class FinanceUiTest {
             }
             now - since >= STILL
         }
+    }
+
+    /** Not cut off by the window or by what it scrolls in, so that its middle can be tapped. */
+    private fun isWhole(node: SemanticsNodeInteraction): Boolean {
+        val found = node.fetchSemanticsNode()
+        val shown = found.boundsInWindow
+        return shown.height >= found.size.height - 1f && shown.width >= found.size.width - 1f
     }
 
     /** A button or row, outside of dialogs. */
@@ -173,5 +186,6 @@ abstract class FinanceUiTest {
         const val FINANCE = "Institutions and accounts"
         const val TIMEOUT = 15_000L
         private const val STILL = 100L
+        private const val COVERED_TRIES = 3
     }
 }
