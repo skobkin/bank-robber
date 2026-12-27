@@ -206,9 +206,9 @@ Merging makes one transfer of an expense and an income, for example when both ba
 movement. The preview shows both, and where they disagree on time, settlement, original amount,
 merchant text or description, one value has to be chosen. Nothing is preselected.
 
-The transaction the merge was started from keeps its ID. It gets the notifications and relations of both,
-the notes of both, and a record of the IDs merged into it, earlier merges included. It goes to review,
-or is approved if nothing is missing.
+The transaction the merge was started from keeps its ID. It gets the notifications and related operations
+of both, the notes of both, and a record of the IDs merged into it, earlier merges included. It goes to
+review or, on request, is approved if nothing is missing.
 
 **A merge cannot be undone.** The other transaction is deleted, and so are the classifications of
 both, the values that were not chosen and the former review states.
@@ -245,13 +245,16 @@ place.
 ### Notifications as evidence
 
 A transaction can rest on any number of notifications, and a notification can support several
-transactions. A link holds only the ID of the event: the text stays where it is recorded, and is shown
-from there.
+transactions. A link holds only the ID under which the notification is recorded: its text stays there,
+and is shown from there.
 
-Deleting a transaction removes its links and relations. The notifications and the other transactions
-stay. Deleting a notification, or all of them, leaves the transactions and their links: the
-transaction then says that the notification was deleted. The confirmation says how many transactions
-are linked, if that is known. Unlinking removes only the link.
+Deleting a transaction removes its links to notifications and to related operations. The
+notifications and the other transactions stay. Deleting a notification, or all of them, leaves the
+transactions and their links: the transaction then says that the notification was deleted. The
+confirmation says how many transactions are linked, if that is known.
+
+Unlinking, from the transaction or from the notification, removes only the link. From the transaction
+it also works for a notification that was deleted or cannot be read.
 
 ## Storage
 
@@ -275,8 +278,9 @@ started only for the listener never touches it.
 - **Binding.** Payloads use AES-GCM with the entity type and ID as associated data, so a payload moved
   to another row or table does not decrypt. The payload repeats the references, and of a transaction
   the review state and time too; a row whose clear columns disagree with it counts as unreadable.
-  The rows of `card_accounts`, `transaction_events` and `transaction_relations` and the revision are
-  not authenticated.
+  The rows of `card_accounts` are not authenticated by themselves, but the payload of a card repeats
+  its links, and a card whose rows differ is unreadable. The rows of `transaction_events` and
+  `transaction_relations` and the revision are not authenticated.
 - **Integrity.** Foreign keys are switched on at every open and all of them restrict. Links between
   cards and accounts carry the institution, which makes a link across institutions impossible in the
   database as well. A transaction refers to its account together with its currency, so the database
@@ -295,7 +299,9 @@ started only for the listener never touches it.
   Readable records are not checked against the rules for input again: they are authenticated, and a
   rule made stricter later must not lock existing data.
 - **Lists.** Transactions are read in pages. Review state, account and dates are filtered on the clear
-  columns; type, settlement and text after decryption, so there is no plaintext index.
+  columns; type, settlement and text after decryption, so there is no plaintext index. A search and
+  the merge picker over thousands of transactions may therefore take seconds on a phone; this was not
+  measured on one.
 - **Damaged transactions.** A transaction that cannot be read affects only itself. It is listed as
   such, kept, and cannot be edited, merged or deleted. The accounts, cards and currencies named in its
   clear columns stay protected. A search by type, settlement or text cannot look into it and says so.
@@ -305,8 +311,10 @@ started only for the listener never touches it.
   ways, one value has to be chosen; if the parts would not fit together, type, sides and
   classifications are chosen as one. Linking and relating add to sets and need no revision.
 - **Failed commits.** After a failed commit everything is read again. A change of a transaction that
-  turns out to be on the disk counts as saved. Unsaved input of the editor is kept in Android's saved
-  state, so it survives the end of the process.
+  turns out to be on the disk counts as saved.
+- **Saved state.** So that they survive the end of the process, the app hands the input of the editor,
+  with the stored transaction it started from, and the search text of the list to Android's saved state.
+  Android holds them in plain text while the screens are open; the app does not write them to disk.
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
   transactions included; opening decrypts one of them to see that the key works. A save then creates
   a missing key, and replaces once a key that cannot be looked up or used. If records exist
@@ -314,14 +322,17 @@ started only for the listener never touches it.
   confirmation, to erase the financial data and start over. Erasing leaves the events alone.
 - **Database that cannot be opened.** A corrupt or unusable file is reported like one that cannot
   be read, and can be erased after a confirmation. A full disk, an I/O error, a read-only file or a
-  lock is reported as storage that cannot be written, which offers no erase.
+  lock is reported as storage that cannot be written, which offers no erase. If it stays that way, the
+  only way out is "Clear storage" in the Android settings, which deletes the recorded notifications
+  too.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
   between them, and rewrites no existing row. An older version of the app cannot open the file.
   Building the new index reads all accounts, so a file with a physically damaged page there cannot be
   upgraded: it stays unchanged, and only 0.2.0 can read it.
 
-A stored transaction is only readable while it passes the rules for transactions unchanged. Without a
-migration those rules and limits may therefore only be loosened.
+Transactions are treated differently from catalog records here: a stored transaction is only readable
+while it passes the rules for transactions unchanged. Without a migration those rules and limits may
+therefore only be loosened.
 
 ### What the clear columns reveal
 
@@ -334,7 +345,7 @@ IDs belong together, and about the transactions:
 - some meaning, although the type is encrypted: two accounts mean a transfer, an original currency
   suggests a foreign purchase, and a relation says outright that one transaction is a fee, refund or
   reversal of another, which also hints at its direction;
-- which transactions rest on notifications, and on which event IDs.
+- which transactions rest on notifications, and on which of the recorded ones, by their IDs.
 
 Not revealed are amounts, names, currency codes, card digits, packages, texts, settlement and
 classifications. The size of a payload hints at how much it holds.
@@ -342,8 +353,8 @@ classifications. The size of a payload hints at how much it holds.
 ### For later phases
 
 The catalog is small, so it is held in memory as a whole. Transactions are read row by row and must
-not become part of `FinanceCatalog` or of its load-and-compare update. IDs of external services
-never take the place of the UUIDs. To pass transactions on, the revision tells what changed, and a
-merged transaction names what it absorbed; a deleted transaction leaves no trace, so deleting one
-that was passed on will need a record of its own. Classification lists come in through
-`LookupSource` only.
+not become part of `FinanceCatalog` or of its load-and-compare update. Reading a list again after a
+change takes time in proportion to the loaded rows. IDs of external services never take the place of
+the UUIDs. To pass transactions on, the revision tells what changed, and a merged transaction names
+what it absorbed; a deleted transaction leaves no trace, so deleting one that was passed on will
+need a record of its own. Classification lists come in through `LookupSource` only.

@@ -33,7 +33,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
 ```
 
 - **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
-  deletes all data. Export your events before an update to be safe.
+  deletes all data. Export your notifications before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
 - **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.2.0 cannot open
   the financial data of 0.3.0: it says that the data cannot be read and offers "Erase financial data".
@@ -64,8 +64,8 @@ which Gradle uninstalls afterwards; the collecting app and its data are not touc
 3. **Turn collection on** with the switch on the dashboard.
 
 If the dashboard shows the listener as not connected although access is granted, turn notification
-access off and on again, or reboot. In the history you can comment on events, for example with what the
-transaction really was, and delete them.
+access off and on again, or reboot. In the history you can comment on notifications, for example with what
+the transaction really was, and delete them.
 
 ### Describe your finances
 
@@ -83,7 +83,8 @@ See [docs/finance.md](docs/finance.md) for its rules and storage.
 Add one under "Transactions" on the dashboard, or with "Create transaction" on a notification in the
 history, which fills in the time and links the notification. Save it as a draft or send it to review,
 and approve it once nothing is missing. Two transactions can be merged into a transfer, which cannot be
-undone, or related as fee, refund or reversal. The list can be searched and filtered.
+undone, or related as fee, refund or reversal. The list can be searched and filtered; with thousands
+of transactions a search or a merge may take seconds on a phone, which was not measured on one.
 **Transactions cannot be exported yet.**
 
 ### Export
@@ -110,18 +111,23 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
 
 ## Data and security
 
-- Events with their comments, and the financial data (catalog, transactions and their links), are
+- Recorded notifications with their comments, and the financial data (catalog and transactions), are
   encrypted with AES-GCM in two separate databases, each with its own non-exportable Android Keystore
   key. Clearing or losing one does not affect the other: transactions stay when their notifications
   are deleted, without the source text.
-- To sort and filter, some of a transaction is **not encrypted**: among other things its time, review
-  state and the random IDs of its accounts.
-  [What that reveals](docs/finance.md#what-the-clear-columns-reveal).
+- To sort, filter and link, some things are **not encrypted**: among others the time and review state
+  of a transaction, the random IDs of its accounts, and which transactions rest on which notifications
+  or belong together. [What that reveals](docs/finance.md#what-the-clear-columns-reveal).
+- While the transaction editor or list is open, Android holds the input, the stored transaction behind
+  it and the search text in plain text, so that they survive the end of the process. The app does not
+  write them to disk.
 - **Also not encrypted**, but private to the app: the collection switch, the selected package names, and
   failure counters. They contain no notification content.
-- Data is excluded from backup and device transfer. Exported events are the only copy you can keep.
+- Data is excluded from backup and device transfer. Exported notifications are the only copy you can keep.
 - **If a key is lost, its data is unreadable for good.** The app reports it and never replaces a key
   while it still protects data; you decide when to erase the data and start over. Damaged records in
   the catalog make it and the transactions read-only; a damaged transaction affects only itself.
+- If the financial storage cannot be written for good, the app offers no erase. The only way out is
+  "Clear storage" in the Android settings, which deletes the recorded notifications too.
 - This is a debug build: anyone with ADB access to the phone can read the app's data. Keep USB
   debugging off when you do not need it.
