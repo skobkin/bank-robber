@@ -41,9 +41,11 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
             container.processing.change { ProcessingSettings(default = ProcessingMode.PREPARE) }
         }
         awaitThat { (container.processing.state.value as? ProcessingState.Ready)?.switching == false }
-        // Until the processor is at rest it may take up what is appended without a signal.
-        Thread.sleep(AT_REST)
+        rest()
     }
+
+    /** Until the processor is at rest it may take up what is appended without a signal. */
+    protected fun rest() = Thread.sleep(AT_REST)
 
     protected fun saveRules(rules: List<Rule>) = runBlocking {
         container.rules.open()

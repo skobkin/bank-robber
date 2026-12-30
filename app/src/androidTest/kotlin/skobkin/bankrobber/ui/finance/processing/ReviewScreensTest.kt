@@ -143,6 +143,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         processingOn()
         // A reset goes by what was looked at; with nothing of that it has nothing to say of the rest.
         awaitState(capture(notification(2)), DecisionState.DONE)
+        rest()
         val events = listOf(append(notification(14)), append(notification(22)), append(notification(27)))
         // Unreadable settings and a reset leave what was never looked at to the owner.
         changeDatabase { it.execSQL("UPDATE processing SET payload = x'0102'") }
@@ -176,12 +177,12 @@ class ReviewScreensTest : ReviewUiTestBase() {
         awaitText("Recorded around a switch")
         await(hasText("DEMO TEL", substring = true))
         screenshot("uncertain-list")
-        open("iBank.Games")
+        open("Demo Bank")
         awaitText("It was recorded while processing was being switched, so it was not prepared by itself.")
         screenshot("uncertain-item")
         tap("Dismiss")
         awaitThat { state(events[0]) == DecisionState.DONE }
-        awaitGone(hasText("iBank.Games", substring = true))
+        awaitGone(hasText("Demo Bank", substring = true))
 
         tap("Leave all for manual use")
         await(hasText("2 notifications are taken off this list", substring = true))
