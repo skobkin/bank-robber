@@ -1205,8 +1205,9 @@ class ProcessorTest {
         override suspend fun resetToOff() = Unit
         override suspend fun lookForMissed() = Unit
         override suspend fun ignoreMissed() = Unit
-        override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long) = Unit
-        override suspend fun dismiss(eventIds: Set<String>) = Unit
+        override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long, asItem: Boolean) =
+            Unit
+        override suspend fun dismiss(eventIds: Set<String>, asItem: Boolean) = Unit
         override suspend fun leaveAllUncertain() = Unit
         override suspend fun leaveWaiting(eventIds: Set<String>) = Unit
         override suspend fun markHandled(eventId: String?) = Unit

@@ -874,11 +874,11 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         }
     }
 
-    private suspend fun Open.assertRefused(shown: Set<String>, target: TransactionId) {
+    private suspend fun Open.assertRefused(shown: Set<String>, target: TransactionId, asItem: Boolean = true) {
         val before = written()
         for (action in listOf<suspend () -> Unit>(
-            { processing.linkEvidence(shown, target, 1) },
-            { processing.dismiss(shown) },
+            { processing.linkEvidence(shown, target, 1, asItem) },
+            { processing.dismiss(shown, asItem) },
         )) {
             val refused = runCatching { action() }.exceptionOrNull()
             assertTrue("$refused", refused is ItemChangedException)
@@ -924,6 +924,90 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
 
         assertStates(first to DecisionState.DONE, later to DecisionState.TASK)
         open.assertRefused(setOf(first.id, later.id), target)
+    }
+
+    @Test
+    fun aShownItemWithNothingLeftOpenIsRefusedButTakesEvidenceOnPurpose() = test {
+        val open = started()
+        val first = open.record(22)
+        val later = updates(first).take(2).map { open.record(it) }
+        open.run()
+        val target = open.one(first).id
+        later.forEach { open.save(open.proposal(it), it) }
+        val shown = later.map { it.id }.toSet()
+
+        open.assertRefused(shown, target)
+
+        open.processing.linkEvidence(shown, target, 1)
+        assertEquals(5, links().size)
+    }
+
+    @Test
+    fun aShownItemIsRefusedWithoutATaskAndActedOnWhileItIsAsShown() = test {
+        for (dismissed in listOf(false, true)) {
+            fresh()
+            val open = started()
+            val first = open.record(22)
+            val later = updates(first).take(2).map { open.record(it) }
+            open.run()
+            val target = open.one(first).id
+            val third = open.record(updates(first)[2])
+            open.walk()
+            val shown = later.map { it.id }.toSet()
+            open.assertRefused(shown, target, asItem = false)
+            open.assertRefused(shown, target)
+            open.run()
+            // A settled one is not an item, though it shares the post.
+            open.assertRefused(setOf(first.id), target)
+
+            val all = shown + third.id
+            if (dismissed) {
+                open.processing.dismiss(all, asItem = true)
+            } else {
+                open.processing.linkEvidence(all, target, 1, asItem = true)
+            }
+
+            assertEquals(mapOf(DecisionState.DONE to 4), open.ready.counts)
+            assertEquals(if (dismissed) 1 else 4, links().size)
+        }
+    }
+
+    @Test
+    fun anUncertainOneSettledMeanwhileIsRefused() = test {
+        val open = stocked()
+        faults[commits + 2] = Fault.FAILS_INSTEAD
+        open.switch(on())
+        val events = List(2) { open.record(clone(SyntheticReplay.line(22), it * 60_000L)) }
+        open.walk()
+        assertStates(events[0] to DecisionState.UNCERTAIN, events[1] to DecisionState.UNCERTAIN)
+        val target = open.save(open.proposal(events[0])).transaction.id
+
+        open.processing.dismiss(setOf(events[1].id), asItem = true)
+        open.transactions.link(target, events[0].id)
+
+        for (event in events) open.assertRefused(setOf(event.id), target)
+    }
+
+    /** What no review screen does: the owner adds a notification to a transaction on purpose. */
+    @Test
+    fun evidenceOnPurposeIsTakenFromANotificationThatIsNoItem() = test {
+        val open = started()
+        val done = open.record(22)
+        open.run()
+        val target = open.one(done).id
+        val other = open.save(open.proposal(done)).transaction.id
+        val waiting = List(2) { open.record(clone(SyntheticReplay.line(22), (it + 1) * 3_600_000L)) }
+        open.walk()
+        val unwalked = List(2) { open.record(clone(SyntheticReplay.line(22), (it + 3) * 3_600_000L)) }
+        assertStates(done to DecisionState.DONE, waiting[0] to DecisionState.WAITING, waiting[1] to DecisionState.WAITING)
+
+        open.transactions.link(other, done.id)
+        open.transactions.link(other, waiting[0].id)
+        open.transactions.link(other, unwalked[0].id)
+        open.processing.linkEvidence(setOf(waiting[1].id), target, 1)
+        open.processing.linkEvidence(setOf(unwalked[1].id), target, 1)
+
+        assertEquals(6, links().size)
     }
 
     @Test

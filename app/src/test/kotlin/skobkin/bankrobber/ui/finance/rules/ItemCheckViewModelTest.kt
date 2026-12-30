@@ -124,6 +124,7 @@ class ItemCheckViewModelTest {
         model.dismiss()
 
         assertEquals(listOf("dismiss [${first.id}, ${second.id}]"), processing.calls)
+        assertEquals(listOf(true), processing.asItems)
         assertTrue(model.leave)
     }
 
@@ -139,6 +140,7 @@ class ItemCheckViewModelTest {
         model.link()
 
         assertEquals(listOf("link [${second.id}] ${target.id} 1"), processing.calls)
+        assertEquals(listOf(true), processing.asItems)
         assertTrue(model.leave)
     }
 
@@ -209,6 +211,21 @@ class ItemCheckViewModelTest {
             assertFalse(model.leave)
             processing.links = { emptyList() }
         }
+    }
+
+    @Test
+    fun `an item that the store refuses as changed is shown again`() {
+        update()
+        val model = model()
+        // Settled between the check and the write.
+        processing.failure = ItemChangedException()
+        processing.alerts = listOf(second.id)
+
+        model.dismiss()
+
+        assertEquals(R.string.review_changed, model.notice)
+        assertEquals(listOf(second.id), model.item.alerts.map { it.eventId })
+        assertFalse(model.leave)
     }
 
     @Test
@@ -302,6 +319,7 @@ class ItemCheckViewModelTest {
         model.dismiss()
 
         assertEquals(listOf("dismiss [${first.id}]"), processing.calls)
+        assertEquals(listOf(true), processing.asItems)
         assertTrue(model.leave)
     }
 

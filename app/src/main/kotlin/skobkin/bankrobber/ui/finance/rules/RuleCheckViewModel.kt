@@ -216,7 +216,7 @@ class RuleCheckViewModel(
     fun link() {
         val to = target ?: return
         val open = (check as? CheckState.Ready)?.checked?.item?.open ?: return
-        decide { processing?.linkEvidence(open, TransactionId(to.id), to.stored.revision) }
+        decide { processing?.linkEvidence(open, TransactionId(to.id), to.stored.revision, asItem = true) }
     }
 
     fun dismiss() {
@@ -226,7 +226,7 @@ class RuleCheckViewModel(
             else -> null
         }
         if (open.isNullOrEmpty()) return
-        decide { processing?.dismiss(open) }
+        decide { processing?.dismiss(open, asItem = true) }
     }
 
     /** For a row that cannot be read, which has no other way out. */

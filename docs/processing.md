@@ -94,7 +94,8 @@ What you can do:
 - **Enter by hand**, or **Dismiss**, which closes the item without a transaction.
 
 Updates of one notification make one item that lists them oldest first, with changed lines marked.
-Linking and dismissing act on all open ones. Creating acts on one, the newest unless you choose with
+Linking and dismissing act on all open ones; if one was settled or another arrived since the item was shown,
+nothing is done and the item is shown again. Creating acts on one, the newest unless you choose with
 **Create from this one**, and the others stay.
 
 If you save a new transaction from a notification that got a transaction in the meantime, the editor asks

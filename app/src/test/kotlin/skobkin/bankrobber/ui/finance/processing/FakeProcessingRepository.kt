@@ -80,10 +80,18 @@ class FakeProcessingRepository : ProcessingRepository {
         put(it, DecisionState.DONE, (rows[it] as? DecisionLookup.Found)?.decision ?: Decision())
     }
 
-    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long) =
-        act("link ${eventIds.sorted()} ${target.value} $revision") { end(eventIds) }
+    /** The last argument of each link and dismissal. */
+    val asItems = mutableListOf<Boolean>()
 
-    override suspend fun dismiss(eventIds: Set<String>) = act("dismiss ${eventIds.sorted()}") { end(eventIds) }
+    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long, asItem: Boolean) {
+        asItems += asItem
+        act("link ${eventIds.sorted()} ${target.value} $revision") { end(eventIds) }
+    }
+
+    override suspend fun dismiss(eventIds: Set<String>, asItem: Boolean) {
+        asItems += asItem
+        act("dismiss ${eventIds.sorted()}") { end(eventIds) }
+    }
 
     override suspend fun leaveAllUncertain() = act("leave all") {
         end(rows.filterValues { (it as? DecisionLookup.Found)?.state == DecisionState.UNCERTAIN }.keys.toSet())

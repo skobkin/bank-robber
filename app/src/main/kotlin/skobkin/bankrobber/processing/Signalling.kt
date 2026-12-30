@@ -21,10 +21,11 @@ class SignallingProcessing(
 
     override suspend fun ignoreMissed() = switching { processing.ignoreMissed() }
 
-    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long) =
-        switching { processing.linkEvidence(eventIds, target, revision) }
+    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long, asItem: Boolean) =
+        switching { processing.linkEvidence(eventIds, target, revision, asItem) }
 
-    override suspend fun dismiss(eventIds: Set<String>) = switching { processing.dismiss(eventIds) }
+    override suspend fun dismiss(eventIds: Set<String>, asItem: Boolean) =
+        switching { processing.dismiss(eventIds, asItem) }
 
     override suspend fun leaveAllUncertain() = switching { processing.leaveAllUncertain() }
 

@@ -234,14 +234,19 @@ class SqliteProcessingRepository internal constructor(
     override suspend fun commit(eventId: String, evaluation: Evaluation, inputs: EvaluationInputs): Committed =
         decisions.commit(eventId, evaluation, inputs)
 
-    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long) = locked { db ->
+    override suspend fun linkEvidence(
+        eventIds: Set<String>,
+        target: TransactionId,
+        revision: Long,
+        asItem: Boolean,
+    ) = locked { db ->
         if (store.ready().readOnly) throw ReadOnlyCatalogException()
-        requireWholeItems(db, eventIds)
+        requireWholeItems(db, eventIds, asItem)
         transactions.addEvidence(db, target, revision, eventIds)
     }
 
-    override suspend fun dismiss(eventIds: Set<String>) = locked { db ->
-        requireWholeItems(db, eventIds)
+    override suspend fun dismiss(eventIds: Set<String>, asItem: Boolean) = locked { db ->
+        requireWholeItems(db, eventIds, asItem)
         finish(db, eventIds, Decision.DISMISSED) { it != DecisionState.DONE }
     }
 
@@ -393,12 +398,22 @@ class SqliteProcessingRepository internal constructor(
         return Component(open, named - open - eventIds)
     }
 
-    /** An item is acted on as it was shown: with a task among [eventIds], none of its open ones is left out. */
-    private suspend fun requireWholeItems(db: SQLiteDatabase, eventIds: Set<String>) {
+    /**
+     * An item is acted on as it was shown: with a task among [eventIds], these are exactly its open ones. With
+     * [asItem] and no task left, they can only be the one notification that is still uncertain.
+     */
+    private suspend fun requireWholeItems(db: SQLiteDatabase, eventIds: Set<String>, asItem: Boolean) {
         val tasks = eventIds.filterTo(mutableSetOf()) {
             (store.readDecision(db, it) as? DecisionLookup.Found)?.state == DecisionState.TASK
         }
-        if (tasks.isNotEmpty() && !eventIds.containsAll(component(db, tasks).open)) throw ItemChangedException()
+        val asShown = when {
+            tasks.isNotEmpty() -> component(db, tasks).open == eventIds
+            !asItem -> true
+            else -> eventIds.singleOrNull()?.let {
+                (store.readDecision(db, it) as? DecisionLookup.Found)?.state == DecisionState.UNCERTAIN
+            } == true
+        }
+        if (!asShown) throw ItemChangedException()
     }
 
     /** Ends the rows of [eventIds] that are in a state that [applies], in one commit. */

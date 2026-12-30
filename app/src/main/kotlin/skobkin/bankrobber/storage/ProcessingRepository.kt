@@ -169,12 +169,15 @@ interface ProcessingRepository {
 
     /**
      * Links the events to the transaction [target] at [revision] without changing a value of it, all of
-     * them or none. [TargetChangedException], [ItemChangedException].
+     * them or none. [TargetChangedException], [ItemChangedException]. [asItem] as for [dismiss].
      */
-    suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long)
+    suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long, asItem: Boolean = false)
 
-    /** [ItemChangedException] if an item of these has grown since. */
-    suspend fun dismiss(eventIds: Set<String>)
+    /**
+     * [ItemChangedException] if an item of these has grown or shrunk since. [asItem] says that they are the
+     * open notifications of an item as it was shown, so that also a settled one is refused.
+     */
+    suspend fun dismiss(eventIds: Set<String>, asItem: Boolean = false)
 
     suspend fun leaveAllUncertain()
 
