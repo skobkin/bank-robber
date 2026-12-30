@@ -1,6 +1,5 @@
 package skobkin.bankrobber.ui.finance.processing
 
-import android.database.sqlite.SQLiteDatabase
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
@@ -12,8 +11,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
@@ -22,30 +23,49 @@ import skobkin.bankrobber.storage.EventsUnavailableException
 import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.ProcessingRepository
 import skobkin.bankrobber.storage.ProcessingState
-import skobkin.bankrobber.storage.SqliteFinanceRepository
 import skobkin.bankrobber.ui.BankRobberTheme
 import skobkin.bankrobber.ui.dashboard.DashboardScreen
 import skobkin.bankrobber.ui.dashboard.DashboardViewModel
+import java.io.File
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ProcessingScreenTest : ProcessingUiTestBase() {
-    @Test
-    fun lookingAtTheDashboardCreatesNoFinancialData() {
-        // Processing was never set up, so that nothing else has a reason to open the data.
-        val file = FinanceStore.databaseFile(app)
-        runBlocking { (container.finance as SqliteFinanceRepository).close() }
-        SQLiteDatabase.deleteDatabase(file)
-
-        // A new screen, which says Off only after it has looked.
+    /** How often a new dashboard with [file] as the financial data had opened processing once it said Off. */
+    private fun opensByDashboard(file: File): Int {
+        var opens = 0
+        val recording = object : ProcessingRepository by container.processing {
+            override suspend fun open() {
+                opens++
+                container.processing.open()
+            }
+        }
+        val watched = with(container) {
+            AppContainer(
+                settings, events, finance, transactions, rules, listener, issues, lookups, recording, processor,
+            )
+        }
+        // A new screen, which says Off only after it has looked for the file.
         rule.runOnUiThread {
-            val model = DashboardViewModel(container, file)
+            val model = DashboardViewModel(watched, file)
             rule.activity.setContent { BankRobberTheme { DashboardScreen(model, {}, {}, {}, {}, {}, {}, {}, {}) } }
         }
-
         await(hasText(TITLE) and hasText("Off"))
         rule.waitForIdle()
-        assertFalse(file.exists())
+        return opens
+    }
+
+    @Test
+    fun lookingAtTheDashboardWithoutFinancialDataDoesNotOpenIt() {
+        val missing = File(app.noBackupFilesDir, "no-finance.db")
+
+        assertEquals(0, opensByDashboard(missing))
+        assertFalse(missing.exists())
+    }
+
+    @Test
+    fun theDashboardOpensTheFinancialDataThatIsThere() {
+        assertTrue(opensByDashboard(FinanceStore.databaseFile(app)) > 0)
     }
 
     @Test
