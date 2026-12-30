@@ -42,7 +42,7 @@
     <string name="processing_missed_ignore_body">They are not searched for again. They stay in the history, where you can check them by hand.</string>
 
     <string name="processing_default_title">Default</string>
-    <string name="processing_default_body">Only notifications recorded from now on are prepared, and nothing is approved without you.</string>
+    <string name="processing_default_body">Only notifications recorded after it is turned on are prepared, and nothing is approved without you.</string>
     <string name="processing_mode_off">Off</string>
     <string name="processing_mode_prepare">Prepare for review</string>
     <string name="processing_mode_inherit">Inherit the default</string>
@@ -79,6 +79,8 @@
         <item quantity="other">They wait because processing is off. Turn it on, then press Process pending now.</item>
     </plurals>
     <string name="processing_waits_button">What waited while processing was off or paused continues only when you press Process pending now. What waits for an institution that is off needs it turned on first.</string>
+    <string name="processing_waits_unlinked">Nothing that is set to prepare has a linked app. Link the app or restore the institution before pressing Process pending now: the button ends what waits for an app that is not linked.</string>
+    <string name="processing_waits_unlinked_paused">Turn Pause all off before pressing it, too.</string>
     <string name="processing_retry_unavailable">Background retry is unavailable. Processing goes on only while the app is running.</string>
     <string name="processing_process">Process pending now</string>
 
@@ -93,6 +95,7 @@
     <string name="processing_unrecognized_empty">Every notification looked at so far was recognized or ignored.</string>
     <string name="processing_problems_body">Try again tries all of them. It also continues what waits, like Process pending now. One whose app is no longer linked is ended.</string>
     <string name="processing_problems_held">Processing is paused or off now, so they only move to Waiting.</string>
+    <string name="processing_problems_held_some">What belongs to an institution that is off only moves to Waiting.</string>
     <string name="processing_row_changed">This notification changed meanwhile, so nothing was done. The list was read again.</string>
     <string name="processing_problems_empty">There are no problems.</string>
     <string name="processing_waiting_empty">Nothing is waiting.</string>

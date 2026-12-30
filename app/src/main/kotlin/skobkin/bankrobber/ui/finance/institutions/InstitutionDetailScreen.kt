@@ -55,6 +55,7 @@ import skobkin.bankrobber.ui.finance.distinction
 import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.linkedAppCollection
 import skobkin.bankrobber.ui.finance.linkedAppNote
+import skobkin.bankrobber.ui.finance.processing.Effective
 import skobkin.bankrobber.ui.finance.processing.dashboardStatus
 import skobkin.bankrobber.ui.finance.processing.dashboardText
 import skobkin.bankrobber.ui.finance.processing.effective
@@ -268,7 +269,15 @@ private fun InstitutionBody(
 /** What the settings of [institution] come to, or what keeps them from being known. */
 @Composable
 private fun processingText(processing: ProcessingState, institution: Institution): String = when (processing) {
-    is ProcessingState.Ready -> effectiveText(effective(processing.settings, institution))
+    is ProcessingState.Ready -> {
+        val effective = effective(processing.settings, institution)
+        // "Prepares" would promise what cannot happen.
+        if (institution.packages.isEmpty() && (effective == Effective.PREPARES || effective == Effective.PAUSED)) {
+            stringResource(R.string.processing_no_apps)
+        } else {
+            effectiveText(effective)
+        }
+    }
     // The catalog matters only while the state is ready.
     else -> dashboardText(dashboardStatus(processing, FinanceState.Loading))
 }

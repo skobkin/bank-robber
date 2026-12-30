@@ -36,6 +36,12 @@ import skobkin.bankrobber.ui.dashboard.DashboardViewModel
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ProcessingScreenTest : ProcessingUiTestBase() {
+    private companion object {
+        const val NOTHING_LINKED = "Nothing that is set to prepare has a linked app. Link the app or restore the " +
+            "institution before pressing Process pending now: the button ends what waits for an app that is not " +
+            "linked."
+    }
+
     /**
      * How often a new dashboard with [file] as the financial data had opened the financial data or
      * processing once it said Off.
@@ -239,7 +245,7 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
 
         await(hasText("1 notification is waiting."))
         await(hasText("It waits because processing is off. Turn it on, then press Process pending now."))
-        await(hasText("Only notifications recorded from now on are prepared, and nothing is approved without you."))
+        await(hasText("Only notifications recorded after it is turned on are prepared, and nothing is approved without you."))
     }
 
     @Test
@@ -312,5 +318,52 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
         await(hasText("Some notifications may not have been processed"))
         rule.waitForIdle()
         rule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    /** One notification waits while the default asks to prepare. */
+    private fun waitingWithDefaultPrepare(paused: Boolean = false) = showScreen(
+        FixedProcessing(
+            ProcessingState.Ready(
+                ProcessingSettings(default = ProcessingMode.PREPARE, paused = paused),
+                counts = mapOf(DecisionState.WAITING to 1),
+            ),
+        ),
+    )
+
+    private fun assertSaysToLinkFirst() {
+        await(hasText(NOTHING_LINKED))
+        rule.onNode(hasText("processing is off", substring = true)).assertDoesNotExist()
+        rule.onNode(hasText("Turn it on", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun whatWaitsWithNoAppLinkedSaysToLinkItBeforeTheButton() {
+        seed { it.addInstitution(institution, BANK, null) }
+        waitingWithDefaultPrepare()
+
+        assertSaysToLinkFirst()
+        rule.onNode(hasText("Turn Pause all off", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun whatWaitsForAnArchivedInstitutionSaysToRestoreItBeforeTheButton() {
+        seedBank()
+        seed {
+            val archived = it.institutions.getValue(institution).copy(archived = true)
+            it.copy(institutions = it.institutions + (institution to archived))
+        }
+        waitingWithDefaultPrepare()
+
+        assertSaysToLinkFirst()
+    }
+
+    @Test
+    fun whatWaitsWithNoAppLinkedSaysSoWhilePausedToo() {
+        seed { it.addInstitution(institution, BANK, null) }
+        waitingWithDefaultPrepare(paused = true)
+
+        assertSaysToLinkFirst()
+        await(hasText("Turn Pause all off before pressing it, too."))
+        rule.onNode(hasText("It waits because", substring = true)).assertDoesNotExist()
     }
 }

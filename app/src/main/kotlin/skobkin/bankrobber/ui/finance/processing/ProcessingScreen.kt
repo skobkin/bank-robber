@@ -334,12 +334,18 @@ private fun Work(
         Text(stringResource(R.string.processing_nothing_waits), inset)
     } else {
         Text(pluralStringResource(R.plurals.processing_waiting_count, waiting, waiting), inset)
+        val unlinked = state.settings.lacksApps(finance)
         val why = when {
+            // Before all else: the button would end what waits, instead of continuing it.
+            unlinked -> stringResource(R.string.processing_waits_unlinked)
             state.settings.paused -> pluralStringResource(R.plurals.processing_waits_paused, waiting)
             off -> pluralStringResource(R.plurals.processing_waits_off, waiting)
             else -> stringResource(R.string.processing_waits_button)
         }
         Text(why, inset)
+        if (unlinked && state.settings.paused) {
+            Text(stringResource(R.string.processing_waits_unlinked_paused), inset)
+        }
     }
     if (processor.retryUnavailable) {
         Text(stringResource(R.string.processing_retry_unavailable), inset, color = MaterialTheme.colorScheme.error)

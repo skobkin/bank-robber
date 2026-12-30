@@ -1,7 +1,9 @@
 package skobkin.bankrobber.ui.finance.processing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
@@ -93,6 +95,25 @@ class ProcessingViewsTest {
         // What cannot be read may be what is on.
         assertEquals(DashboardStatus.Prepares, status(ready(overridden), catalog(unreadable = 1)))
         assertEquals(DashboardStatus.Prepares, status(ready(on), FinanceState.Loading))
+    }
+
+    @Test
+    fun whatIsSetToPrepareMayHaveNoLinkedApp() {
+        val overridden = ProcessingSettings(institutions = mapOf(other to ProcessingMode.PREPARE))
+        // Unlinked, archived, deleted, and nothing added yet.
+        assertTrue(on.lacksApps(catalog(institution(app = null))))
+        assertTrue(on.lacksApps(catalog(institution(archived = true))))
+        assertTrue(overridden.lacksApps(catalog(institution())))
+        assertTrue(on.lacksApps(catalog()))
+        assertTrue(on.copy(paused = true).lacksApps(catalog(institution(app = null))))
+        // What is linked but turned off is off, and what is on lacks nothing.
+        val allOff = on.copy(institutions = mapOf(bank to ProcessingMode.OFF))
+        assertFalse(allOff.lacksApps(catalog(institution())))
+        assertFalse(ProcessingSettings().lacksApps(catalog(institution(app = null))))
+        assertFalse(on.lacksApps(catalog(institution())))
+        // What cannot be read may have the app.
+        assertFalse(on.lacksApps(catalog(unreadable = 1)))
+        assertFalse(on.lacksApps(FinanceState.Loading))
     }
 
     @Test

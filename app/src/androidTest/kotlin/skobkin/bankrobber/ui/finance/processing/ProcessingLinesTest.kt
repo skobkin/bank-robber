@@ -94,4 +94,14 @@ class ProcessingLinesTest : ProcessingUiTestBase() {
         processing.state.value = ProcessingState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
         await(hasText("Background processing cannot be read now."))
     }
+
+    @Test
+    fun anInstitutionWithoutAnAppSaysThatNoneIsLinked() {
+        seed { it.addInstitution(institution, BANK, null) }
+        turnOn()
+
+        openInstitution(BANK)
+
+        node(hasText("$TITLE: No app is linked, so nothing is prepared."))
+    }
 }

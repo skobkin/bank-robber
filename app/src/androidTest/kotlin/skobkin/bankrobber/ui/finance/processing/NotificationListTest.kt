@@ -13,8 +13,11 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.processing.ProcessingMode
+import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionEntry
 import skobkin.bankrobber.storage.DecisionLookup
 import skobkin.bankrobber.storage.DecisionPage
@@ -363,5 +366,46 @@ class NotificationListTest : ProcessingUiTestBase() {
 
         await(hasText("Declined payments"))
         rule.onNode(hasText("Card purchase", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun tryingAgainSaysThatWhatBelongsToAnInstitutionThatIsOffOnlyMovesToWaiting() {
+        val other = InstitutionId.random()
+        seedBank()
+        seed { it.addInstitution(other, "Other Bank", null).linkPackage(other, "com.example.other") }
+        val settings = ProcessingSettings(default = ProcessingMode.PREPARE)
+        val processing = FixedProcessing(ProcessingState.Ready(settings, unreadableWithoutId = 1))
+        showList(DecisionState.PROBLEM, processing)
+        val held = hasText("What belongs to an institution that is off only moves to Waiting.")
+        await(hasText("Try again"))
+        rule.onNode(held).assertDoesNotExist()
+
+        processing.state.value = ProcessingState.Ready(
+            settings.copy(institutions = mapOf(other to ProcessingMode.OFF)),
+            unreadableWithoutId = 1,
+        )
+
+        await(held)
+    }
+
+    @Test
+    fun rowsThatCannotBeReadNowCanBeReadAgain() {
+        seedBank()
+        turnOn()
+        arrive("Something else")
+        awaitCount(DecisionState.UNMATCHED, 1)
+        var lookup: EventLookup = EventLookup.Unavailable
+        val events = object : EventRepository by container.events {
+            override suspend fun find(eventId: String): EventLookup = lookup
+        }
+        // Nothing but the button reads the list again.
+        showList(DecisionState.UNMATCHED, events = events, changes = MutableStateFlow(0L))
+        await(hasText("The notification cannot be read right now."))
+
+        lookup = EventLookup.Missing
+        tap("Retry")
+
+        await(hasText("The notification was deleted."))
+        rule.onNode(hasText("Retry")).assertDoesNotExist()
     }
 }

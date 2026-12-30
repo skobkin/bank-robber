@@ -90,8 +90,15 @@ fun NotificationListScreen(
                         }
                         if (problems && (!rows.isNullOrEmpty() || withoutId > 0)) {
                             Text(stringResource(R.string.processing_problems_body), inset)
-                            if (settings != null && (settings.paused || !settings.isOn(finance))) {
-                                Text(stringResource(R.string.processing_problems_held), inset)
+                            if (settings != null) {
+                                val off = finance.catalog.institutions.values.any {
+                                    it.packages.isNotEmpty() && effective(settings, it) == Effective.OFF
+                                }
+                                if (settings.paused || !settings.isOn(finance)) {
+                                    Text(stringResource(R.string.processing_problems_held), inset)
+                                } else if (off) {
+                                    Text(stringResource(R.string.processing_problems_held_some), inset)
+                                }
                             }
                             TextButton(onClick = model::tryAgain, enabled = !model.busy) {
                                 Text(stringResource(R.string.processing_try_again))
@@ -102,6 +109,8 @@ fun NotificationListScreen(
                             TextButton(onClick = model::refresh) { Text(stringResource(R.string.retry)) }
                         } else if (rows == null) {
                             Text(stringResource(R.string.loading), inset)
+                        } else if (rows.any { it.event == EventLookup.Unavailable }) {
+                            TextButton(onClick = model::refresh) { Text(stringResource(R.string.retry)) }
                         } else if (rows.isEmpty() && !(problems && withoutId > 0)) {
                             val empty = when (model.shown) {
                                 DecisionState.UNMATCHED -> R.string.processing_unrecognized_empty
