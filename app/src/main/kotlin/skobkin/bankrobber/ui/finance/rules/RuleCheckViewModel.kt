@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance.rules
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -19,7 +20,20 @@ import skobkin.bankrobber.finance.rules.Evaluation
 import skobkin.bankrobber.finance.rules.evaluate
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.LookupState
+import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.processing.Decision
+import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.storage.Alert
+import skobkin.bankrobber.storage.Counterparts
+import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.ItemChangedException
+import skobkin.bankrobber.storage.NotWritableException
+import skobkin.bankrobber.storage.ProcessingRepository
+import skobkin.bankrobber.storage.ReadOnlyCatalogException
+import skobkin.bankrobber.storage.TargetChangedException
+import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
@@ -29,9 +43,30 @@ import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
+import skobkin.bankrobber.ui.finance.processing.AlertView
+import skobkin.bankrobber.ui.finance.processing.ItemView
+import skobkin.bankrobber.ui.finance.processing.openAlerts
 import skobkin.bankrobber.ui.finance.transactions.Proposals
 import skobkin.bankrobber.ui.finance.transactions.id
 import skobkin.bankrobber.ui.finance.transactions.proposalOf
+
+private const val SELECTED = "selectedAlert"
+private const val CHOSEN = "chosenTarget"
+private const val PICKED = "pickedTarget"
+private const val HANDED = "handedToEditor"
+
+/** What the saved rules make of [event] as things stand. */
+internal suspend fun evaluateSaved(
+    event: CapturedEvent,
+    stored: RulesState.Ready,
+    ready: FinanceState.Ready,
+    lookups: LookupState,
+    dispatcher: CoroutineDispatcher,
+): Evaluation = withContext(dispatcher) {
+    val running = currentCoroutineContext()
+    val compiled = CompiledRules.of(stored.rules.map { it.rule }, stored.unreadable.map { it.institutionId })
+    evaluate(event, compiled, ready.catalog, ready.unreadable == 0, lookups) { running.ensureActive() }
+}
 
 /** What the check of a notification shows, with everything it was made from. */
 data class Checked(
@@ -43,6 +78,10 @@ data class Checked(
     /** The transactions that rest on the notification already. */
     val linked: List<TransactionEntry>,
     val evaluation: Evaluation,
+    /** What background processing noted about the notification, null if that was not looked at. */
+    val noted: DecisionLookup? = null,
+    /** Set while it waits for a decision. */
+    val item: ItemView? = null,
 ) {
     override fun toString(): String = "Checked"
 }
@@ -53,8 +92,15 @@ sealed interface CheckState {
     /** Something could not be read. */
     data object Failed : CheckState
 
-    /** The notification is gone or cannot be read, as [lookup] says. */
-    data class NoEvent(val lookup: EventLookup) : CheckState
+    /**
+     * The notification is gone or cannot be read, as [lookup] says. [open] are those of its item that still
+     * wait, which only one that cannot be read has.
+     */
+    data class NoEvent(
+        val lookup: EventLookup,
+        val noted: DecisionLookup? = null,
+        val open: Set<String> = emptySet(),
+    ) : CheckState
 
     data object NoRules : CheckState
 
@@ -62,8 +108,10 @@ sealed interface CheckState {
 }
 
 /**
- * The check of one recorded notification with the saved rules. It writes nothing. A tap that uses the
+ * The check of one recorded notification with the saved rules. Looking writes nothing. A tap that uses the
  * result reads everything again first, and hands it over only if nothing of what is shown has changed.
+ *
+ * While the notification waits for a decision of the owner, its item is shown with it; see [ItemView].
  */
 class RuleCheckViewModel(
     private val eventId: String,
@@ -74,6 +122,8 @@ class RuleCheckViewModel(
     private val lookups: LookupSource,
     private val proposals: Proposals,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val processing: ProcessingRepository? = null,
+    private val saved: SavedStateHandle = SavedStateHandle(),
 ) : FinanceViewModel(finance) {
     var check: CheckState by mutableStateOf(CheckState.Loading)
         private set
@@ -89,6 +139,13 @@ class RuleCheckViewModel(
     /** Of the proposal that the editor is to be opened with, until [opened]. */
     var token: String? by mutableStateOf(null)
         private set
+
+    /** The item was resolved by the owner, so the screen is left. */
+    var leave: Boolean by mutableStateOf(false)
+        private set
+
+    /** The ID of the transaction that the owner chose to link. */
+    private var chosen: String? by mutableStateOf(saved[CHOSEN])
 
     /** Of the last proposal that was offered. */
     private var offered: String? = null
@@ -111,7 +168,118 @@ class RuleCheckViewModel(
         notice = null
         // Not the failure of before while it is tried again.
         if (check == CheckState.Failed) check = CheckState.Loading
-        run { check = read() }
+        run {
+            check = read()
+            if (resolved()) leave = true
+        }
+    }
+
+    /**
+     * What linking would link to: the chosen one, or the only one there is. None of several is chosen for the
+     * owner.
+     */
+    val target: TransactionEntry.Readable?
+        get() {
+            val item = (check as? CheckState.Ready)?.checked?.item ?: return null
+            val readable = item.targets.filterIsInstance<TransactionEntry.Readable>()
+            chosen?.let { id -> return readable.find { it.id == id } }
+            return readable.singleOrNull()?.takeIf { item.targets.size == 1 && !item.counterparts.more }
+        }
+
+    fun choose(transactionId: String) {
+        chosen = transactionId
+        saved[CHOSEN] = transactionId
+    }
+
+    /** One picked from all transactions. */
+    fun pick(transactionId: String) {
+        saved[PICKED] = transactionId
+        choose(transactionId)
+        refresh()
+    }
+
+    /** The alert of an item that the check and the editor are about. */
+    fun select(alert: String) {
+        saved[SELECTED] = alert
+        refresh()
+    }
+
+    fun link() {
+        val to = target ?: return
+        val open = (check as? CheckState.Ready)?.checked?.item?.open ?: return
+        decide { processing?.linkEvidence(open, TransactionId(to.id), to.stored.revision) }
+    }
+
+    fun dismiss() {
+        val open = when (val shown = check) {
+            is CheckState.Ready -> shown.checked.item?.open
+            is CheckState.NoEvent -> shown.open
+            else -> null
+        }
+        if (open.isNullOrEmpty()) return
+        decide { processing?.dismiss(open) }
+    }
+
+    /** For a row that cannot be read, which has no other way out. */
+    fun markHandled() = decide { processing?.markHandled(eventId) }
+
+    /** Makes [change] if nothing of what is shown has changed, and then leaves. */
+    private fun decide(change: suspend () -> Unit) {
+        val shown = check
+        if (reading || leave) return
+        drop()
+        notice = null
+        tapping = true
+        run {
+            try {
+                val now = read()
+                if (now != shown) {
+                    check = now
+                    if (now != CheckState.Failed) notice = R.string.review_changed
+                } else {
+                    try {
+                        change()
+                        leave = true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: ItemChangedException) {
+                        check = read()
+                        notice = R.string.review_changed
+                    } catch (_: TargetChangedException) {
+                        check = read()
+                        notice = R.string.review_changed
+                    } catch (_: ReadOnlyCatalogException) {
+                        notice = R.string.finance_failed_read_only
+                    } catch (_: NotWritableException) {
+                        notice = R.string.finance_failed_not_writable
+                    } catch (_: Exception) {
+                        // Dropped: its message may quote the notification.
+                        notice = R.string.review_failed
+                    }
+                }
+            } finally {
+                tapping = false
+            }
+        }
+    }
+
+    /** Whether the editor that was opened for an item has saved it. */
+    private suspend fun resolved(): Boolean {
+        val handed = saved.get<String>(HANDED) ?: return false
+        return try {
+            (processing?.decision(handed) as? DecisionLookup.Found)?.state == DecisionState.DONE
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Noted before the editor opens, so that its save is seen also by a new process. */
+    private fun handOver(checked: Checked) {
+        if (checked.item == null) return
+        saved[HANDED] = checked.event.id
+        saved[SELECTED] = checked.event.id
     }
 
     fun create() {
@@ -124,8 +292,9 @@ class RuleCheckViewModel(
             try {
                 val now = read()
                 if (now == shown) {
-                    proposalOf(eventId, shown.checked.evaluation)?.let {
+                    proposalOf(shown.checked.event.id, shown.checked.evaluation)?.let {
                         handedOff = true
+                        handOver(shown.checked)
                         showLinks(shown.checked)
                         token = proposals.offer(it)
                         offered = token
@@ -164,11 +333,14 @@ class RuleCheckViewModel(
 
     fun enterByHand() {
         drop()
-        (check as? CheckState.Ready)?.let { showLinks(it.checked) }
+        (check as? CheckState.Ready)?.let {
+            handOver(it.checked)
+            showLinks(it.checked)
+        }
     }
 
     private fun showLinks(checked: Checked) {
-        shownLinks = proposals.show(eventId, checked.linked.mapTo(HashSet()) { it.id })
+        shownLinks = proposals.show(checked.event.id, checked.linked.mapTo(HashSet()) { it.id })
     }
 
     fun clearNotice() {
@@ -196,16 +368,34 @@ class RuleCheckViewModel(
     }
 
     private suspend fun read(): CheckState = try {
-        val found = events.find(eventId)
         finance.open()
         rules.open()
         val catalog = finance.state.value as? FinanceState.Ready
         val stored = rules.state.value as? RulesState.Ready
+        // Without the finance data nothing was noted that could be read.
+        val noted = catalog?.let { processing?.decision(eventId) }
+        val row = noted as? DecisionLookup.Found
+        val waits = row?.state?.takeIf { it == DecisionState.TASK || it == DecisionState.UNCERTAIN }
+        val alerts = if (waits == null) emptyList() else alerts(waits, noted)
+        val open = if (waits == null) emptySet() else openAlerts(eventId, waits, alerts)
+        val readable = alerts.filter { it.eventId in open && it.event is EventLookup.Found }.map { it.eventId }
+        val shown = saved.get<String>(SELECTED)?.takeIf { it in readable } ?: readable.lastOrNull() ?: eventId
+        val found = events.find(shown)
         when {
-            found !is EventLookup.Found -> CheckState.NoEvent(found)
+            found !is EventLookup.Found -> {
+                // The history of a deleted one has nothing left to decide, so its row goes.
+                if (waits != null && found == EventLookup.Missing) processing?.sweep()
+                CheckState.NoEvent(found, noted, if (found == EventLookup.Unreadable) open else emptySet())
+            }
             catalog == null -> CheckState.Failed
             stored == null -> CheckState.NoRules
-            else -> CheckState.Ready(checked(found.event.event, stored, catalog))
+            else -> {
+                val checked = checked(found.event.event, stored, catalog).copy(noted = noted)
+                val item = waits?.let {
+                    ItemView(it, row.decision, alerts, open, counterparts(it, row.decision, checked), picked())
+                }
+                CheckState.Ready(checked.copy(item = item))
+            }
         }
     } catch (e: CancellationException) {
         throw e
@@ -214,15 +404,36 @@ class RuleCheckViewModel(
         CheckState.Failed
     }
 
+    /** An uncertain notification is its own item; a task may have others of its post, oldest first. */
+    private suspend fun alerts(state: DecisionState, noted: DecisionLookup): List<AlertView> {
+        val found = if (state == DecisionState.TASK) {
+            checkNotNull(processing).item(eventId).alerts
+        } else {
+            listOf(Alert(eventId, noted, transactions.ofEvent(eventId)))
+        }
+        return found.map { AlertView(it.eventId, it.decision, events.find(it.eventId), it.links) }
+    }
+
+    /** Searched anew each time: the transfer that the proposal of today may already be. */
+    private suspend fun counterparts(state: DecisionState, noted: Decision, checked: Checked): Counterparts {
+        val proposal = checked.evaluation.proposal?.takeIf { it.type == TransactionType.TRANSFER }
+        return if (proposal == null) Counterparts() else checkNotNull(processing).counterparts(proposal)
+    }
+
+    private suspend fun picked(): TransactionEntry? {
+        val id = saved.get<String>(PICKED) ?: return null
+        return when (val found = transactions.find(TransactionId(id))) {
+            is TransactionLookup.Found -> TransactionEntry.Readable(found.stored)
+            TransactionLookup.Unreadable -> TransactionEntry.Unreadable(id, null)
+            TransactionLookup.Missing -> null
+        }
+    }
+
     private suspend fun checked(event: CapturedEvent, stored: RulesState.Ready, ready: FinanceState.Ready): Checked {
-        val linked = transactions.ofEvent(eventId)
+        val linked = transactions.ofEvent(event.id)
         val lookupState = lookups.state.value
         val complete = ready.unreadable == 0
-        val evaluation = withContext(dispatcher) {
-            val running = currentCoroutineContext()
-            val compiled = CompiledRules.of(stored.rules.map { it.rule }, stored.unreadable.map { it.institutionId })
-            evaluate(event, compiled, ready.catalog, complete, lookupState) { running.ensureActive() }
-        }
+        val evaluation = evaluateSaved(event, stored, ready, lookupState, dispatcher)
         return Checked(event, stored, ready.catalog, complete, lookupState, linked, evaluation)
     }
 
