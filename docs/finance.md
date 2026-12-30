@@ -362,21 +362,21 @@ set up, and opens the database only if it was.
   it. Unreadable settings stop processing and leave the financial data as it is; see
   [damaged settings](processing.md#damaged-settings-lost-key-deleted-history).
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
-  transactions, rules and processing records included; opening decrypts a transaction and the rules to see that the key
-  works. A save then creates a missing key, and replaces once a key that cannot be looked up or
-  used. If records exist and the key is missing or does not work, the app reports it and offers to try
-  again or, after a confirmation, to erase the financial data, rules included, and start over. Erasing
-  leaves the events alone.
+  transactions, rules and processing records included; opening decrypts a transaction and the rules
+  to see that the key works. A save then creates a missing key, and replaces once a key that cannot
+  be looked up or used. If records exist and the key is missing or does not work, the app reports it
+  and offers to try again or, after a confirmation, to erase the financial data, rules included, and
+  start over. Erasing leaves the events alone.
 - **Database that cannot be opened.** A corrupt or unusable file is reported like one that cannot
   be read, and can be erased after a confirmation. A full disk, an I/O error, a read-only file or a
   lock is reported as storage that cannot be written, which offers no erase. If it stays that way, the
   only way out is "Clear storage" in the Android settings, which deletes the recorded notifications
   too.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
-  between them, version 3 the table for rules, and version 4 the two tables of background processing;
-  none rewrites an existing row. An older version of the app cannot open the file. Building the new index of version 2 reads all accounts, so a
-  version 1 file with a physically damaged page there cannot be upgraded: it stays unchanged, and only
-  0.2.0 can read it.
+  between them, version 3 the table for rules, and version 4 the two tables of background
+  processing; none rewrites an existing row. An older version of the app cannot open the file.
+  Building the new index of version 2 reads all accounts, so a version 1 file with a physically
+  damaged page there cannot be upgraded: it stays unchanged, and only 0.2.0 can read it.
 
 Transactions are treated differently from catalog records here: a stored transaction is only readable
 while it passes the rules for transactions unchanged. Without a migration those rules and limits may
