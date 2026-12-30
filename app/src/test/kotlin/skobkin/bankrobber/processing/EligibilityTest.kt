@@ -271,4 +271,39 @@ class EligibilityTest {
         val json = LosslessJson.encode(Eligibility.serializer(), state)
         assertEquals(state, LosslessJson.decode(Eligibility.serializer(), json))
     }
+
+    @Test
+    fun readingGoesOnFromTheCursorWhileASpanGoesOnBehindIt() {
+        val state = Eligibility().switch(on(a), before = 10).switch(on(), before = 20).switch(on(a), before = 30)
+        assertEquals(at(10), state.readFrom(null))
+        assertEquals(at(10), state.readFrom(at(5)))
+        assertEquals(at(15), state.readFrom(at(15)))
+        assertEquals("what lies between the spans is skipped", at(30), state.readFrom(at(20)))
+        assertEquals(at(30), state.readFrom(at(25)))
+        assertEquals(at(99), state.readFrom(at(99)))
+    }
+
+    @Test
+    fun nothingIsLeftToReadBehindTheLastEndedSpan() {
+        assertEquals(null, Eligibility().readFrom(null))
+        val state = Eligibility().switch(on(a), before = 10).switch(on(), before = 20, after = 22)
+        assertEquals(at(21), state.readFrom(at(21)))
+        assertEquals(null, state.readFrom(at(22)))
+        assertEquals(null, state.readFrom(at(1, "two")))
+    }
+
+    @Test
+    fun aPositionIsCoveredWhenSomeBankWasOrMayHaveBeenOn() {
+        val state = Eligibility().switch(on(a), before = 10, after = 12).switch(on(), before = 20, after = 22)
+        assertFalse(state.covers(at(10)))
+        assertTrue(state.covers(at(11)))
+        assertTrue(state.covers(at(22)))
+        assertFalse(state.covers(at(23)))
+    }
+
+    @Test
+    fun theOpenSourcesAreThoseOfTheSpansThatDidNotEnd() {
+        val state = Eligibility().switch(on(a, b), before = 10).switch(on(b), before = 20)
+        assertEquals(setOf(Source(b, app)), state.openSources)
+    }
 }

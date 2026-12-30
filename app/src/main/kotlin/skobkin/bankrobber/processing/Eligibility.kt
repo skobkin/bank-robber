@@ -68,6 +68,25 @@ data class Eligibility(
     /** A switch is not completed, so the walk may not start. */
     val open: Boolean get() = spans.any { it.start.after == null || (it.end != null && it.end.after == null) }
 
+    /** The sources whose span did not end. */
+    val openSources: Set<Source> get() = spans.filter { it.end == null }.mapTo(mutableSetOf()) { it.source }
+
+    /**
+     * Where to read events on from: [cursor] while a span that began before it goes on behind it, else the
+     * start of the next span. Null if no span has anything behind [cursor].
+     */
+    fun readFrom(cursor: EventPosition?): EventPosition? {
+        val ahead = spans.filter { span ->
+            val end = span.end
+            end == null || cursor == null || later(end.after ?: end.before, cursor)
+        }
+        if (cursor != null && ahead.any { !later(it.start.before, cursor) }) return cursor
+        return ahead.map { it.start.before }.minWithOrNull { a, b -> order(a, b) }
+    }
+
+    /** Whether some bank was or may have been on at [position]. */
+    fun covers(position: EventPosition): Boolean = spans.any { part(it, position) != Part.OUT }
+
     fun noted(lifetime: String): Eligibility =
         if (lifetime in lifetimes) this else copy(lifetimes = lifetimes + lifetime)
 
@@ -153,13 +172,15 @@ data class Eligibility(
         return maxOf(start, end)
     }
 
-    private fun later(a: EventPosition, b: EventPosition): Boolean = compareValuesBy(
+    private fun later(a: EventPosition, b: EventPosition): Boolean = order(a, b) > 0
+
+    private fun order(a: EventPosition, b: EventPosition): Int = compareValuesBy(
         a,
         b,
         { lifetimes.indexOf(it.lifetime).takeIf { place -> place >= 0 } ?: lifetimes.size },
         { it.lifetime },
         { it.seq },
-    ) > 0
+    )
 
     private fun earliest(source: Source, before: EventPosition): EventPosition = spans
         .filter { it.source == source }
