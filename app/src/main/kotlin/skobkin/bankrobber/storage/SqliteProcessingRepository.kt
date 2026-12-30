@@ -13,12 +13,16 @@ import skobkin.bankrobber.finance.rules.Evaluation
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventPosition
+import skobkin.bankrobber.model.EventType
+import skobkin.bankrobber.model.StoredEvent
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.Eligibility
 import skobkin.bankrobber.processing.Existing
 import skobkin.bankrobber.processing.Judged
+import skobkin.bankrobber.processing.Post
 import skobkin.bankrobber.processing.ProcessingRecord
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.processing.Seen
@@ -122,13 +126,25 @@ class SqliteProcessingRepository internal constructor(
     override suspend fun walk(limit: Int): Walk {
         require(limit > 0)
         return orElse(Walk.UNAVAILABLE) {
-            val noted = locked { notedEvents(it) }.map { it to events.find(it) }
-            if (noted.any { it.second == EventLookup.Unavailable }) return@orElse Walk.UNAVAILABLE
+            val notes = locked { db ->
+                val notes = notedEvents(db)
+                if (null in notes) {
+                    val gone: suspend (SQLiteDatabase) -> Boolean = { null !in notedEvents(it) }
+                    store.committed(db, commit, gone) { db.removeUnreadableNotes() }
+                }
+                notes.filterNotNull()
+            }
             var ahead: EventPosition? = null
-            // In insertion order, as keys are recorded.
-            for ((eventId, found) in noted.sortedBy { (it.second as? EventLookup.Found)?.event?.seq }) {
-                val kept = locked { takeUp(it, eventId, found) }
-                ahead = ahead ?: kept
+            if (notes.isNotEmpty()) {
+                val noted = notes.map { it to events.find(it) }
+                if (noted.any { it.second == EventLookup.Unavailable }) return@orElse Walk.UNAVAILABLE
+                val versions = versions(noted.mapNotNull { (it.second as? EventLookup.Found)?.event })
+                    ?: return@orElse Walk.UNAVAILABLE
+                // In insertion order, as keys are recorded.
+                for ((eventId, found) in noted.sortedBy { (it.second as? EventLookup.Found)?.event?.seq }) {
+                    val kept = locked { takeUp(it, eventId, found, versions) }
+                    ahead = ahead ?: kept
+                }
             }
             val walk = follow(limit, ahead) ?: search(limit)
             // The note that was not reached yet is for the next call.
@@ -407,10 +423,96 @@ class SqliteProcessingRepository internal constructor(
     }
 
     /**
-     * Takes a linked event that the walk recorded nowhere into the open keys, so that its updates are known.
-     * Returns its place while the walk has still to pass it: keys and removals are taken in insertion order.
+     * What the open rows have to do with linked events: [of] gives, for each event that was compared, the rows
+     * whose event is a version of it. The rows in [unread] could not be compared.
      */
-    private suspend fun takeUp(db: SQLiteDatabase, eventId: String, found: EventLookup): EventPosition? {
+    private class Versions(val of: Map<String, Set<String>>, val unread: Set<String>)
+
+    /**
+     * Compares the [noted] events that the walk is not still to reach with those of the open rows: the same
+     * notification and time, with no removal recorded in between. This also holds where the open keys do not,
+     * after a removal or for a row that was lost. Null if the event history cannot be used.
+     */
+    private suspend fun versions(noted: List<StoredEvent>): Versions? {
+        if (noted.isEmpty()) return Versions(emptyMap(), emptySet())
+        val lifetime = (events.position() ?: return null).lifetime
+        val passed = locked { db ->
+            val record = recordOf(db) ?: return@locked emptyList()
+            val from = record.eligibility.readFrom(record.cursor) ?: return@locked noted
+            noted.filterNot { record.eligibility.later(EventPosition(lifetime, it.seq), from) }
+        }
+        if (passed.isEmpty()) return Versions(emptyMap(), emptySet())
+        val apps = passed.mapTo(mutableSetOf()) { it.event.packageName }
+        val states = listOf(DecisionState.WAITING, DecisionState.TASK, DecisionState.UNCERTAIN, DecisionState.PROBLEM)
+        val open = mutableListOf<String>()
+        for (chunk in locked { db -> states.flatMap { decisionIds(db, it) } }.chunked(CHUNK)) {
+            locked { db ->
+                for (eventId in chunk) {
+                    val row = store.readDecision(db, eventId) as? DecisionLookup.Found ?: continue
+                    val app = row.decision.app
+                    if (placeholder(row) == null && (app == null || app in apps)) open += eventId
+                }
+            }
+        }
+        val of = passed.associate { it.event.id to mutableSetOf<String>() }
+        val unread = mutableSetOf<String>()
+        for (eventId in open) {
+            val other = when (val found = events.find(eventId)) {
+                is EventLookup.Found -> found.event
+                EventLookup.Unavailable -> return null
+                EventLookup.Missing, EventLookup.Unreadable -> {
+                    unread += eventId
+                    continue
+                }
+            }
+            for (one in passed) {
+                if (one.event.id == eventId || !sameVersion(one.event, other.event)) continue
+                if (!(removedBetween(lifetime, one, other) ?: return null)) of.getValue(one.event.id) += eventId
+            }
+        }
+        return Versions(of, unread)
+    }
+
+    private fun sameVersion(noted: CapturedEvent, other: CapturedEvent): Boolean =
+        noted.type != EventType.REMOVED && !noted.isGroupSummary &&
+            noted.packageName == other.packageName && noted.key == other.key &&
+            post(noted).sharesTimestamp(post(other))
+
+    private fun post(event: CapturedEvent) = Post(event.id, event.notificationWhen, event.postTime)
+
+    /** Whether a removal of the notification was recorded between the two. Null if the history cannot be read. */
+    private suspend fun removedBetween(lifetime: String, one: StoredEvent, other: StoredEvent): Boolean? {
+        val last = maxOf(one.seq, other.seq)
+        var from = EventPosition(lifetime, minOf(one.seq, other.seq))
+        while (true) {
+            val read = when (val read = events.after(from, CHUNK)) {
+                EventRead.Unavailable -> return null
+                // Of another history nothing can be compared.
+                is EventRead.OtherLifetime -> return false
+                is EventRead.Batch -> read
+            }
+            val removed = read.rows.any {
+                val event = (it as? EventRow.Readable)?.stored?.event
+                it.seq < last && event != null && event.type == EventType.REMOVED &&
+                    event.packageName == one.event.packageName && event.key == one.event.key
+            }
+            if (removed) return true
+            if (!read.more || read.end.seq >= last) return false
+            from = read.end
+        }
+    }
+
+    /**
+     * Tells the open rows of a linked event, and takes it into the open keys if the walk recorded it nowhere,
+     * so that its updates are known. Returns its place while the walk has still to pass it: keys and removals
+     * are taken in insertion order.
+     */
+    private suspend fun takeUp(
+        db: SQLiteDatabase,
+        eventId: String,
+        found: EventLookup,
+        versions: Versions,
+    ): EventPosition? {
         val stored = read(db) as? StoredProcessing.Stored ?: return null
         val record = stored.record
         if (pending(record, store.ready())) return null
@@ -423,16 +525,19 @@ class SqliteProcessingRepository internal constructor(
         val position = EventPosition(lifetime, event.seq)
         val from = record.eligibility.readFrom(record.cursor)
         if (from != null && record.eligibility.later(position, from)) return position
+        // Not compared yet, as the walk had not passed it then.
+        var told = versions.of[eventId] ?: return position
+        var next = record
         val at = record.eligibility.atRecording(event.event.packageName, position)
         // Where a bank was or may have been on, the walk recorded it.
-        if (at.eligible.isNotEmpty() || at.uncertain.isNotEmpty()) {
-            forget(db, eventId)
-            return null
+        if (at.eligible.isEmpty() && at.uncertain.isEmpty()) {
+            val recorded = record.updates.recall(event.event)
+            next = record.copy(updates = recorded.updates)
+            // Of what the keys relate, only what could not be compared: they do not know of every removal.
+            told = told + recorded.related.filter { it in versions.unread }
         }
-        val recorded = record.updates.recall(event.event)
         val rows = mutableMapOf<String, Judged?>()
-        store.tell(db, rows, (recorded.related - eventId).associateWith { setOf(eventId) })
-        val next = record.copy(updates = recorded.updates)
+        store.tell(db, rows, (told - eventId).associateWith { setOf(eventId) })
         if (next == record && rows.isEmpty()) {
             forget(db, eventId)
         } else {

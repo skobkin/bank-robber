@@ -225,17 +225,41 @@ internal fun readUnmadeSwitch(db: SQLiteDatabase): Boolean = try {
 }
 
 internal fun SQLiteDatabase.putUnmadeSwitch() {
-    insertWithOnConflict(UNMADE, null, ContentValues().apply { put("id", 1) }, SQLiteDatabase.CONFLICT_REPLACE)
+    fun put() {
+        val values = ContentValues().apply { put("id", 1) }
+        insertWithOnConflict(UNMADE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    try {
+        // insertWithOnConflict logs what it throws; the look first keeps a missing table out of the log.
+        DatabaseUtils.queryNumEntries(this, UNMADE)
+        put()
+    } catch (_: SQLiteException) {
+        replaceUnmadeSwitch()
+        put()
+    }
 }
 
 internal fun SQLiteDatabase.removeUnmadeSwitch() {
-    delete(UNMADE, null, null)
+    try {
+        delete(UNMADE, null, null)
+    } catch (_: SQLiteException) {
+        replaceUnmadeSwitch()
+    }
 }
 
-/** The events that the owner linked and that the walk has still to take into account. */
-internal fun notedEvents(db: SQLiteDatabase): List<String> =
+/** For a mark that cannot be written any more, which must not keep the catalog from changing. */
+private fun SQLiteDatabase.replaceUnmadeSwitch() {
+    execSQL("DROP TABLE IF EXISTS $UNMADE")
+    execSQL(FinanceDatabase.CREATE_UNMADE_SWITCH)
+}
+
+/**
+ * The events that the owner linked and that the walk has still to take into account, null for an ID that
+ * cannot be read.
+ */
+internal fun notedEvents(db: SQLiteDatabase): List<String?> =
     db.query(NOTES, arrayOf("event_id"), null, null, null, null, "rowid").use {
-        buildList { while (it.moveToNext()) cells { it.getString(0) }?.let(::add) }
+        buildList { while (it.moveToNext()) add(cells { it.getString(0) }) }
     }
 
 internal fun anyNotedEvent(db: SQLiteDatabase): Boolean =
@@ -250,6 +274,17 @@ internal fun SQLiteDatabase.noteEvents(eventIds: Collection<String>) {
 
 internal fun SQLiteDatabase.removeNote(eventId: String) {
     delete(NOTES, "event_id = ?", arrayOf(eventId))
+}
+
+/**
+ * Removes the notes without a readable ID by writing the table anew: the row of a damaged record may not
+ * match its index entry, so that deleting it fails or leaves the entry to be counted.
+ */
+internal fun SQLiteDatabase.removeUnreadableNotes() {
+    val readable = notedEvents(this).filterNotNull()
+    execSQL("DROP TABLE $NOTES")
+    execSQL(FinanceDatabase.CREATE_MANUAL_EVENTS)
+    noteEvents(readable)
 }
 
 /**
@@ -349,7 +384,8 @@ internal fun processingExists(db: SQLiteDatabase): Boolean = try {
 
 /**
  * [rows] say that the owner linked events: they are done, whatever stood there before. [unwalked] are those
- * of them that had no row that could be read, to be noted in the same commit.
+ * of them that the walk may not have recorded, to be noted in the same commit: all but those whose row the
+ * walk made, or that the owner linked before.
  */
 internal class Owned(val rows: Map<String, Judged?> = emptyMap(), val unwalked: List<String> = emptyList())
 
@@ -360,9 +396,9 @@ internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collec
     val rows = mutableMapOf<String, Judged?>()
     val related = mutableMapOf<String, MutableSet<String>>()
     for (eventId in eventIds) {
-        val found = readDecision(db, eventId) as? DecisionLookup.Found
-        if (found == null) unwalked += eventId
-        val old = found?.decision ?: Decision()
+        val found = (readDecision(db, eventId) as? DecisionLookup.Found)?.decision
+        if (found == null || !found.byWalk && found.result != Decision.OWNER) unwalked += eventId
+        val old = found ?: Decision()
         val done = old.copy(result = Decision.OWNER, waitsFor = emptySet(), waitStamp = null)
         rows[eventId] = Judged(DecisionState.DONE, done)
         old.related.filter { it !in eventIds }.forEach { related.getOrPut(it) { mutableSetOf() } += eventId }

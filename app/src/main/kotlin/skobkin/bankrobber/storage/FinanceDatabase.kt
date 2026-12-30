@@ -164,11 +164,15 @@ internal open class FinanceDatabase(context: Context, path: String) :
      * names the events that the owner linked and that the walk has still to take into account.
      */
     private fun createVersion5(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE unmade_switch (id INTEGER PRIMARY KEY CHECK (id = 1))")
-        db.execSQL("CREATE TABLE manual_events (event_id TEXT PRIMARY KEY NOT NULL)")
+        db.execSQL(CREATE_UNMADE_SWITCH)
+        db.execSQL(CREATE_MANUAL_EVENTS)
     }
 
     companion object {
         const val VERSION = 5
+
+        const val CREATE_MANUAL_EVENTS = "CREATE TABLE manual_events (event_id TEXT PRIMARY KEY NOT NULL)"
+
+        const val CREATE_UNMADE_SWITCH = "CREATE TABLE unmade_switch (id INTEGER PRIMARY KEY CHECK (id = 1))"
     }
 }

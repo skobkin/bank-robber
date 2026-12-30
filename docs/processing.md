@@ -169,8 +169,10 @@ it. Turning processing off removes nothing. The [export](export.md) is unchanged
 - A notification recorded before you turned processing on, or while it was off or paused, is not known as
   an earlier version of a later one, unless you save or link it by hand after processing was first turned
   on. What you saved by hand before that is not known.
-- A removal that was recorded while processing was off or paused is not read. So a later notification with
-  the key and a timestamp of one that you saved by hand then is asked about, also after such a removal.
+- A removal that was recorded while processing was off or paused does not end an open notification. So a
+  later notification with the key and a timestamp of one that you saved by hand then is asked about, also
+  after such a removal. An earlier one that still waits is not told of it if the removal stands between
+  the two, whenever it was recorded.
 - What you save or link by hand is looked at before anything else is prepared: while that is not possible,
   nothing is created.
 - Of very many open notifications (more than 200), of very many updates of one, and after a reset, the
