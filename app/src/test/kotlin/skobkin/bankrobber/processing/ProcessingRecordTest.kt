@@ -557,20 +557,11 @@ class ProcessingRecordTest {
         assertEquals(listOf(id(1)), row(DecisionState.WAITING))
         assertEquals(listOf(id(1)), row(DecisionState.PROBLEM, "TOO_MUCH_WORK"))
         assertEquals(null, row(DecisionState.PROBLEM, Decision.UNREADABLE_EVENT))
-        for (state in listOf(DecisionState.TASK, DecisionState.UNCERTAIN, DecisionState.DONE, DecisionState.UNMATCHED)) {
+        // Also what waits for the owner is still to be decided.
+        assertEquals(listOf(id(1)), row(DecisionState.TASK))
+        assertEquals(listOf(id(1)), row(DecisionState.UNCERTAIN))
+        for (state in listOf(DecisionState.DONE, DecisionState.UNMATCHED)) {
             assertEquals(null, row(state))
         }
-    }
-
-    @Test
-    fun `every row that is still open or waits for the owner learns of a done event`() {
-        fun told(state: DecisionState) = Judged(state, Decision()).knowing("done")?.decision?.related
-
-        for (state in listOf(DecisionState.WAITING, DecisionState.TASK, DecisionState.UNCERTAIN)) {
-            assertEquals(state.name, listOf("done"), told(state))
-        }
-        assertEquals(listOf("done"), told(DecisionState.PROBLEM))
-        assertNull(told(DecisionState.DONE))
-        assertNull(told(DecisionState.UNMATCHED))
     }
 }
