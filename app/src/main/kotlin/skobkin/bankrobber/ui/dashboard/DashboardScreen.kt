@@ -2,6 +2,7 @@ package skobkin.bankrobber.ui.dashboard
 
 import android.os.Build
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessStarted
 import kotlinx.coroutines.delay
 import skobkin.bankrobber.R
 import skobkin.bankrobber.diagnostics.Issue
@@ -51,6 +54,9 @@ import skobkin.bankrobber.ui.ClearAllDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.StorageProblemCard
+import skobkin.bankrobber.ui.finance.processing.DashboardStatus
+import skobkin.bankrobber.ui.finance.processing.dashboardStatus
+import skobkin.bankrobber.ui.finance.processing.dashboardText
 import skobkin.bankrobber.ui.formatTime
 import skobkin.bankrobber.ui.rememberLinkedEvents
 
@@ -65,6 +71,7 @@ fun DashboardScreen(
     onFinance: () -> Unit,
     onTransactions: () -> Unit,
     onRules: () -> Unit,
+    onProcessing: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val container = model.container
@@ -74,12 +81,14 @@ fun DashboardScreen(
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val storage by container.events.status.collectAsStateWithLifecycle()
     val issues by container.issues.issues.collectAsStateWithLifecycle()
+    val processing by container.processing.state.collectAsStateWithLifecycle()
     var settingsFailed by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         container.listener.refreshAccess()
         model.recheckStorage()
+        model.checkProcessing()
         onPauseOrDispose {}
     }
 
@@ -172,6 +181,22 @@ fun DashboardScreen(
                     )
                 }
                 Switch(checked = enabled, onCheckedChange = null, enabled = current != null)
+            }
+            HorizontalDivider()
+            val status = when (model.financeData) {
+                null -> DashboardStatus.Loading
+                false -> DashboardStatus.Off
+                true -> dashboardStatus(processing)
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = dropUnlessStarted(block = onProcessing))
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 4.dp),
+            ) {
+                Text(stringResource(R.string.processing_title), style = MaterialTheme.typography.titleMedium)
+                Text(dashboardText(status))
             }
             HorizontalDivider()
             val loading = stringResource(R.string.loading)

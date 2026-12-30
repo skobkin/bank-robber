@@ -54,6 +54,8 @@ fun EventDetailScreen(
     drafts: CommentDraftsViewModel,
     history: HistoryViewModel,
     transactions: TransactionActions,
+    /** What background processing made of the notification. */
+    processing: @Composable () -> Unit,
     /** Another screen of this notification is below, which keeps the draft when this one is left. */
     overAnother: Boolean,
     onBack: () -> Unit,
@@ -96,7 +98,7 @@ fun EventDetailScreen(
         val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
         val problem = storage.problem
         if (stored != null) {
-            EventContent(model, drafts, stored, dirty, transactions, modifier)
+            EventContent(model, drafts, stored, dirty, transactions, processing, modifier)
         } else {
             Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 if (problem != null) StorageProblemCard(problem, onRetry = history::retry)
@@ -153,6 +155,7 @@ private fun EventContent(
     stored: StoredEvent,
     dirty: Boolean,
     transactions: TransactionActions,
+    processing: @Composable () -> Unit,
     modifier: Modifier,
 ) {
     val fields = remember(stored.event) { detailFields(stored.event) }
@@ -161,6 +164,7 @@ private fun EventContent(
             EventTransactions(model, transactions)
             HorizontalDivider()
         }
+        item(key = "processing") { processing() }
         item(key = "comment") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

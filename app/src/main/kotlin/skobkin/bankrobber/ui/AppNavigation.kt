@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.ui.about.AboutScreen
 import skobkin.bankrobber.ui.about.LicenceScreen
 import skobkin.bankrobber.ui.apps.AppSelectionScreen
@@ -28,6 +29,9 @@ import skobkin.bankrobber.ui.export.ExportScreen
 import skobkin.bankrobber.ui.export.ExportViewModel
 import skobkin.bankrobber.ui.finance.FINANCE_ROUTE
 import skobkin.bankrobber.ui.finance.financeGraph
+import skobkin.bankrobber.ui.finance.processing.EventProcessing
+import skobkin.bankrobber.ui.finance.processing.PROCESSING_ROUTE
+import skobkin.bankrobber.ui.finance.rules.editRuleRoute
 import skobkin.bankrobber.ui.finance.rules.RULE_EDITOR_ROUTE
 import skobkin.bankrobber.ui.finance.rules.ruleCheckGraph
 import skobkin.bankrobber.ui.finance.rules.ruleCheckRoute
@@ -75,7 +79,7 @@ fun AppNavigation(container: AppContainer) {
     NavHost(nav, startDestination = Route.DASHBOARD) {
         composable(Route.DASHBOARD) { entry ->
             val model: DashboardViewModel = viewModel(
-                factory = viewModelFactory { initializer { DashboardViewModel(container) } },
+                factory = viewModelFactory { initializer { DashboardViewModel(container, FinanceStore.databaseFile(context)) } },
             )
             DashboardScreen(
                 model = model,
@@ -85,6 +89,7 @@ fun AppNavigation(container: AppContainer) {
                 onFinance = { nav.from(entry) { navigate(FINANCE_ROUTE) } },
                 onTransactions = { nav.from(entry) { navigate(TRANSACTIONS_ROUTE) } },
                 onRules = { nav.from(entry) { navigate(rulesRoute()) } },
+                onProcessing = { nav.from(entry) { navigate(PROCESSING_ROUTE) } },
                 onAbout = { nav.from(entry) { navigate(Route.ABOUT) } },
             )
         }
@@ -136,6 +141,9 @@ fun AppNavigation(container: AppContainer) {
                 drafts,
                 history,
                 actions,
+                processing = {
+                    EventProcessing(id, container) { nav.from(entry) { navigate(editRuleRoute(it)) } }
+                },
                 overAnother = entry.savedStateHandle.get<Boolean>(OVER_ANOTHER) == true,
                 onBack = { nav.from(entry) { popBackStack() } },
             )
