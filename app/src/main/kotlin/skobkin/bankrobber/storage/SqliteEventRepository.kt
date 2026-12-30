@@ -4,8 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteBlobTooBigException
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Build
+import androidx.core.database.sqlite.transaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -165,20 +169,13 @@ class SqliteEventRepository(
     }
 
     /** Made on the first call, not by opening or appending, and gone with the file. */
-    private fun lifetimeOf(db: SQLiteDatabase): String {
-        db.beginTransaction()
-        try {
-            db.execSQL("CREATE TABLE IF NOT EXISTS lifetime (id TEXT NOT NULL)")
-            val stored = db.query("lifetime", arrayOf("id"), null, null, null, null, null).use {
-                if (it.moveToFirst()) checkNotNull(it.getString(0)) else null
-            }
-            val id = stored ?: java.util.UUID.randomUUID().toString()
-                .also { db.execSQL("INSERT INTO lifetime (id) VALUES (?)", arrayOf(it)) }
-            db.setTransactionSuccessful()
-            return id
-        } finally {
-            db.endTransaction()
+    private fun lifetimeOf(db: SQLiteDatabase): String = db.transaction {
+        execSQL("CREATE TABLE IF NOT EXISTS lifetime (id TEXT NOT NULL)")
+        val stored = query("lifetime", arrayOf("id"), null, null, null, null, null).use {
+            if (it.moveToFirst()) checkNotNull(it.getString(0)) else null
         }
+        stored ?: java.util.UUID.randomUUID().toString()
+            .also { execSQL("INSERT INTO lifetime (id) VALUES (?)", arrayOf(it)) }
     }
 
     private fun remember(id: String?, seq: Long?) {
@@ -190,12 +187,21 @@ class SqliteEventRepository(
     }
 
     private suspend fun rowAt(db: SQLiteDatabase, seq: Long): EventRow {
-        readWithRetry(db, seq)?.let { return EventRow.Readable(it) }
-        // Throws if it is the database that fails and not this row.
-        val id = db.query(TABLE, arrayOf(UUID), "$SEQ = $seq", null, null, null, null).use {
-            if (it.moveToFirst()) it.getString(0) else null
+        readWithRetry(db, seq, strict = true)?.let { return EventRow.Readable(it) }
+        return EventRow.Unreadable(seq, idAt(db, seq)?.takeIf(::isUuid))
+    }
+
+    /** Null if the row does not give it. Throws if it is not the row that fails. */
+    private fun idAt(db: SQLiteDatabase, seq: Long): String? {
+        var found = false
+        return try {
+            db.query(TABLE, arrayOf(UUID), "$SEQ = $seq", null, null, null, null).use {
+                found = it.moveToFirst()
+                if (found) it.getString(0) else null
+            }
+        } catch (e: RuntimeException) {
+            if (found || isOfOneRow(e)) null else throw e
         }
-        return EventRow.Unreadable(seq, id?.takeIf(::isUuid))
     }
 
     override suspend fun setComment(eventId: String, comment: String?) = write {
@@ -404,26 +410,39 @@ class SqliteEventRepository(
 
     private class Row(val id: String, val payload: ByteArray, val comment: ByteArray?)
 
-    /** Null when the row is gone or cannot be read, not even at the second attempt. */
-    private fun fetch(db: SQLiteDatabase, seq: Long): Row? {
+    /**
+     * Null when the row is gone or cannot be read, not even at the second attempt. With [strict] a
+     * failure that may not be the row's own is thrown instead.
+     */
+    private fun fetch(db: SQLiteDatabase, seq: Long, strict: Boolean): Row? {
+        var failure: RuntimeException? = null
         repeat(2) {
+            var found = false
             try {
                 db.query(TABLE, arrayOf(UUID, PAYLOAD, COMMENT), "$SEQ = $seq", null, null, null, null).use {
                     if (!it.moveToFirst()) return null
+                    found = true
                     return Row(it.getString(0), it.getBlob(1), if (it.isNull(2)) null else it.getBlob(2))
                 }
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
+                // Once the row is there, only what its columns hold can fail.
+                failure = e.takeUnless { found || isOfOneRow(e) }
             }
         }
+        if (strict) failure?.let { throw it }
         return null
     }
+
+    /** A row that is damaged or too large to be fetched. Android 8 reports the latter only later. */
+    private fun isOfOneRow(e: RuntimeException): Boolean = e is SQLiteDatabaseCorruptException ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && e is SQLiteBlobTooBigException)
 
     /**
      * Null when this row cannot be read or decrypted; it stays in the database. Rows are fetched one
      * by one so that a single bad or oversized one does not hide the others.
      */
-    private fun read(db: SQLiteDatabase, seq: Long, cipher: RecordCipher): StoredEvent? {
-        val row = fetch(db, seq) ?: return null
+    private fun read(db: SQLiteDatabase, seq: Long, cipher: RecordCipher, strict: Boolean): StoredEvent? {
+        val row = fetch(db, seq, strict) ?: return null
         val event = try {
             val json = keystore { cipher.decrypt(row.payload, RecordPurpose.PAYLOAD, row.id) }
             LosslessJson.decode(CapturedEvent.serializer(), json.toString(Charsets.UTF_8))
@@ -502,14 +521,14 @@ class SqliteEventRepository(
         }
     }
 
-    private suspend fun readWithRetry(db: SQLiteDatabase, seq: Long): StoredEvent? {
+    private suspend fun readWithRetry(db: SQLiteDatabase, seq: Long, strict: Boolean = false): StoredEvent? {
         val current = existingCipher()
         return try {
-            read(db, seq, current)
+            read(db, seq, current, strict)
         } catch (e: KeystoreUnavailableException) {
             cipher = null
             delay(RETRY_BACKOFF_MILLIS)
-            read(db, seq, existingCipher())
+            read(db, seq, existingCipher(), strict)
         }
     }
 

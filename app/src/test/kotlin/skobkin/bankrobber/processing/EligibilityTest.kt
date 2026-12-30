@@ -211,6 +211,16 @@ class EligibilityTest {
         assertEquals(1, pruned.pruned(at(1_000), emptyList()).spans.size)
     }
 
+    @Test
+    fun nothingIsDroppedWhileTheLifetimeOfTheCursorIsNotNoted() {
+        // The walk reached two/50 without noting "two"; then the database was recreated once more.
+        val off = Eligibility().switch(on(a), 10).begin(on(), banks, at(9, "three")).complete(at(9, "three"))
+        off.expect(at(5, "three"), setOf(a), emptySet())
+        val pruned = off.pruned(at(50, "two"), emptyList())
+        assertEquals(off, pruned)
+        pruned.expect(at(5, "three"), setOf(a), emptySet())
+    }
+
     /** The naive model knows at each event whether its bank was on, off or between the two. */
     @Test
     fun agreesWithANaiveModelOverRandomSwitches() {

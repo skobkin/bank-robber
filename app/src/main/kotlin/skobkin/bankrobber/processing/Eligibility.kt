@@ -121,14 +121,18 @@ data class Eligibility(
 
     /**
      * Drops the ended spans that the [cursor] has passed and that hold none of the [gaps], the unread
-     * events that are still to be judged.
+     * events that are still to be judged. Nothing is dropped while the lifetime of the cursor is not
+     * noted: it would count as newer than lifetimes that came after it.
      */
-    fun pruned(cursor: EventPosition?, gaps: Collection<EventPosition>): Eligibility = copy(
-        spans = spans.filterNot { span ->
-            val end = span.end?.after
-            end != null && cursor != null && !later(end, cursor) && gaps.all { part(span, it) == Part.OUT }
-        },
-    )
+    fun pruned(cursor: EventPosition?, gaps: Collection<EventPosition>): Eligibility {
+        if (cursor == null || cursor.lifetime !in lifetimes) return this
+        return copy(
+            spans = spans.filterNot { span ->
+                val end = span.end?.after
+                end != null && !later(end, cursor) && gaps.all { part(span, it) == Part.OUT }
+            },
+        )
+    }
 
     /** In the order in which one wins over the other: of several spans the best counts. */
     private enum class Part { IN, UNCERTAIN, OUT }

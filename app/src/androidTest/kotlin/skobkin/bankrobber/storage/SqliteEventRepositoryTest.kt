@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -29,6 +30,10 @@ import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.SecretKey
 
 @RunWith(AndroidJUnit4::class)
 class SqliteEventRepositoryTest {
@@ -703,6 +708,99 @@ class SqliteEventRepositoryTest {
         assertEquals("reading leaves the status alone", status, repository.status.value)
         flaky.missing = 0
         assertEquals(1, repository.batch().rows.size)
+    }
+
+    @Test
+    fun aRowWithAColumnOfAnotherTypeIsUnreadable() = test {
+        val repository = open()
+        repository.append(event(1))
+        repository.append(event(2))
+        database { it.execSQL("UPDATE events SET uuid = x'00' WHERE seq = (SELECT MIN(seq) FROM events)") }
+        val rows = repository.batch().rows
+        assertNull((rows[0] as EventRow.Unreadable).id)
+        assertTrue(rows[1] is EventRow.Readable)
+    }
+
+    /**
+     * The column is taken away between listing the rows and fetching one, which the lookup of the key
+     * comes between. That fails as an error of the disk would: not because of this row.
+     */
+    @Test
+    fun anErrorThatIsNotAboutTheRowIsNotAnUnreadableRow() = test {
+        var beforeLookup = {}
+        val hooked = object : KeySource by keys {
+            override fun find(): SecretKey? {
+                beforeLookup()
+                return keys.find()
+            }
+        }
+        val repository = openWithoutCipher(FlakyKeySource(hooked))
+        beforeLookup = {
+            beforeLookup = {}
+            database { it.execSQL("ALTER TABLE events RENAME COLUMN payload TO moved") }
+        }
+        assertEquals(EventRead.Unavailable, repository.after(null, 16))
+        database { it.execSQL("ALTER TABLE events RENAME COLUMN moved TO payload") }
+        assertTrue(repository.batch().rows.single() is EventRow.Readable)
+    }
+
+    /** A key in memory that tells of every use, which is once for each record that is decrypted. */
+    private class WatchedKey(private val used: () -> Unit) : SecretKey, KeySource {
+        override fun getAlgorithm() = "AES"
+
+        override fun getFormat() = "RAW"
+
+        override fun getEncoded(): ByteArray {
+            used()
+            return ByteArray(32)
+        }
+
+        override fun find(): SecretKey = this
+
+        override fun create(): SecretKey = this
+
+        override fun delete() = Unit
+    }
+
+    @Test
+    fun readingDuringAHistoryLoadNeitherRestartsNorCutsIt() = test {
+        val uses = AtomicInteger()
+        var stopAt = 0
+        val stopped = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val key = WatchedKey {
+            if (uses.incrementAndGet() == stopAt) {
+                stopped.complete(Unit)
+                resume.await(10, TimeUnit.SECONDS)
+            }
+        }
+        // Unconfined, so that a read is waiting for the lock as soon as it is called.
+        val repository = SqliteEventRepository(context, scope, file, key, Dispatchers.Unconfined)
+        repeat(40) { repository.append(event(it.toLong())) }
+        // In the middle of the second chunk of the load, which holds the lock.
+        stopAt = uses.get() + 20
+
+        coroutineScope {
+            val seen = mutableListOf<HistorySnapshot>()
+            val collector = launch(Dispatchers.Default) {
+                repository.history.collect { synchronized(seen) { seen += it } }
+            }
+            stopped.await()
+            val read = async(Dispatchers.Unconfined) { repository.batch(limit = 3) to uses.get() }
+            val position = async(Dispatchers.Unconfined) { repository.position() }
+            resume.countDown()
+
+            val (batch, usesAfterTheRead) = read.await()
+            assertEquals(3, batch.rows.size)
+            assertTrue("the load was still going", usesAfterTheRead < stopAt - 20 + 40 + 3)
+            assertNotNull(position.await())
+            assertEquals(40, repository.loaded().events.size)
+            collector.cancel()
+            collector.join()
+            val sizes = seen.map { it.events.size }
+            assertEquals("never started over", sizes.sorted(), sizes)
+            assertTrue(seen.none { it.stopped })
+        }
     }
 
     @Test
