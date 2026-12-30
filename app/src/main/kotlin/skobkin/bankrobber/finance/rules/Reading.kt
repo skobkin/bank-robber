@@ -385,20 +385,24 @@ internal class Reader(
      * {any} that does not run over it names what it takes, as in "Balance {any}". [read] is where all rules
      * read their amounts. For an {any} of a match that is not used, what a used match holds is named too.
      */
-    fun additional(anything: List<Anything>, read: List<Fragment>): List<OpenPoint> = anything.flatMap { of ->
-        val text = of.text.text
-        val covered = of.text.positions(read)
-        val named = covered.clone() as BitSet
-        for (span in of.used) named.set(span.start, span.end)
-        val found = beside(of.money, text, of.anys, covered, covered) +
-            beside(of.money, text, of.unused, covered, named)
-        found.distinct().map { span ->
-            OpenPoint(
-                Reason.ADDITIONAL_AMOUNT,
-                raw = listOf(text.substring(span.start, span.end)),
-                rules = listOf(of.rule),
-                places = of.text.fragments(span),
-            )
+    fun additional(anything: List<Anything>, read: List<Fragment>): List<OpenPoint> {
+        // Rules mostly read the same places, and every rule looks at all of them.
+        val distinct = read.distinct()
+        return anything.flatMap { of ->
+            val text = of.text.text
+            val covered = of.text.positions(distinct)
+            val named = covered.clone() as BitSet
+            for (span in of.used) named.set(span.start, span.end)
+            val found = beside(of.money, text, of.anys, covered, covered) +
+                beside(of.money, text, of.unused, covered, named)
+            found.distinct().map { span ->
+                OpenPoint(
+                    Reason.ADDITIONAL_AMOUNT,
+                    raw = listOf(text.substring(span.start, span.end)),
+                    rules = listOf(of.rule),
+                    places = of.text.fragments(span),
+                )
+            }
         }
     }
 
