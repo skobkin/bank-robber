@@ -85,7 +85,8 @@ data class Updates(
     /**
      * An event read after others were recorded. It may update, or have been updated by, any post that is
      * known of its key, also of a closed one. It may as well have been posted after the key was closed, so
-     * a closed entry never takes a post: without an open one a new one is opened.
+     * a closed entry never takes a post: without an open one a new one is opened. One that is known already
+     * is not taken again.
      */
     fun recall(event: CapturedEvent): Recorded {
         if (event.type == EventType.REMOVED || event.isGroupSummary) return Recorded(this)
@@ -95,14 +96,15 @@ data class Updates(
         // Without an open entry the key may also have been pushed out, so the marks of its app count too.
         val covered = mine.any { it.marks.covers(post) } ||
             open == null && marks[event.packageName]?.covers(post) == true
-        val next = if (open == null) {
-            keeping(keys + entry(event).with(post))
-        } else {
-            copy(keys = keys.map { if (it === open) it.with(post) else it })
+        val known = mine.flatMap { it.posts }
+        val next = when {
+            known.any { it.eventId == event.id } -> this
+            open == null -> keeping(keys + entry(event).with(post))
+            else -> copy(keys = keys.map { if (it === open) it.with(post) else it })
         }
         return Recorded(
             next,
-            related = mine.flatMap { it.posts }.filter(post::sharesTimestamp).map { it.eventId },
+            related = known.filter { it.eventId != event.id && post.sharesTimestamp(it) }.map { it.eventId },
             marked = lostClosed || covered,
         )
     }

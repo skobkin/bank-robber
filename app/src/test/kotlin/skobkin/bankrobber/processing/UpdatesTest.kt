@@ -185,6 +185,17 @@ class UpdatesTest {
         assertFalse(updates.record(post("k", 1, 1, "com.example.wallet")).marked)
     }
 
+    /** What the owner linked is recalled also when the walk recorded it in a span that is gone by then. */
+    @Test
+    fun aRecallOfAKnownPostAddsNothing() {
+        val event = post("k", 100, 200)
+        record(event)
+        assertEquals(Recorded(updates), updates.recall(event))
+
+        updates = updates.record(post("k", 0, 0, type = EventType.REMOVED), keepClosed = true).updates
+        assertEquals(Recorded(updates), updates.recall(event))
+    }
+
     @Test
     fun survivesSerialization() {
         record(post("half \uD83D", 100, 200))

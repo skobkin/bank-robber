@@ -1519,6 +1519,18 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         }
     }
 
+    /** The walk records it as the last one of a span, which is forgotten with that. */
+    @Test
+    fun whatWasSavedByHandRightBeforeAPauseIsNamedOnceByItsUpdate() = test {
+        val open = started()
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        open.switch(paused())
+        open.run()
+        open.switch(on())
+        open.assertOnlyAsked(open.record(update(first)), first)
+    }
+
     /** An earlier post waits, and its update is saved by hand while paused. */
     @Test
     fun anUpdateSavedByHandWhilePausedKeepsTheEarlierPostFromBeingPrepared() = test {
