@@ -350,21 +350,24 @@ class SqliteTransactionRepository internal constructor(
         val currencies = sides.mapNotNull { (prefix, side) ->
             side.money.currencyId?.takeIf { side.money.amount != null }?.let { "${prefix}currency_id" to it.value }
         }
-        if (proposal.type != TransactionType.TRANSFER || occurrence == null || currencies.isEmpty()) return null
         val accounts = sides.mapNotNull { (prefix, side) ->
             side.accountId?.let { "${prefix}account_id" to it.value }
         }
+        if (proposal.type != TransactionType.TRANSFER || occurrence == null) return null
+        if (currencies.isEmpty() || accounts.isEmpty()) return null
         val from = occurrence.at - COUNTERPART_WINDOW
         val to = occurrence.at + COUNTERPART_WINDOW
         // The days that the window can fall on with any offset, for the index. Leaves out the undated.
         val days = Math.floorDiv(from - DAY_MILLIS, DAY_MILLIS)..Math.floorDiv(to + DAY_MILLIS, DAY_MILLIS)
         val conditions = listOf("day BETWEEN ${days.first} AND ${days.last}", "occurred_at BETWEEN $from AND $to") +
             accounts.map { (column, _) -> "($column IS NULL OR $column = ?)" } +
+            // One of them has to be known there too.
+            accounts.joinToString(" OR ", "(", ")") { (column, _) -> "$column = ?" } +
             currencies.joinToString(" OR ", "(", ")") { (column, _) -> "$column = ?" }
         // Left to itself SQLite takes a currency index and reads every transaction in that currency.
         val sql = "SELECT $HEADER_COLUMNS FROM $TRANSACTIONS INDEXED BY transactions_day WHERE ${conditions.joinToString(" AND ")} " +
             "LIMIT ${COUNTERPART_ROWS + 1}"
-        return sql to (accounts + currencies).map { it.second }.toTypedArray()
+        return sql to (accounts + accounts + currencies).map { it.second }.toTypedArray()
     }
 
     private fun requireUntaken(db: SQLiteDatabase, evidence: NewEvidence) {

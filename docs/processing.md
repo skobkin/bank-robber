@@ -83,7 +83,7 @@ transactions it may belong to. Going back keeps the item, and so do **New rule f
 | --- | --- | --- |
 | Something is missing or unclear | The rules [ask for a check](rules.md#what-the-result-means), or the result could not be saved as it was read | A transfer from Demo Bank with no source account: "Still missing: From account" |
 | **May update an earlier notification** | The same app posted again under the same notification key, by which Android tells notifications apart, with the same timestamp, and the earlier one was not removed in between, whatever changed in the text, unless the earlier one was ignored or not recognized | "Pay 250 ₽ at DEMO CAFE" posted again as "Pay 300 ₽ at DEMO CAFE" |
-| **May be a transfer that is already recorded** | A transfer read completely, and another transfer, or a transaction without a type, within 10 minutes with the same accounts, as far as both know them, and the same amount and currency on one side | The second bank reports the transfer 90 seconds after the first |
+| **May be a transfer that is already recorded** | A transfer read completely, and another transfer, or a transaction without a type, within 10 minutes with at least one account that both know on the same side, no account that differs, and the same amount and currency on one side | The second bank reports the transfer 90 seconds after the first |
 
 What you can do:
 
