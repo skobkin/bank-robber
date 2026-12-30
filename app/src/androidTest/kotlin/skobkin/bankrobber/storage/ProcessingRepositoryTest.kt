@@ -720,6 +720,35 @@ class ProcessingRepositoryTest {
         assertEquals(false, restart(open).ready.switching)
     }
 
+    /** SQLite does not drop a table whose page is damaged. */
+    @Test
+    fun aDamagedPageOfTheMarkKeepsNeitherSettingsNorCatalogNorRepairFromBeingStored() = test {
+        val actions = listOf<suspend (Open) -> Unit>(
+            { it.switch(on().copy(paused = true)) },
+            // Another name each time: a catalog that stays as it is is not stored.
+            { open -> open.finance.update { it.editInstitution(bank, UUID.randomUUID().toString(), null) } },
+            { assertTrue(it.processing.completeSwitch()) },
+        )
+        for (act in actions) {
+            val first = stocked()
+            first.switch(on())
+            first.record()
+            first.drain()
+            // Twice, as the damaged table stays in the file.
+            var open = first
+            repeat(2) {
+                close(open)
+                zeroRootPage(file, "unmade_switch")
+                open = restart(open)
+                assertTrue(open.ready.switching)
+                act(open)
+                assertEquals(false, open.ready.switching)
+            }
+            assertEquals(false, restart(open).ready.switching)
+            startOver()
+        }
+    }
+
     /**
      * A removal of the mark that SQLite answers by rolling the whole transaction back, as it does for a full
      * disk: nothing may be written after it.

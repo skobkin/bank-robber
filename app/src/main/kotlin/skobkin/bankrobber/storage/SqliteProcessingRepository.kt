@@ -127,12 +127,9 @@ class SqliteProcessingRepository internal constructor(
         require(limit > 0)
         return orElse(Walk.UNAVAILABLE) {
             val notes = locked { db ->
-                val notes = notedEvents(db)
-                if (null in notes) {
-                    val gone: suspend (SQLiteDatabase) -> Boolean = { null !in notedEvents(it) }
-                    store.committed(db, commit, gone) { db.rewriteNotes() }
-                }
-                notes.filterNotNull()
+                val notes = lookAtNotes(db)
+                if (!notes.sound) store.committed(db, commit, { lookAtNotes(it).sound }) { notes.renew(db) }
+                notes.known
             }
             var ahead: EventPosition? = null
             if (notes.isNotEmpty()) {

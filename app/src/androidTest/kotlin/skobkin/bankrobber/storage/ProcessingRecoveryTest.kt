@@ -1823,6 +1823,31 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertEquals(0, noteCount())
     }
 
+    /** A page of the notes is damaged: they are lost, but nothing else is kept from working. */
+    @Test
+    fun aDamagedPageOfTheNotesKeepsNeitherASaveNorTheWalkFromWorking() = test {
+        for (page in listOf("manual_events", "sqlite_autoindex_manual_events_1")) {
+            for (saves in listOf(true, false)) {
+                fresh()
+                var open = started()
+                open.switch(paused())
+                val first = open.record(22)
+                close(open)
+                zeroRootPage(file, page)
+                open = open().also { it.processing.open() }
+                if (saves) open.byHand(Link.SAVE, first)
+                open.switch(on())
+                val later = open.record(if (saves) update(first) else clone(first, 1_000))
+                if (saves) {
+                    open.assertOnlyAsked(later, first)
+                } else {
+                    assertEquals(page, 1, open.run().created())
+                }
+                assertEquals(page, 0, noteCount())
+            }
+        }
+    }
+
     @Test
     fun whatOnlyResemblesANotificationSavedByHandStaysAutomatic() = test {
         savedInAPause { record(clone(it, 1_000)) }

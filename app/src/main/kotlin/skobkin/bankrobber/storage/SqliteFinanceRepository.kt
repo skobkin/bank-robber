@@ -201,13 +201,14 @@ class SqliteFinanceRepository internal constructor(
         val changes = currencies + institutions + accounts + cards
         if (changes.isNotEmpty()) store.seal(db) { encrypt(it, changes) }
         val switch = switchFor(db, old, new)
+        val markReadable = switch == null || markReadable(db)
         commit(db) {
             write(db, old, new, changes)
             when (switch) {
-                Switch.Unmade -> db.putUnmadeSwitch()
+                Switch.Unmade -> db.putUnmadeSwitch(markReadable)
                 is Switch.Made -> {
                     db.putRecord(switch.values)
-                    db.removeUnmadeSwitch()
+                    db.removeUnmadeSwitch(markReadable)
                 }
                 null -> Unit
             }

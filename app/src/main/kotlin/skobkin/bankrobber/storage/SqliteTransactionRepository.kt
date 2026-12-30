@@ -242,10 +242,11 @@ class SqliteTransactionRepository internal constructor(
     ) {
         val owned = store.ownerRows(db, eventIds)
         val rows = store.sealedDecisions(db, owned.rows)
+        val notes = if (owned.unwalked.isEmpty()) null else lookAtNotes(db)
         val published = store.committed(db, commit, arrived) {
             block()
             for ((eventId, row) in rows) db.putDecision(eventId, row)
-            db.noteEvents(owned.unwalked)
+            notes?.add(db, owned.unwalked)
         }
         // After a commit that failed the store has been read again, and [db] with it.
         if (published) {

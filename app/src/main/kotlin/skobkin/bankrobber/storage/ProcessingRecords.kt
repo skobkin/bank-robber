@@ -24,6 +24,9 @@ private const val DECISIONS = "event_decisions"
 private const val UNMADE = "unmade_switch"
 private const val NOTES = "manual_events"
 
+/** The one that SQLite makes for the primary key. */
+private const val NOTES_INDEX = "sqlite_autoindex_manual_events_1"
+
 /** The ID of the only row of `processing`, also in what its payload is authenticated with. */
 private const val RECORD_ID = "1"
 
@@ -224,30 +227,49 @@ internal fun readUnmadeSwitch(db: SQLiteDatabase): Boolean = try {
     true
 }
 
-internal fun SQLiteDatabase.putUnmadeSwitch() {
-    replaceUnreadableUnmadeSwitch()
+/**
+ * Whether the table of the mark can be read. To be asked before the transaction that writes the mark: once a
+ * damaged page was met inside of one, SQLite refuses everything that follows in it.
+ */
+internal fun markReadable(db: SQLiteDatabase): Boolean = readable { DatabaseUtils.queryNumEntries(db, UNMADE) }
+
+private fun readable(look: () -> Unit): Boolean = writing {
+    try {
+        look()
+        true
+    } catch (e: SQLiteException) {
+        if (e.failsToWrite()) throw e
+        false
+    }
+}
+
+/** [readable] as [markReadable] said. A table that is not must not keep the catalog from changing: it is made anew. */
+internal fun SQLiteDatabase.putUnmadeSwitch(readable: Boolean) {
+    if (!readable) replaceUnmadeSwitch()
     val values = ContentValues().apply { put("id", 1) }
     insertWithOnConflict(UNMADE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
 }
 
-internal fun SQLiteDatabase.removeUnmadeSwitch() {
-    replaceUnreadableUnmadeSwitch()
-    delete(UNMADE, null, null)
+/** [readable] as for [putUnmadeSwitch]. */
+internal fun SQLiteDatabase.removeUnmadeSwitch(readable: Boolean) {
+    if (readable) delete(UNMADE, null, null) else replaceUnmadeSwitch()
+}
+
+private fun SQLiteDatabase.replaceUnmadeSwitch() {
+    putAside(UNMADE)
+    execSQL(FinanceDatabase.CREATE_UNMADE_SWITCH)
 }
 
 /**
- * A mark table that cannot be read must not keep the catalog from changing, so it is written anew. Decided
- * by a look before anything is written: after a failed write SQLite may have rolled the transaction back,
- * and the new table would stand on its own, without the mark and without what was to go with it.
+ * Gives a damaged [table], if it is there at all, another name for good: SQLite refuses to drop one whose
+ * pages it cannot read, while a new name is written without looking at them.
  */
-private fun SQLiteDatabase.replaceUnreadableUnmadeSwitch() {
-    try {
-        DatabaseUtils.queryNumEntries(this, UNMADE)
-    } catch (e: SQLiteException) {
-        if (e.failsToWrite()) throw e
-        execSQL("DROP TABLE IF EXISTS $UNMADE")
-        execSQL(FinanceDatabase.CREATE_UNMADE_SWITCH)
-    }
+private fun SQLiteDatabase.putAside(table: String) {
+    fun tables(condition: String) =
+        DatabaseUtils.longForQuery(this, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND $condition", null)
+
+    if (tables("name = '$table'") == 0L) return
+    execSQL("ALTER TABLE $table RENAME TO damaged_${table}_${tables("name LIKE 'damaged_${table}_%'")}")
 }
 
 /**
@@ -259,10 +281,37 @@ internal fun notedEvents(db: SQLiteDatabase): List<String?> =
         buildList { while (it.moveToNext()) add(cells { it.getString(0) }) }
     }
 
+/**
+ * The [ids] of [notedEvents], as far as they can be read, and whether the table and its index are [readable].
+ * To be looked at before a transaction, for the reason that [markReadable] gives.
+ */
+internal class Notes(private val ids: List<String?>, private val readable: Boolean) {
+    val known: List<String> = ids.filterNotNull()
+
+    /** Nothing of the table is damaged as far as can be seen. */
+    val sound: Boolean get() = readable && null !in ids
+
+    /** Adds [eventIds]. Damage to the notes must not keep the owner from saving. */
+    fun add(db: SQLiteDatabase, eventIds: Collection<String>) =
+        if (readable) db.insertNotes(eventIds) else db.rewriteNotes(known + eventIds, false)
+
+    /** Writes the table anew with the readable IDs. */
+    fun renew(db: SQLiteDatabase) = db.rewriteNotes(known, readable)
+}
+
+internal fun lookAtNotes(db: SQLiteDatabase): Notes {
+    var ids = emptyList<String?>()
+    val table = readable { ids = notedEvents(db) }
+    val index = readable {
+        DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM $NOTES INDEXED BY $NOTES_INDEX WHERE event_id > ''", null)
+    }
+    return Notes(ids, table && index)
+}
+
 internal fun anyNotedEvent(db: SQLiteDatabase): Boolean =
     DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $NOTES)", null) > 0
 
-internal fun SQLiteDatabase.noteEvents(eventIds: Collection<String>) {
+private fun SQLiteDatabase.insertNotes(eventIds: Collection<String>) {
     for (eventId in eventIds) {
         val values = ContentValues().apply { put("event_id", eventId) }
         insertWithOnConflict(NOTES, null, values, SQLiteDatabase.CONFLICT_IGNORE)
@@ -271,18 +320,19 @@ internal fun SQLiteDatabase.noteEvents(eventIds: Collection<String>) {
 
 internal fun SQLiteDatabase.removeNote(eventId: String) {
     // A damaged record may still be listed under an ID that its index does not have.
-    if (delete(NOTES, "event_id = ?", arrayOf(eventId)) == 0 && eventId in notedEvents(this)) rewriteNotes(eventId)
+    if (delete(NOTES, "event_id = ?", arrayOf(eventId)) > 0) return
+    val noted = notedEvents(this)
+    if (eventId in noted) rewriteNotes(noted.filterNotNull() - eventId, true)
 }
 
 /**
- * Writes the table anew with the readable IDs, but [without] this one. The row of a damaged record may not
- * match its index entry, so that deleting it fails, finds nothing or leaves the entry to be counted.
+ * Writes the table anew with [kept]. The row of a damaged record may not match its index entry, so that
+ * deleting it fails, finds nothing or leaves the entry to be counted.
  */
-internal fun SQLiteDatabase.rewriteNotes(without: String? = null) {
-    val kept = notedEvents(this).filterNotNull().filter { it != without }
-    execSQL("DROP TABLE $NOTES")
+private fun SQLiteDatabase.rewriteNotes(kept: Collection<String>, readable: Boolean) {
+    if (readable) execSQL("DROP TABLE $NOTES") else putAside(NOTES)
     execSQL(FinanceDatabase.CREATE_MANUAL_EVENTS)
-    noteEvents(kept)
+    insertNotes(kept)
 }
 
 /**
@@ -306,10 +356,11 @@ internal suspend fun FinanceStore.writeProcessing(
         val stored = readProcessing(it)
         stored is StoredProcessing.Stored && stored.revision == next.revision
     }
+    val markReadable = !repairs || markReadable(db)
     val published = committed(db, commit, arrived) {
         db.putRecord(values)
         for ((eventId, row) in sealed) db.putDecision(eventId, row)
-        if (repairs) db.removeUnmadeSwitch()
+        if (repairs) db.removeUnmadeSwitch(markReadable)
         taken?.let { db.removeNote(it) }
     }
     if (published) {

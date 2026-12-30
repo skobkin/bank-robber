@@ -38,3 +38,18 @@ private fun atFirstRecord(file: File, table: String, damage: (RandomAccessFile) 
         damage(it)
     }
 }
+
+/**
+ * Zeroes the first page of [name], a table or an index, so that SQLite takes it for corrupt. Nobody may have
+ * [file] open.
+ */
+internal fun zeroRootPage(file: File, name: String) {
+    val (size, root) = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        DatabaseUtils.longForQuery(db, "PRAGMA page_size", null) to
+            DatabaseUtils.longForQuery(db, "SELECT rootpage FROM sqlite_master WHERE name = '$name'", null)
+    }
+    RandomAccessFile(file, "rw").use {
+        it.seek((root - 1) * size)
+        it.write(ByteArray(size.toInt()))
+    }
+}

@@ -180,7 +180,8 @@ internal class DecisionCommit(
         if (linked(db, eventId)) {
             return Plan(Committed.TakenByOwner) {
                 val owned = store.ownerRows(db, listOf(eventId))
-                store.writeDecisions(commit, owned.rows) { it.noteEvents(owned.unwalked) }
+                val notes = if (owned.unwalked.isEmpty()) null else lookAtNotes(db)
+                store.writeDecisions(commit, owned.rows) { notes?.add(it, owned.unwalked) }
             }
         }
         // 5
