@@ -83,6 +83,19 @@ private class Hit(
     }
 }
 
+/**
+ * What the {any} of one rule take in one field: [anys] those of the matches used, [unused] those of the others.
+ * [used] are the matches used.
+ */
+internal class Anything(
+    val rule: RuleId,
+    val money: MoneyRules,
+    val text: SourceText,
+    val anys: List<Span>,
+    val unused: List<Span>,
+    val used: List<Span>,
+)
+
 /** What one read of a rule finds in one field; [matches] are those of all its options, as far as they are read. */
 private class Found(
     val patterns: List<ReadPattern>,
@@ -93,6 +106,8 @@ private class Found(
     val texts: List<Span>,
     val dates: List<Span>,
     val anys: List<Span>,
+    val unusedAnys: List<Span>,
+    val used: List<Span>,
 ) {
     val numbers: List<Span> get() = amounts.map { it.number }
 }
@@ -236,14 +251,14 @@ internal class Reader(
     /**
      * What the reads of the rule find, for the values that are read from texts. [amounts] are where the
      * other rules of the operation read its amounts: in a text of this one they are no other ones.
-     * [additional] gets a point for each amount that stands beside a read one under the same {any}.
+     * [anything] gets what the {any} of the rule take, for [additional].
      */
     fun read(
         candidate: CompiledRule,
         money: MoneyRules,
         merchant: SourceText?,
         amounts: List<Fragment>,
-        additional: MutableList<OpenPoint>,
+        anything: MutableList<Anything>,
     ): List<Claim> {
         val rule = candidate.rule
         fun readField(index: Int, field: SourceText): Pair<List<Claim>, Found> {
@@ -268,7 +283,7 @@ internal class Reader(
                 candidate.reads[index].map { it!! }, field.field, text,
                 hits.flatMap { if (it in chosen) listOf(it.span) else it.wordsOnly() } + chosen.flatMap { it.behind },
                 chosen.flatMap { it.amounts }, chosen.flatMap { it.texts }, chosen.flatMap { it.dates },
-                chosen.flatMap { it.anys },
+                chosen.flatMap { it.anys }, (hits - chosen.toSet()).flatMap { it.anys }, chosen.map { it.span },
             )
         }
 
@@ -303,15 +318,10 @@ internal class Reader(
         val (read, unfit) = found.groupBy { it.field }.values.partition { reads -> reads.any { it.amounts.isNotEmpty() } }
         val said = if (unfit.isEmpty()) emptySet() else read.map { words(it.first()) }.toSet()
         for (reads in found.groupBy { it.field }.values) {
-            val source = reads.first().text
-            additional += underAnything(money, reads).map { span ->
-                OpenPoint(
-                    Reason.ADDITIONAL_AMOUNT,
-                    raw = listOf(source.text.substring(span.start, span.end)),
-                    rules = listOf(rule.id),
-                    places = source.fragments(span),
-                )
-            }
+            val anys = reads.flatMap { it.anys }
+            val unused = reads.flatMap { it.unusedAnys }
+            if (anys.isEmpty() && unused.isEmpty()) continue
+            anything += Anything(rule.id, money, reads.first().text, anys, unused, reads.flatMap { it.used })
         }
         return claims + disputes + (read + unfit.filter { words(it.first()) !in said }).flatMap { reads ->
             val beside = reads.flatMap { unread(money, it, found, amounts) }
@@ -371,23 +381,48 @@ internal class Reader(
     }
 
     /**
-     * Amounts of one field that stand on the line of a read one, in an {any} that runs over that one. One that
-     * does not run over it names what it takes, as in "Balance {any}".
+     * A point for each amount that stands on the line of a read one, in an {any} that runs over that one. An
+     * {any} that does not run over it names what it takes, as in "Balance {any}". [read] is where all rules
+     * read their amounts. For an {any} of a match that is not used, what a used match holds is named too.
      */
-    private fun underAnything(money: MoneyRules, reads: List<Found>): List<Span> {
-        val text = reads.first().text.text
-        val read = reads.flatMap { it.amounts }
-        val covered = BitSet(text.length)
-        for (amount in read) covered.set(amount.start, amount.end)
-        val lines = reads.flatMap { it.anys }.flatMap { any ->
-            read.filter { overlap(any, it.number) }.map { amount ->
-                val start = maxOf(any.start, text.lastIndexOf('\n', amount.number.start) + 1)
-                val end = text.indexOf('\n', amount.number.start).takeIf { it >= 0 } ?: text.length
-                Span(start, minOf(any.end, end))
-            }
+    fun additional(anything: List<Anything>, read: List<Fragment>): List<OpenPoint> = anything.flatMap { of ->
+        val text = of.text.text
+        val covered = of.text.positions(read)
+        val named = covered.clone() as BitSet
+        for (span in of.used) named.set(span.start, span.end)
+        val found = beside(of.money, text, of.anys, covered, covered) +
+            beside(of.money, text, of.unused, covered, named)
+        found.distinct().map { span ->
+            OpenPoint(
+                Reason.ADDITIONAL_AMOUNT,
+                raw = listOf(text.substring(span.start, span.end)),
+                rules = listOf(of.rule),
+                places = of.text.fragments(span),
+            )
         }
-        return lines.distinct().flatMap { amountsOutside(money, text, it, covered) }.distinct()
     }
+
+    /** The amounts outside of [skipped] that an {any} of [anys] holds on the line of a digit of a [read] one. */
+    private fun beside(money: MoneyRules, text: String, anys: List<Span>, read: BitSet, skipped: BitSet): List<Span> {
+        val lines = anys.flatMap { any ->
+            generateSequence(read.nextSetBit(any.start)) { read.nextSetBit(it + 1) }
+                .takeWhile { it >= 0 && it < any.end }
+                .filter { text[it].isDigit() }
+                .map { at ->
+                    val start = maxOf(any.start, text.lastIndexOf('\n', at) + 1)
+                    val end = text.indexOf('\n', at).takeIf { it >= 0 } ?: text.length
+                    Span(start, minOf(any.end, end))
+                }.toList()
+        }
+        return lines.distinct().flatMap { amountsOutside(money, text, it, skipped) }.filterNot { span ->
+            // The currency of a read amount is not that of digits in front of it, as in "22.12 $25".
+            read[span.end - 1] || isMasked(text, span)
+        }
+    }
+
+    /** Whether the number of [span] is that of a card, as in "*1234 RUB". */
+    private fun isMasked(text: String, span: Span): Boolean =
+        maskEndsAt(text, (span.end - 1 downTo span.start).first { text[it].isDigit() } + 1)
 
     /** The amounts in [span] of [text], each between what is [covered]. */
     private fun amountsOutside(money: MoneyRules, text: String, span: Span, covered: BitSet): List<Span> = buildList {
@@ -1035,8 +1070,8 @@ internal class Reader(
                         reading.numberFault, place, written = raw,
                         stated = Stated(
                             reading.number, reading.rawCurrency == null, isCut(text, reading.end),
-                            source.isBroken(reading.number) || isSplitByEmojiMark(text, reading.number.end) ||
-                                isSplitByEmojiMarkBefore(text, reading.number.start),
+                            source.isBroken(reading.number) || money.isSplitByEmojiMark(text, reading.number.end) ||
+                                money.isSplitByEmojiMarkBefore(text, reading.number.start),
                         ),
                     )
                     reading.signType?.let {

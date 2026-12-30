@@ -1,6 +1,7 @@
 package skobkin.bankrobber.finance.rules
 
 import skobkin.bankrobber.model.CapturedEvent
+import java.util.BitSet
 
 /**
  * A part of a source field as it was captured, for marking it there. [line] is the index in
@@ -36,6 +37,17 @@ internal class SourceText private constructor(
             }
             index = last + 1
         }
+    }
+
+    /** The positions of [text] that stand in one of [fragments], which are in positions of the original. */
+    fun positions(fragments: List<Fragment>): BitSet {
+        val result = BitSet(text.length)
+        val own = fragments.filter { it.field == field }.groupBy { it.line ?: 0 }
+        for (index in text.indices) {
+            val there = own[lines[index]] ?: continue
+            if (there.any { positions[index] >= it.start && positions[index] < it.end }) result.set(index)
+        }
+        return result
     }
 
     /** Whether a character that is gone stood between two digits of [span]. */

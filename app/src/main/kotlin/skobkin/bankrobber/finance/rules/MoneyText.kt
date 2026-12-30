@@ -327,7 +327,7 @@ internal fun MoneyRules.amountsIn(text: String, span: Span, known: List<Span>): 
     fun money(token: Token?) = token != null && isMoneyWord(token.word)
     fun numberBehind(token: Token): Int? {
         var at = token.end
-        while (at < text.length && (text[at] == ' ' || isSign(text[at]))) at++
+        while (at < text.length && (text[at] == ' ' || isSign(text[at]) || isEmojiMark(text[at]))) at++
         return at.takeIf { text.getOrNull(it)?.isDigit() == true }
     }
     var index = span.start
@@ -340,10 +340,14 @@ internal fun MoneyRules.amountsIn(text: String, span: Span, known: List<Span>): 
         }
         val number = capturedNumber(text, index, span.end)!!
         var before = number.start
-        while (before > 0 && (text[before - 1] == ' ' || isSign(text[before - 1]))) before--
+        while (before > 0 && (text[before - 1] == ' ' || isSign(text[before - 1]) || isEmojiMark(text[before - 1]))) {
+            before--
+        }
+        var end = number.end
+        while (end < text.length && isEmojiMark(text[end])) end++
         // "Fee 3K RUB"
-        var after = if (MAGNITUDE_LETTER.matchesAt(text, number.end)) number.end + 1 else number.end
-        while (after < text.length && text[after] == ' ') after++
+        var after = if (MAGNITUDE_LETTER.matchesAt(text, end)) end + 1 else end
+        while (after < text.length && (text[after] == ' ' || isEmojiMark(text[after]))) after++
         val front = tokenBefore(text, before)?.takeIf { it.start >= from && money(it) }
         // "$10 ₽900", "14:05 ₽900", "*0007 ₽900": the currency is that of the number behind it.
         val behind = (if (after < text.length) tokenAt(text, after) else null)?.takeIf {
@@ -355,8 +359,8 @@ internal fun MoneyRules.amountsIn(text: String, span: Span, known: List<Span>): 
             money(it) && (next == null || front == null && !maskEndsAt(text, number.end) && !isDate())
         }
         if (front == null && behind != null && text.getOrNull(behind.end)?.isDigit() != true) from = behind.end
-        val priced = front != null || behind != null || MAGNITUDE.matchesAt(text, number.end) ||
-            SHORT_CURRENCY.matchesAt(text, number.end)
+        val priced = front != null || behind != null || MAGNITUDE.matchesAt(text, end) ||
+            SHORT_CURRENCY.matchesAt(text, end)
         if (priced && !isDated(text, number) && known.none { it.start < number.end && number.start < it.end }) {
             yield(Span(front?.start ?: number.start, behind?.end ?: number.end))
         }
@@ -429,26 +433,53 @@ private fun endsInNumber(text: String, end: Int): Boolean {
 internal fun isWithin(text: String, index: Int): Boolean = index > 0 && index + 1 < text.length &&
     text[index] != ' ' && text[index] in CONNECTORS && text[index - 1].isDigit() && text[index + 1].isDigit()
 
+/** U+FE0F and the sign that makes a keycap of what stands before it: neither is seen as a character. */
+private fun isEmojiMark(char: Char): Boolean = char == '\uFE0F' || char == '\u20E3'
+
+/** What a number can go on across, apart from one currency. */
+private fun isPassed(char: Char): Boolean = isEmojiMark(char) || char in CONNECTORS || char == ':' || char == '|'
+
 /**
- * Whether U+FE0F, which is not seen itself, stands directly behind the digit before [end] and the number goes on
- * behind it: it makes an emoji of the digit, so the number ends there for the reading.
+ * Whether U+FE0F stands between the number that ends at [end] and digits behind it. It makes an emoji of a digit
+ * or sign beside it, so the reading ends there although the number may go on.
  */
-internal fun isSplitByEmojiMark(text: String, end: Int): Boolean {
-    if (end == 0 || text.getOrNull(end) != '\uFE0F' || !isDigitOrHalf(text, end - 1)) return false
-    var at = end + 1
-    // U+20E3 makes a keycap of it.
-    while (at < text.length && (text[at] == '\uFE0F' || text[at] == '\u20E3' || text[at] in CONNECTORS)) at++
-    return at < text.length && isDigitOrHalf(text, at)
+internal fun MoneyRules.isSplitByEmojiMark(text: String, end: Int): Boolean {
+    var at = end
+    var marked = false
+    var currency = false
+    while (at < text.length) {
+        val token = if (currency) null else tokenAt(text, at)?.takeIf { isMoneyWord(it.word) }
+        if (token != null) {
+            currency = true
+            at = token.end
+        } else if (isPassed(text[at])) {
+            marked = marked || text[at] == '\uFE0F'
+            at++
+        } else {
+            break
+        }
+    }
+    return marked && at < text.length && isDigitOrHalf(text, at)
 }
 
-/** The same in front of the number that begins at [start]: it goes on there, as the "34" of "12\uFE0F34". */
-internal fun isSplitByEmojiMarkBefore(text: String, start: Int): Boolean {
-    var at = start - 1
-    while (at > 0 && (text[at] == '\uFE0F' || text[at] == '\u20E3' || text[at] in CONNECTORS)) {
-        if (text[at] == '\uFE0F' && isDigitOrHalf(text, at - 1)) return true
-        at--
+/** The same in front of the number that begins at [start], as the "34" of "12\uFE0F34". */
+internal fun MoneyRules.isSplitByEmojiMarkBefore(text: String, start: Int): Boolean {
+    var at = start
+    var marked = false
+    var currency = false
+    while (at > 0) {
+        val token = if (currency) null else tokenBefore(text, at)?.takeIf { isMoneyWord(it.word) }
+        if (token != null) {
+            currency = true
+            at = token.start
+        } else if (isPassed(text[at - 1])) {
+            marked = marked || text[at - 1] == '\uFE0F'
+            at--
+        } else {
+            break
+        }
     }
-    return false
+    return marked && at > 0 && isDigitOrHalf(text, at - 1)
 }
 
 /**

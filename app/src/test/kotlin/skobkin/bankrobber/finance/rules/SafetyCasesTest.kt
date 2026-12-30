@@ -125,4 +125,94 @@ class SafetyCasesTest {
             assertComplete(Bank.evaluate(text, Bank.rule("{booked} at {merchant}")), "250")
         }
     }
+
+    @Test
+    fun `the currency of the amount read is not lent to digits in front of it`() {
+        fun beside(first: String) = rule(first).copy(currencyTokens = mapOf("₽" to Bank.rub, "$" to Bank.rub))
+        for ((first, line, amount) in listOf(
+            Triple("{date} {booked}", "22.12 RUB 250", "250"),
+            Triple("{date} {booked}", "22.12 $25", "25"),
+            Triple("Card 1234 {booked}", "Card 1234 $25.00", "25"),
+            Triple("SHOP 24 {booked}", "SHOP 24 ₽250", "250"),
+        )) {
+            assertComplete(Bank.evaluate("$line\nSHOP", beside(first)), amount)
+        }
+    }
+
+    private fun wordings(vararg templates: String) = Bank.rule(values = expense)
+        .copy(reads = listOf(Bank.read(*templates.map { Bank.template(it) }.toTypedArray())))
+
+    @Test
+    fun `an anything of a wording that was not used warns too`() {
+        for ((second, shop) in listOf("{any}\n{merchant}" to "\nSHOP", "{any}" to "", "{any} в {merchant}" to " в SHOP")) {
+            val rule = wordings("Покупка: {booked}", second)
+
+            assertKept(Bank.evaluate("Покупка: 250 ₽, комиссия 30 ₽$shop", rule), "250", "30 ₽")
+        }
+    }
+
+    @Test
+    fun `what a used wording names is no question for an anything of an unused one`() {
+        val text = "Покупка: 250 ₽. Баланс 5 000 ₽"
+        for (named in listOf("Баланс {any}", "Баланс 5 000 ₽")) {
+            assertComplete(Bank.evaluate(text, wordings("Покупка: {booked}. $named", "Покупка: {any}")), "250")
+        }
+    }
+
+    @Test
+    fun `an anything of another rule that runs over the amount read warns`() {
+        val reading = Bank.rule("Покупка: {booked}, {any}", values = expense)
+        val operation = Bank.rule("{any}\n{merchant}", number = 2, values = expense)
+        val addition = operation.copy(purpose = Purpose.ADDITION, values = Values(), currencyTokens = emptyMap())
+        for (other in listOf(operation, addition)) {
+            val result = Bank.evaluate("Покупка: 250 ₽, комиссия 30 ₽\nSHOP", reading, other)
+
+            assertKept(result, "250", "30 ₽")
+            assertEquals(listOf(Bank.ruleId(2)), result.additional().single().rules)
+        }
+    }
+
+    private fun assertBroken(text: String, rule: Rule) {
+        val result = Bank.evaluate(text, rule)
+        val told = "$text ${result.openPoints.map { it.reason }}"
+        assertEquals(told, Outcome.REVIEW, result.outcome)
+        assertNull(told, result.proposal!!.primary.money.amount)
+    }
+
+    @Test
+    fun `an emoji mark that is not directly behind a digit leaves the amount open`() {
+        val m = "\uFE0F"
+        for (number in listOf(
+            "1 ${m}200 ₽", "12.${m}34 ₽", "12\u20E3${m}34 ₽", "12$m:34 ₽", "12$m|34 ₽", "12$m₽34", "12$m ₽34",
+            "12${m}RUB 34",
+        )) {
+            assertBroken("Pay $number at Cafe", Bank.rule("{booked} at {merchant}"))
+        }
+        for (number in listOf("1,${m}200", "12 ${m}340")) assertBroken("Pay RUB $number", Bank.rule("Pay {booked}"))
+    }
+
+    @Test
+    fun `a mark behind a sign or word and a time without one change nothing`() {
+        val m = "\uFE0F"
+        assertComplete(Bank.evaluate("Pay 250 ₽ ✔$m", Bank.rule("Pay {booked}")), "250")
+        assertComplete(Bank.evaluate("✔$m 250 ₽ at Cafe", Bank.rule("{booked} at {merchant}")), "250")
+        assertComplete(Bank.evaluate("Cafe$m 250 ₽ at Cafe", Bank.rule("{booked} at {merchant}")), "250")
+        assertComplete(Bank.evaluate("12:30 250 ₽ at Cafe", Bank.rule("{time} {booked} at {merchant}")), "250")
+    }
+
+    @Test
+    fun `an emoji mark between a fee and its currency does not hide it`() {
+        val m = "\uFE0F"
+        for ((fee, found) in listOf("30$m ₽" to "30$m ₽", "30$m\u20E3 ₽" to "30$m\u20E3 ₽", "₽${m}30" to "₽${m}30", "30$m р." to "30")) {
+            val result = Bank.evaluate("Покупка: 250 ₽, комиссия $fee\nSHOP", rule())
+
+            assertKept(result, "250", found)
+        }
+    }
+
+    @Test
+    fun `the digits of a masked card with a currency are no amount`() {
+        assertComplete(Bank.evaluate("Покупка: 250 ₽, карта *1234 RUB\nSHOP", rule()), "250")
+        assertKept(Bank.evaluate("Покупка: 250 ₽, карта *1234 30 ₽\nSHOP", rule()), "250", "1234 30 ₽")
+    }
 }

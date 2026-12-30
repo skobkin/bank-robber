@@ -833,7 +833,29 @@ class DocumentedExamplesTest {
     }
 
     @Test
+    fun whatTheAnythingDoesNotTakeForMoney() {
+        val rule = rule("Покупка: {booked}", "{any}\n{merchant}")
+        for (fee in listOf("fee 30 коп.", "30 (₽)", "30 zł")) complete("Покупка: 250 ₽, $fee\nSHOP", rule, "250")
+        for (shop in listOf("SHOP 24 TOP", "BAR 5 ALL")) {
+            review("Покупка: 250 ₽ $shop\nSHOP", rule, Reason.ADDITIONAL_AMOUNT)
+        }
+    }
+
+    @Test
+    fun anAnythingOverAnotherFieldThanTheOneRead() {
+        val rule = rule("Pay {booked}").let { rule ->
+            val title = Read(setOf(SourceField.TITLE), listOf(Bank.template("Pay {booked}")))
+            rule.copy(reads = listOf(title, Bank.read("{any}")))
+        }
+        val event = Bank.event(fields = NotificationText(title = "Pay 250 ₽", text = "250 ₽, fee 30 ₽"))
+        val result = Bank.evaluate(event, rule)
+        assertEquals("${result.openPoints}", Outcome.COMPLETE, result.outcome)
+        same("250", result.proposal!!.primary.money.amount)
+    }
+
+    @Test
     fun aDigitWithAnEmojiMarkBeforeTheAmount() {
+        review("Pay 12\uFE0F:34 ₽ at Cafe", rule("{booked} at {merchant}"), Reason.MALFORMED_NUMBER)
         review("Room 1\uFE0F, 250 ₽", rule("Room 1\uFE0F, {booked}"), Reason.MALFORMED_NUMBER)
     }
 }
