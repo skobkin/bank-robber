@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isSelectable
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -20,6 +21,13 @@ import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.storage.TransactionLookup
+import skobkin.bankrobber.storage.TransactionEntry
+import skobkin.bankrobber.finance.transactions.TransactionType
+import skobkin.bankrobber.finance.transactions.RelationKind
+import skobkin.bankrobber.finance.transactions.Relation
+import skobkin.bankrobber.finance.rules.Read
+import skobkin.bankrobber.finance.rules.Bank
 import skobkin.bankrobber.storage.TransactionEdit
 
 /** The scenarios in which the owner decides, by taps. */
@@ -117,6 +125,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         screenshot("item-counterpart")
         tap("Open")
         awaitText("Add related operation")
+        node(hasText("When it was prepared, the rule’s default filled in: to account"))
         systemBack()
         awaitText("Existing transactions")
         tap("Link as evidence")
@@ -195,17 +204,20 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         tapInDialog("Save for review")
         awaitThat { entries().size == 2 }
         val fee = entries().single { it.transaction.id != purchase.id }.transaction
-        runBlocking {
-            container.transactions.relate(
-                skobkin.bankrobber.finance.transactions.Relation(
-                    fee.id,
-                    purchase.id,
-                    skobkin.bankrobber.finance.transactions.RelationKind.FEE,
-                ),
-            )
-        }
-        wake()
+        awaitGone(hasText("Save for review"))
+        // However deep the editor left it, down to the dashboard.
+        while (rule.onAllNodes(hasText("Select apps")).fetchSemanticsNodes().isEmpty()) systemBack()
+        openTransactions()
+        open(shown("30", "KZT"))
+        tap("Add related operation")
+        tapInDialog("This is a fee for\u2026")
+        awaitText("This is the transaction itself")
+        tap(row(shown("1200", "KZT")))
+        awaitPart("This is a fee for:")
+        rest()
 
+        val relations = (find(fee) as TransactionLookup.Found).relations
+        assertEquals(setOf(Relation(fee.id, purchase.id, RelationKind.FEE)), relations)
         assertEquals(2, links(event))
         assertEquals(DecisionState.DONE, state(event))
     }
@@ -223,8 +235,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         awaitThat { entries().size == 1 }
         wake()
 
-        awaitThat { state(event)?.let { it == DecisionState.DONE } ?: (links(event) == 1) }
-        Thread.sleep(SETTLE)
+        rest()
         assertEquals(1, entries().size)
     }
 
@@ -275,9 +286,8 @@ class ReviewScenariosTest : ReviewUiTestBase() {
                 }
             }
             saveRules(listOf(SyntheticReplay.promotions.copy(id = skobkin.bankrobber.finance.rules.RuleId.random())))
-            wake()
             rule.activityRule.scenario.recreate()
-            Thread.sleep(SETTLE)
+            rest()
 
             assertEquals(undo, if (undo == "delete") 0 else 1, entries().size)
             assertEquals(undo, if (undo == "ignore") 1 else 0, links(event))
@@ -290,8 +300,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         processingOn()
         val event = append(notification(22))
         runBlocking { container.events.delete(event) }
-        wake()
-        Thread.sleep(SETTLE)
+        rest()
 
         assertEquals(0, entries().size)
         assertToReview(0)
@@ -318,6 +327,104 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         assertEquals(1, hasTextCount(PREPARED))
     }
 
+    /** Line 22 prepared and two updates of it, which wait. */
+    private fun updates(): List<String> {
+        processingOn()
+        val first = capture(notification(22))
+        awaitState(first, DecisionState.DONE)
+        val second = capture(notification(22, later = 40_000, body = update("5 045,70")))
+        val third = capture(notification(22, later = 80_000, body = update("5 050,00")))
+        awaitState(second, DecisionState.TASK)
+        awaitState(third, DecisionState.TASK)
+        return listOf(first, second, third)
+    }
+
+    private fun update(amount: String) =
+        "\u041f\u043e\u043a\u0443\u043f\u043a\u0430: 3 800 AMD ($amount \u20b8)\nDEMO TEL\n" +
+            "\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u043e: 470 745,23 \u20b8"
+
+    @Test
+    fun createSeparatelyLeavesTheOtherUpdateWaitingBesideTheNewTransaction() {
+        val (first, second, third) = updates()
+        openTransactions()
+        open(UPDATE)
+
+        tap("Create separately")
+        tap("Save for review")
+
+        awaitState(third, DecisionState.DONE)
+        assertEquals(DecisionState.TASK, state(second))
+        assertEquals(2, entries().size)
+        assertEquals(1, links(third))
+        assertEquals(0, links(second))
+        assertEquals(1, links(first))
+        open(UPDATE)
+        awaitText("Notifications, oldest first")
+        node(hasText("Linked to: Expense, ${shown("5050", "KZT")}", substring = true))
+        node(hasText("Link as evidence"))
+        screenshot("item-after-separately")
+    }
+
+    @Test
+    fun createFromTheChosenUpdateMakesItsValuesAndLeavesTheNewerOne() {
+        val (_, second, third) = updates()
+        openTransactions()
+        open(UPDATE)
+        awaitText("Notifications, oldest first")
+
+        // The first of the two open ones: the older, which is not chosen by itself.
+        rule.onAllNodes(hasText("Create from this one") and isSelectable())[0].performScrollToAndClick()
+        tap("Create separately")
+        tap("Save for review")
+
+        awaitState(second, DecisionState.DONE)
+        assertEquals(DecisionState.TASK, state(third))
+        assertEquals(1, links(second))
+        assertEquals(0, links(third))
+        val made = runBlocking { container.transactions.ofEvent(second) }.single() as TransactionEntry.Readable
+        assertEquals(0, made.stored.transaction.primary.money.amount!!.compareTo(BigDecimal("5045.70")))
+        awaitText(WAITING)
+    }
+
+    @Test
+    fun s22TwoPreparedOnesMergedByHandStayOneAndNameBothSources() {
+        val income = SyntheticReplay.goldPurchase.copy(
+            reads = listOf(
+                Read(
+                    SyntheticReplay.message,
+                    listOf(Bank.template("\u041f\u043e\u043a\u0443\u043f\u043a\u0430: {any} ({booked})")),
+                ),
+            ),
+            values = SyntheticReplay.goldPurchase.values.copy(type = TransactionType.INCOME),
+        )
+        processingOn(listOf(SyntheticReplay.payment, income))
+        val paid = capture(notification(14))
+        val received = capture(notification(22))
+        awaitState(paid, DecisionState.DONE)
+        awaitState(received, DecisionState.DONE)
+        openTransactions()
+        open(shown("1275", "RUB"))
+        tap("Change to transfer")
+        tapInDialog("Merge with another transaction")
+        awaitText("Merge with")
+        tap(row(shown("5032.15", "KZT")))
+        awaitText("Merge into a transfer")
+        tap(hasText("From: ", substring = true) and isSelectable())
+        tap("Merge for review")
+        awaitText("Merged from 1 transaction")
+        awaitThat { rule.onAllNodes(hasText("From Demo", substring = true)).fetchSemanticsNodes().size == 2 }
+        screenshot("merged-detail")
+
+        rest()
+
+        val survivor = entries().single().transaction
+        assertEquals(TransactionType.TRANSFER, survivor.type)
+        assertEquals(1, links(paid))
+        assertEquals(1, links(received))
+        assertEquals(DecisionState.DONE, state(paid))
+        assertEquals(DecisionState.DONE, state(received))
+    }
+
     private fun hasTextCount(text: String) = rule.onAllNodes(hasText(text) and !hasAnyAncestor(isDialog()))
         .fetchSemanticsNodes().size
 
@@ -328,7 +435,6 @@ class ReviewScenariosTest : ReviewUiTestBase() {
     }
 
     private companion object {
-        const val SETTLE = 3_000L
         const val TAKEN = "This notification already has a transaction"
         const val DELETED_SOURCE =
             "The notification it was prepared from was deleted. The transaction is complete as it is."

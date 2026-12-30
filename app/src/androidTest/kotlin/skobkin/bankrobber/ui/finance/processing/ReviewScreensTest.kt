@@ -143,6 +143,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         processingOn()
         // A reset goes by what was looked at; with nothing of that it has nothing to say of the rest.
         awaitState(capture(notification(2)), DecisionState.DONE)
+        // The reset goes by what was looked at last.
         rest()
         val events = listOf(append(notification(14)), append(notification(22)), append(notification(27)))
         // Unreadable settings and a reset leave what was never looked at to the owner.

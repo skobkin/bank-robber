@@ -44,8 +44,16 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
         rest()
     }
 
-    /** Until the processor is at rest it may take up what is appended without a signal. */
-    protected fun rest() = Thread.sleep(AT_REST)
+    /**
+     * Until the processor has dealt with everything that was there, and rests: a promotion recorded now is
+     * the last it comes to. Only then does it prove something that nothing else happened, and only then does
+     * it leave alone what is appended without a signal.
+     */
+    protected fun rest() {
+        val marker = capture(notification(16))
+        awaitThat { state(marker) != null && state(marker) != DecisionState.WAITING }
+        awaitThat { !container.processor.state.value.running }
+    }
 
     protected fun saveRules(rules: List<Rule>) = runBlocking {
         container.rules.open()
@@ -116,10 +124,9 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
     }
 
     protected companion object {
-        private const val AT_REST = 3_000L
         const val UPDATE = "May update an earlier notification"
         const val COUNTERPART = "May be a transfer that is already recorded"
-        const val MISSING = "Something is missing or does not fit"
+        const val MISSING = "Still missing:"
         const val ADDITIONAL = "Possible additional amount"
         const val WAITING = "Waiting for your decision"
         const val PREPARED = "Prepared from a notification"
