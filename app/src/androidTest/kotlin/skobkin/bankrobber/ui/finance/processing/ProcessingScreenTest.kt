@@ -39,7 +39,7 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
     private companion object {
         const val NOTHING_LINKED = "Nothing that is set to prepare has a linked app. Link the app or restore the " +
             "institution before pressing Process pending now."
-        const val BUTTON_ENDS = "Process pending now ends what belongs to an app that is no longer linked."
+        const val BUTTON_ENDS = "“Process pending now” ends what belongs to an app that is no longer linked."
     }
 
     /**

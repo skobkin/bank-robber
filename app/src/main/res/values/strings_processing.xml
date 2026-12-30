@@ -34,7 +34,7 @@
     <string name="processing_reset_body">The default, the settings of each institution and Pause all are lost, and processing is Off. Transactions, rules and recorded notifications stay. Notifications that were not decided yet are listed, or can be looked for, so that you can check them by hand.</string>
 
     <string name="processing_missed_title">Some notifications may not have been processed</string>
-    <string name="processing_missed_body">Look for them searches the history up to the reset. It can list notifications from before processing was turned on. Nothing is prepared from them by itself.</string>
+    <string name="processing_missed_body">“Look for them” searches the history up to the reset. It can list notifications from before processing was turned on. Nothing is prepared from them by itself.</string>
     <string name="processing_missed_look">Look for them</string>
     <string name="processing_missed_looking">Looking for them. What is found is listed under Recorded around a switch.</string>
     <string name="processing_missed_ignore">Ignore</string>
@@ -80,7 +80,7 @@
     </plurals>
     <string name="processing_waits_button">What waited while processing was off or paused continues only when you press Process pending now. What waits for an institution that is off needs it turned on first.</string>
     <string name="processing_waits_unlinked">Nothing that is set to prepare has a linked app. Link the app or restore the institution before pressing Process pending now.</string>
-    <string name="processing_button_ends">Process pending now ends what belongs to an app that is no longer linked.</string>
+    <string name="processing_button_ends">“Process pending now” ends what belongs to an app that is no longer linked.</string>
     <string name="processing_waits_unlinked_paused">Turn Pause all off before pressing it, too.</string>
     <string name="processing_retry_unavailable">Background retry is unavailable. Processing goes on only while the app is running.</string>
     <string name="processing_process">Process pending now</string>
@@ -94,7 +94,7 @@
 
     <string name="processing_unrecognized_body">No rule recognizes these. After you make or change a rule, nothing is applied to them by itself: open a notification to check it and save it by hand.</string>
     <string name="processing_unrecognized_empty">Every notification looked at so far was recognized or ignored.</string>
-    <string name="processing_problems_body">Try again tries all of them. It also continues what waits, like Process pending now. One whose app is no longer linked is ended.</string>
+    <string name="processing_problems_body">“Try again” tries all of them. It also continues what waits, like Process pending now. One whose app is no longer linked is ended.</string>
     <string name="processing_problems_held">Processing is paused or off now, so they only move to Waiting.</string>
     <string name="processing_problems_held_some">What belongs to an institution that is off only moves to Waiting.</string>
     <string name="processing_row_changed">This notification changed meanwhile, so nothing was done. The list was read again.</string>
@@ -151,10 +151,10 @@
     <string name="processing_line_removal">It records a removed notification. There is nothing to prepare.</string>
     <string name="processing_line_summary">It sums up a group of notifications. There is nothing to prepare.</string>
     <string name="processing_line_source_removed">Nothing was prepared: its app is no longer linked.</string>
-    <string name="processing_line_uncertain">Recorded around a switch, so it is not prepared by itself.</string>
+    <string name="processing_line_uncertain">It is not certain whether processing was on when this was recorded, so it is not prepared by itself.</string>
     <string name="processing_line_task">It waits for your decision.</string>
     <string name="processing_line_left">Left for manual use.</string>
-    <string name="processing_line_dismissed">You dismissed it.</string>
+    <string name="processing_line_dismissed">Closed by you without a transaction.</string>
     <string name="processing_line_saved">Handled by you: you saved or linked a transaction.</string>
     <string name="processing_line_handled">Handled by you: you marked it as handled.</string>
     <string name="processing_line_problem">A problem: %s</string>

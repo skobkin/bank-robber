@@ -35,7 +35,7 @@
     <string name="review_noted_title">Why it waits</string>
     <string name="review_today_title">With your rules now</string>
     <string name="review_differs">The rules give another result now than when this was recorded.</string>
-    <string name="review_uncertain_why">It was recorded while processing was being switched, so it was not prepared by itself.</string>
+    <string name="review_uncertain_why">It is not certain whether processing was on when it was recorded, so it was not prepared by itself.</string>
     <string name="review_event_unreadable_item">It still waits for your decision. Try again, or dismiss it.</string>
     <string name="review_decision_unreadable">What background processing noted about this notification cannot be read.</string>
     <string name="review_mark_handled">Mark as handled</string>
@@ -71,7 +71,7 @@
     <string name="review_done_prepared">Background processing prepared a transaction from it.</string>
     <string name="review_done_owner">You saved or linked it.</string>
     <string name="review_done_handled">It was marked as handled.</string>
-    <string name="review_done_dismissed">It was dismissed.</string>
+    <string name="review_done_dismissed">It was closed without a transaction.</string>
     <string name="review_done_manual">It was left for manual use.</string>
     <string name="review_done_bank_off">Its institution was off when it was recorded.</string>
     <string name="review_done_source_removed">Its app was not linked to the institution any more.</string>
@@ -79,7 +79,7 @@
     <string name="review_done_no_purchase">It only records a removal or sums up a group.</string>
 
     <!-- Recorded around a switch -->
-    <string name="review_uncertain_intro">These notifications were recorded while processing was being switched on or off, so none of them was prepared by itself.</string>
+    <string name="review_uncertain_intro">It is not certain whether processing was on when these notifications were recorded, so none of them was prepared by itself.</string>
     <string name="review_uncertain_empty">Nothing is left here.</string>
     <string name="review_uncertain_leave">Leave all for manual use</string>
     <string name="review_uncertain_leave_title">Leave all for manual use?</string>

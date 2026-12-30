@@ -179,7 +179,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         await(hasText("DEMO TEL", substring = true))
         screenshot("uncertain-list")
         open("Demo Bank")
-        awaitText("It was recorded while processing was being switched, so it was not prepared by itself.")
+        awaitText("It is not certain whether processing was on when it was recorded, so it was not prepared by itself.")
         screenshot("uncertain-item")
         tap("Dismiss")
         awaitThat { state(events[0]) == DecisionState.DONE }
