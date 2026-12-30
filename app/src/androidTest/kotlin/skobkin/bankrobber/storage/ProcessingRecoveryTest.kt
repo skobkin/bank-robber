@@ -1,5 +1,6 @@
 package skobkin.bankrobber.storage
 
+import android.database.Cursor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -849,6 +850,80 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         open.processing.linkEvidence(shown + fourth.id, target.id, 1)
         assertEquals(5, links().size)
         assertEquals(mapOf(DecisionState.DONE to 5), open.ready.counts)
+    }
+
+    // An item is acted on as it was shown
+
+    /** All that an action of the owner could write. */
+    private fun written(): List<String> = database { db ->
+        listOf("event_decisions", "transactions", "transaction_events").flatMap { table ->
+            db.rawQuery("SELECT * FROM $table ORDER BY 1, 2", null).use { rows ->
+                buildList {
+                    while (rows.moveToNext()) {
+                        add(
+                            (0 until rows.columnCount).joinToString("|", "$table|") {
+                                when (rows.getType(it)) {
+                                    Cursor.FIELD_TYPE_BLOB -> rows.getBlob(it).contentToString()
+                                    else -> "${rows.getString(it)}"
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun Open.assertRefused(shown: Set<String>, target: TransactionId) {
+        val before = written()
+        for (action in listOf<suspend () -> Unit>(
+            { processing.linkEvidence(shown, target, 1) },
+            { processing.dismiss(shown) },
+        )) {
+            val refused = runCatching { action() }.exceptionOrNull()
+            assertTrue("$refused", refused is ItemChangedException)
+            assertEquals(before, written())
+        }
+    }
+
+    @Test
+    fun aShownItemThatLostAnAlertMeanwhileIsRefused() = test {
+        val resolutions: List<Pair<String, suspend (Open, CapturedEvent, TransactionId) -> Unit>> = listOf(
+            "saved" to { open, event, _ -> open.save(open.proposal(event), event) },
+            "linked" to { open, event, target -> open.transactions.link(target, event.id) },
+        )
+        for ((name, resolve) in resolutions) {
+            fresh()
+            val open = started()
+            val first = open.record(22)
+            val (a, b) = updates(first).take(2).map { open.record(it) }
+            open.run()
+            val target = open.one(first).id
+            resolve(open, a, target)
+            assertEquals(name, listOf(DecisionState.DONE, DecisionState.TASK), listOf(state(a), state(b)))
+            open.assertRefused(setOf(a.id, b.id), target)
+        }
+    }
+
+    /** The list of problems dismisses one alert of an item by itself. */
+    @Test
+    fun aShownItemWhoseProblemWasDismissedMeanwhileIsRefused() = test {
+        val open = started()
+        sql("UPDATE rules SET payload = x'0102' WHERE id = ?", SyntheticReplay.services.id.value)
+        open.finance.retry()
+        val first = open.record(22)
+        open.run()
+        open.rules.deleteUnreadable((open.rules.state.value as RulesState.Ready).unreadable.single().row)
+        open.rules.save(SyntheticReplay.services, null)
+        val later = open.record(update(first))
+        open.run()
+        assertStates(first to DecisionState.PROBLEM, later to DecisionState.TASK)
+        val target = open.save(open.proposal(later)).transaction.id
+
+        open.processing.dismiss(setOf(first.id))
+
+        assertStates(first to DecisionState.DONE, later to DecisionState.TASK)
+        open.assertRefused(setOf(first.id, later.id), target)
     }
 
     @Test
