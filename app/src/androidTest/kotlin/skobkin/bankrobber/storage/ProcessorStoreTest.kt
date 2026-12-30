@@ -19,6 +19,7 @@ import skobkin.bankrobber.finance.rules.evaluate
 import skobkin.bankrobber.finance.rules.gold
 import skobkin.bankrobber.finance.transactions.NoLookupSource
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.Evaluator
 import skobkin.bankrobber.processing.JobGate
 import skobkin.bankrobber.processing.JobPlatform
@@ -113,6 +114,26 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
         // Well inside the first delay, and far longer than a round takes.
         assertNull(withTimeoutOrNull(2_000) { second.await() })
         assertEquals(1, open.decision(event).attempts)
+    }
+
+    @Test
+    fun whatWasRecordedDuringAnUnmadeSwitchIsNeverPreparedAlsoAfterARestart() = test {
+        fresh()
+        val first = started()
+        sql("ALTER TABLE processing RENAME TO hidden")
+        first.finance.update { it.setInstitutionArchived(SyntheticReplay.wallet, true) }
+        val during = first.record(22)
+        first.finance.update { it.setInstitutionArchived(SyntheticReplay.wallet, false) }
+        sql("ALTER TABLE hidden RENAME TO processing")
+        val open = restart(first)
+
+        Driven(open).run {
+            processor.signal()
+            drain()
+        }
+
+        assertTrue(open.all().isEmpty())
+        assertEquals(DecisionState.UNCERTAIN, state(during))
     }
 
     /** S04 */

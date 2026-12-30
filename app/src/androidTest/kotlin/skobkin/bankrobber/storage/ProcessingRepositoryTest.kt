@@ -504,15 +504,27 @@ class ProcessingRepositoryTest {
     }
 
     /** Archived and restored while the record could not be read, so that the spans still match. */
-    private suspend fun archivedAndRestoredUnseen(): Triple<Open, String, String> {
+    private suspend fun archivedAndRestoredUnseen() = changedBackUnseen(::archive, ::restore)
+
+    private suspend fun unlinkedAndRelinkedUnseen() =
+        changedBackUnseen({ it.unlinkPackage(bank, BANK_APP) }, { it.linkPackage(bank, BANK_APP) })
+
+    private fun archive(catalog: FinanceCatalog) = catalog.setInstitutionArchived(bank, true)
+
+    private fun restore(catalog: FinanceCatalog) = catalog.setInstitutionArchived(bank, false)
+
+    private suspend fun changedBackUnseen(
+        away: (FinanceCatalog) -> FinanceCatalog,
+        back: (FinanceCatalog) -> FinanceCatalog,
+    ): Triple<Open, String, String> {
         val open = stocked()
         open.switch(on())
         val walked = open.record()
         open.drain()
         hideRecord()
-        open.finance.update { it.setInstitutionArchived(bank, true) }
+        open.finance.update(away)
         val during = open.record()
-        open.finance.update { it.setInstitutionArchived(bank, false) }
+        open.finance.update(back)
         showRecord()
         return Triple(open, walked, during)
     }
@@ -558,6 +570,156 @@ class ProcessingRepositoryTest {
         assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
         open.drain()
         assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    // A mark of a switch that was not made, across restarts
+
+    /** The restart comes before anything repaired or walked, so only the disk can tell. */
+    private suspend fun assertRememberedOverARestart(unswitched: Triple<Open, String, String>) {
+        val (first, walked, during) = unswitched
+        val open = restart(first)
+        assertTrue(open.ready.switching)
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        assertTrue(open.processing.completeSwitch())
+        assertEquals(false, open.ready.switching)
+        val after = open.record()
+        open.drain()
+        assertEquals(
+            mapOf(walked to DecisionState.WAITING, during to DecisionState.UNCERTAIN, after to DecisionState.WAITING),
+            rows(),
+        )
+        assertEquals(listOf(after), open.processing.next())
+        open.processing.processPending()
+        assertTrue(during !in open.processing.next())
+
+        val later = restart(open)
+        assertEquals("the mark is gone", false, later.ready.switching)
+        assertEquals(Walk.NOTHING, later.processing.walk())
+    }
+
+    @Test
+    fun anArchiveAndRestoreThatWereNotSwitchedAreRememberedOverARestart() = test {
+        assertRememberedOverARestart(archivedAndRestoredUnseen())
+    }
+
+    @Test
+    fun anUnlinkAndRelinkThatWereNotSwitchedAreRememberedOverARestart() = test {
+        assertRememberedOverARestart(unlinkedAndRelinkedUnseen())
+    }
+
+    @Test
+    fun aRestartBetweenTheTwoOppositeChangesKeepsTheFirstInMind() = test {
+        val first = stocked()
+        first.switch(on())
+        first.record()
+        first.drain()
+        hideRecord()
+        first.finance.update(::archive)
+        val second = restart(first)
+        val during = second.record()
+        second.finance.update(::restore)
+        showRecord()
+        val open = restart(second)
+        assertTrue(open.ready.switching)
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun aRepairThatWasNotStoredIsStillDueAfterARestart() = test {
+        val (first, _, during) = archivedAndRestoredUnseen()
+        faults[commits + 1] = Fault.FAILS_INSTEAD
+        assertEquals(false, first.processing.completeSwitch())
+        val open = restart(first)
+        assertTrue(open.ready.switching)
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun aRepairWhoseCommitFailedAfterwardsIsNotMadeAgain() = test {
+        val (first, _, during) = archivedAndRestoredUnseen()
+        faults[commits + 1] = Fault.FAILS_AFTERWARDS
+        first.processing.completeSwitch()
+        val open = restart(first)
+        assertEquals(false, open.ready.switching)
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun aKilledCommitOfTheCatalogChangeKeepsTheMarkWithTheChange() = test {
+        val first = stocked()
+        first.switch(on())
+        first.record()
+        first.drain()
+        hideRecord()
+        first.finance.update(::archive)
+        val during = first.record()
+        faults[commits + 1] = Fault.DIES_AFTERWARDS
+        assertTrue(runCatching { first.finance.update(::restore) }.exceptionOrNull() is Killed)
+        showRecord()
+        val open = restart(first)
+        assertTrue(open.ready.switching)
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    private fun repairAfterARestart(repair: suspend (Open) -> Unit) = test {
+        val (first, _, during) = archivedAndRestoredUnseen()
+        val open = restart(first)
+        repair(open)
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+        assertTrue(during !in open.processing.next())
+        assertEquals("the mark is gone", false, restart(open).ready.switching)
+    }
+
+    @Test
+    fun aChangeOfSettingsAfterARestartRepairs() = repairAfterARestart { it.switch(on(listOf(bank, wallet))) }
+
+    @Test
+    fun aChangeOfTheCatalogAfterARestartRepairs() =
+        repairAfterARestart { open -> open.finance.update { it.linkPackage(wallet, "com.example.second") } }
+
+    @Test
+    fun processPendingAfterARestartRepairs() = repairAfterARestart { it.processing.processPending() }
+
+    @Test
+    fun aResetToOffAfterARestartRemovesTheMark() = test {
+        val (first, _, _) = archivedAndRestoredUnseen()
+        damageRecord()
+        val second = restart(first)
+        second.processing.resetToOff()
+        assertEquals(false, restart(second).ready.switching)
+    }
+
+    @Test
+    fun aMarkThatCannotBeReadCountsAsOne() = test {
+        val first = stocked()
+        first.switch(on())
+        first.record()
+        first.drain()
+        database { it.execSQL("ALTER TABLE unmade_switch RENAME TO hidden_mark") }
+        val open = restart(first)
+        assertTrue(open.ready.switching)
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        assertEquals(false, open.processing.completeSwitch())
+        database { it.execSQL("ALTER TABLE hidden_mark RENAME TO unmade_switch") }
+        open.finance.retry()
+        assertEquals(false, open.ready.switching)
+    }
+
+    @Test
+    fun anOrdinaryEditWhileTheRecordCannotBeReadLeavesNoMark() = test {
+        val first = stocked()
+        first.switch(on())
+        first.record()
+        first.drain()
+        hideRecord()
+        first.finance.update { it.editInstitution(bank, "Demo Bank Two", null) }
+        showRecord()
+        assertEquals(false, restart(first).ready.switching)
     }
 
     @Test

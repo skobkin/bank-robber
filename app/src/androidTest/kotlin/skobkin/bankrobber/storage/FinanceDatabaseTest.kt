@@ -340,6 +340,14 @@ class FinanceDatabaseTest {
     }
 
     @Test
+    fun thereIsOneMarkOfAnUnmadeSwitch() {
+        val db = helper.writableDatabase
+        db.execSQL("INSERT INTO unmade_switch VALUES (1)")
+        db.refuses("INSERT INTO unmade_switch VALUES (1)")
+        db.refuses("INSERT INTO unmade_switch VALUES (2)")
+    }
+
+    @Test
     fun anEventHasOneDecisionInAKnownState() {
         val db = helper.writableDatabase
         for (state in listOf("WAITING", "UNCERTAIN", "TASK", "UNMATCHED", "PROBLEM", "DONE")) {
