@@ -35,6 +35,8 @@ import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.rules.Rule
+import skobkin.bankrobber.finance.rules.purchase
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventType
@@ -394,7 +396,7 @@ class FinanceStoreTest {
         val store = store()
         val repository = SqliteFinanceRepository(store).also { it.open() }
         assertVersion2Readable(repository, store)
-        assertEquals(3, version())
+        assertEquals(4, version())
         assertEquals(before, rows(*version2Tables))
         assertEquals(freshSchema(), schema())
     }
@@ -422,6 +424,112 @@ class FinanceStoreTest {
         assertEquals(rows, rows(*version2Tables))
     }
 
+    /** What 0.4.0 created on top of version 2. Never change it. */
+    private class Version3(context: Context, path: String) :
+        SQLiteOpenHelper(context, path, null, 3, DatabaseErrorHandler { }) {
+        override fun onCreate(db: SQLiteDatabase) = error("Only upgrades")
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            db.execSQL(
+                "CREATE TABLE rules (id TEXT PRIMARY KEY NOT NULL, institution_id TEXT NOT NULL, " +
+                    "revision INTEGER NOT NULL, payload BLOB NOT NULL)",
+            )
+        }
+    }
+
+    /** [storedByVersion2] as 0.4.0 left it after one rule was saved. */
+    private fun storedByVersion3() {
+        storedByVersion2()
+        val json = LosslessJson.encode(Rule.serializer(), purchase)
+        val payload = RecordCipher(checkNotNull(keys.find()))
+            .encrypt(json.toByteArray(), RecordPurpose.RULE, purchase.id.value)
+        Version3(context, file.path).use {
+            it.writableDatabase.execSQL(
+                "INSERT INTO rules VALUES (?, ?, 1, ?)",
+                arrayOf<Any>(purchase.id.value, purchase.institutionId.value, payload),
+            )
+        }
+    }
+
+    private val version3Tables = version2Tables + "rules"
+
+    private suspend fun assertVersion3Readable(repository: SqliteFinanceRepository, store: FinanceStore) {
+        assertEquals(FinanceState.Ready(sample(FinanceCatalog())), repository.state.value)
+        val rules = store.rules.value as RulesState.Ready
+        assertEquals(listOf(purchase), rules.rules.map { it.rule })
+        val found = SqliteTransactionRepository(store).find(TransactionId(frozenFirst)) as TransactionLookup.Found
+        assertEquals(setOf(frozenEvent), found.events)
+    }
+
+    @Test
+    fun aVersion3DatabaseIsUpgradedWithoutRewritingARow() = test {
+        storedByVersion3()
+        val before = rows(*version3Tables)
+        assertEquals(3, version())
+
+        val store = store()
+        val repository = SqliteFinanceRepository(store).also { it.open() }
+        assertVersion3Readable(repository, store)
+        assertEquals(4, version())
+        assertEquals(before, rows(*version3Tables))
+        assertEquals(freshSchema(), schema())
+    }
+
+    @Test
+    fun anUpgradeFromVersion3ThatFailsLeavesItAndWorksOnRetry() = test {
+        storedByVersion3()
+        // Takes the name of the table that the upgrade creates last.
+        database { it.execSQL("CREATE TABLE event_decisions (x)") }
+        val rows = rows(*version3Tables)
+        val schema = schema()
+
+        val store = store()
+        val repository = SqliteFinanceRepository(store).also { it.open() }
+        assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
+        assertEquals(3, version())
+        assertEquals(schema, schema())
+        assertEquals(rows, rows(*version3Tables))
+
+        database { it.execSQL("DROP TABLE event_decisions") }
+        repository.retry()
+        assertVersion3Readable(repository, store)
+        assertEquals(freshSchema(), schema())
+        assertEquals(rows, rows(*version3Tables))
+    }
+
+    /** Nothing but one sealed row, added by [insert]; then the key goes. */
+    private suspend fun assertKeyNeededFor(table: String, purpose: RecordPurpose, recordId: String, insert: String) {
+        opened().close()
+        val payload = RecordCipher(keys.create()).encrypt("{}".toByteArray(), purpose, recordId)
+        database { it.execSQL(insert, arrayOf<Any>(payload)) }
+        keys.delete()
+        val before = rows(table)
+
+        val source = FlakyKeySource(keys)
+        val repository = opened(source)
+        assertEquals(StorageProblem.KEY_LOST, repository.problem)
+        assertTrue(runCatching { repository.update(::sample) }.isFailure)
+        assertEquals("never creates or replaces the key", 0, source.created)
+        assertNull(keys.find())
+        repository.close()
+        assertEquals(before, rows(table))
+    }
+
+    @Test
+    fun aMissingKeyWithOnlyTheProcessingRecordIsReportedAndNeverReplaced() = test {
+        assertKeyNeededFor("processing", RecordPurpose.PROCESSING, "1", "INSERT INTO processing VALUES (1, 1, ?)")
+    }
+
+    @Test
+    fun aMissingKeyWithOnlyADecisionIsReportedAndNeverReplaced() = test {
+        assertKeyNeededFor(
+            "event_decisions",
+            RecordPurpose.DECISION,
+            frozenEvent,
+            "INSERT INTO event_decisions VALUES ('$frozenEvent', 'DONE', 1, ?)",
+        )
+    }
+
     @Test
     fun aVersion1DatabaseIsUpgradedWithoutRewritingARow() = test {
         val catalog = storedByVersion1()
@@ -429,7 +537,7 @@ class FinanceStoreTest {
         assertEquals(1, version())
 
         assertEquals(FinanceState.Ready(catalog), opened().state.value)
-        assertEquals(3, version())
+        assertEquals(4, version())
         assertEquals(before, rows())
         assertEquals(freshSchema(), schema())
     }
@@ -539,7 +647,7 @@ class FinanceStoreTest {
     @Test
     fun aReadOnlyFileOfANewerVersionIsReportedAsUnreadable() = test {
         storedByVersion1()
-        database { it.version = 4 }
+        database { it.version = 5 }
         val bytes = file.readBytes()
         assertTrue(file.setWritable(false))
         assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)
@@ -573,7 +681,7 @@ class FinanceStoreTest {
     @Test
     fun aDatabaseOfANewerVersionIsLeftAsItIs() = test {
         storedByVersion1()
-        database { it.version = 4 }
+        database { it.version = 5 }
         val bytes = file.readBytes()
         assertEquals(StorageProblem.DATABASE_UNAVAILABLE, opened().problem)
         assertArrayEquals(bytes, file.readBytes())

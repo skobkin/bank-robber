@@ -323,10 +323,13 @@ internal class FinanceStore(
 
         private const val TRANSACTIONS = "transactions"
         private const val RULES = "rules"
+        private const val PROCESSING = "processing"
+        private const val DECISIONS = "event_decisions"
         private const val PROBES = 8
 
         /** Every table with encrypted records. While one has a row, the key is needed and never replaced. */
-        private val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS + RULES
+        private val ENCRYPTED_TABLES = 
+            Table.entries.map { it.sqlName } + TRANSACTIONS + RULES + PROCESSING + DECISIONS
         private const val ATTEMPTS = 3
         private const val RETRY_BACKOFF_MILLIS = 100L
     }

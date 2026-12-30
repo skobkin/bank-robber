@@ -88,6 +88,8 @@ class RecordCipherTest {
             RecordPurpose.CARD,
             RecordPurpose.CURRENCY,
             RecordPurpose.TRANSACTION,
+            RecordPurpose.PROCESSING,
+            RecordPurpose.DECISION,
         )
         for (written in kinds) {
             val blob = cipher.encrypt(plain, written, "a")

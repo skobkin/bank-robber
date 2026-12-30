@@ -329,6 +329,30 @@ class FinanceDatabaseTest {
     }
 
     @Test
+    fun thereIsOneRecordOfProcessing() {
+        val db = helper.writableDatabase
+        db.execSQL("INSERT INTO processing VALUES (1, 1, x'00')")
+        db.refuses("INSERT INTO processing VALUES (1, 1, x'00')")
+        db.refuses("INSERT INTO processing VALUES (2, 1, x'00')")
+        db.refuses("UPDATE processing SET id = 2")
+        db.refuses("UPDATE processing SET revision = NULL")
+        db.refuses("UPDATE processing SET payload = NULL")
+    }
+
+    @Test
+    fun anEventHasOneDecisionInAKnownState() {
+        val db = helper.writableDatabase
+        for (state in listOf("WAITING", "UNCERTAIN", "TASK", "UNMATCHED", "PROBLEM", "DONE")) {
+            db.execSQL("INSERT INTO event_decisions VALUES ('$state', '$state', 1, x'00')")
+        }
+        db.refuses("INSERT INTO event_decisions VALUES ('DONE', 'DONE', 1, x'00')")
+        db.refuses("INSERT INTO event_decisions VALUES ('x', 'done', 1, x'00')")
+        db.refuses("INSERT INTO event_decisions VALUES ('x', NULL, 1, x'00')")
+        db.refuses("INSERT INTO event_decisions VALUES (NULL, 'DONE', 1, x'00')")
+        assertTrue(listOf("state") in db.indexes("event_decisions"))
+    }
+
+    @Test
     fun theOrderOfTheListIsIndexed() {
         val indexes = helper.writableDatabase.indexes("transactions")
         assertTrue(listOf("day", "occurred_at", "id") in indexes)

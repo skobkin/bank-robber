@@ -72,12 +72,14 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX card_accounts_account ON card_accounts (account_id, institution_id)")
         createVersion2(db)
         createVersion3(db)
+        createVersion4(db)
     }
 
     /** The helper runs this in one transaction with the version number, so it happens as a whole or not at all. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = remembering {
         if (oldVersion < 2) createVersion2(db)
         if (oldVersion < 3) createVersion3(db)
+        if (oldVersion < 4) createVersion4(db)
     }
 
     /** Only adds to version 1: no existing row is written. `accounts` is read to build its new index. */
@@ -141,7 +143,21 @@ internal open class FinanceDatabase(context: Context, path: String) :
         )
     }
 
+    /** What background processing keeps: its state, and one decision for each event it handled. */
+    private fun createVersion4(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE processing (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, " +
+                "payload BLOB NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE event_decisions (event_id TEXT PRIMARY KEY NOT NULL, state TEXT NOT NULL " +
+                "CHECK (state IN ('WAITING','UNCERTAIN','TASK','UNMATCHED','PROBLEM','DONE')), " +
+                "revision INTEGER NOT NULL, payload BLOB NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX event_decisions_state ON event_decisions (state)")
+    }
+
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
     }
 }
