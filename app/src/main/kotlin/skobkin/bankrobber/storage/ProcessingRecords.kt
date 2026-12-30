@@ -2,8 +2,10 @@ package skobkin.bankrobber.storage
 
 import android.content.ContentValues
 import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteOutOfMemoryException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.model.LosslessJson
@@ -233,12 +235,14 @@ internal fun readUnmadeSwitch(db: SQLiteDatabase): Boolean = try {
  */
 internal fun markReadable(db: SQLiteDatabase): Boolean = readable { DatabaseUtils.queryNumEntries(db, UNMADE) }
 
+/** A failure that may pass is thrown: it says nothing about the table, which would be put aside for good. */
 private fun readable(look: () -> Unit): Boolean = writing {
     try {
         look()
         true
     } catch (e: SQLiteException) {
-        if (e.failsToWrite()) throw e
+        val passing = e is SQLiteOutOfMemoryException || e is SQLiteCantOpenDatabaseException
+        if (passing || e.failsToWrite()) throw e
         false
     }
 }
@@ -277,9 +281,11 @@ private fun SQLiteDatabase.putAside(table: String) {
  * cannot be read.
  */
 internal fun notedEvents(db: SQLiteDatabase): List<String?> =
-    db.query(NOTES, arrayOf("event_id"), null, null, null, null, "rowid").use {
-        buildList { while (it.moveToNext()) add(cells { it.getString(0) }) }
-    }
+    noteIds(db, "SELECT event_id FROM $NOTES ORDER BY rowid")
+
+private fun noteIds(db: SQLiteDatabase, query: String): List<String?> = db.rawQuery(query, null).use {
+    buildList { while (it.moveToNext()) add(cells { it.getString(0) }) }
+}
 
 /**
  * The [ids] of [notedEvents], as far as they can be read, and whether the table and its index are [readable].
@@ -299,13 +305,15 @@ internal class Notes(private val ids: List<String?>, private val readable: Boole
     fun renew(db: SQLiteDatabase) = db.rewriteNotes(known, readable)
 }
 
+/** The index has every ID too, and is read without the table: it stands in for a damaged one. */
 internal fun lookAtNotes(db: SQLiteDatabase): Notes {
-    var ids = emptyList<String?>()
-    val table = readable { ids = notedEvents(db) }
+    var rows = emptyList<String?>()
+    var entries = emptyList<String?>()
+    val table = readable { rows = notedEvents(db) }
     val index = readable {
-        DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM $NOTES INDEXED BY $NOTES_INDEX WHERE event_id > ''", null)
+        entries = noteIds(db, "SELECT event_id FROM $NOTES INDEXED BY $NOTES_INDEX WHERE event_id > ''")
     }
-    return Notes(ids, table && index)
+    return Notes(if (table) rows else entries, table && index)
 }
 
 internal fun anyNotedEvent(db: SQLiteDatabase): Boolean =

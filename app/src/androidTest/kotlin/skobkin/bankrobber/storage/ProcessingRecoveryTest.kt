@@ -1823,7 +1823,24 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertEquals(0, noteCount())
     }
 
-    /** A page of the notes is damaged: they are lost, but nothing else is kept from working. */
+    /** The table and its index both have the ID, so either is enough. */
+    @Test
+    fun aNoteIsKeptWhereOnlyTheTableOrOnlyItsIndexIsDamaged() = test {
+        for (page in listOf("manual_events", "sqlite_autoindex_manual_events_1")) {
+            fresh()
+            var open = started()
+            open.switch(paused())
+            val first = open.record(22)
+            open.byHand(Link.SAVE, first)
+            close(open)
+            zeroRootPage(file, page)
+            open = open().also { it.processing.open() }
+            open.switch(on())
+            open.assertOnlyAsked(open.record(update(first)), first)
+        }
+    }
+
+    /** A page of the notes is damaged, which keeps nothing else from working. */
     @Test
     fun aDamagedPageOfTheNotesKeepsNeitherASaveNorTheWalkFromWorking() = test {
         for (page in listOf("manual_events", "sqlite_autoindex_manual_events_1")) {
