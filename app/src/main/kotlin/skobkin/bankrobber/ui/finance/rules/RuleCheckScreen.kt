@@ -267,7 +267,7 @@ private fun Result(
                 enabled = enabled && model.target != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.review_link)) }
-            LinkNote(item.open.size)
+            LinkNote(item.open.size, item.alerts.size)
         }
         OutlinedButton(
             onClick = dropUnlessStarted(block = onPickTarget),

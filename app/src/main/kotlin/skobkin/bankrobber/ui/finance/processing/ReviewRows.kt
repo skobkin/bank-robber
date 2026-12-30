@@ -12,7 +12,6 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.rules.Value
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.Transaction
-import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.ui.finance.rules.valueText
 import skobkin.bankrobber.ui.finance.transactions.amountsText
@@ -82,12 +81,13 @@ internal fun OriginDetails(origin: Origin, transaction: Transaction) {
         val settlement = stringResource(settlementText(transaction.settlement))
         Text(stringResource(R.string.transaction_settlement_line, settlement))
     }
-    DefaultLines(origin.defaults, transaction.type == TransactionType.TRANSFER)
+    DefaultLines(origin.defaults)
 }
 
+/** Named without a side: since it was prepared, the account of an income may have become the destination. */
 @Composable
-internal fun DefaultLines(defaults: List<Value>, transfer: Boolean) {
+internal fun DefaultLines(defaults: List<Value>) {
     if (defaults.isEmpty()) return
-    val names = defaults.map { stringResource(valueText(it, transfer)) }.joinToString(", ")
+    val names = defaults.map { stringResource(valueText(it, transfer = false)) }.joinToString(", ")
     Text(stringResource(R.string.review_default, names))
 }

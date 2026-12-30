@@ -447,6 +447,28 @@ class ItemCheckViewModelTest {
     }
 
     @Test
+    fun `what is said of an unknown earlier notification is shown with a lone one`() {
+        record(first)
+        rules.add(purchase)
+        processing.put(first.id, DecisionState.UNCERTAIN, Decision(marked = true))
+
+        assertTrue(model(first.id).item.listed)
+    }
+
+    @Test
+    fun `an uncertain one is created separately beside an earlier one without a transaction`() {
+        record(first, second)
+        rules.add(purchase)
+        processing.put(first.id, DecisionState.DONE, Decision())
+        processing.put(second.id, DecisionState.UNCERTAIN, Decision(related = listOf(first.id)))
+
+        val item = model(second.id).item
+
+        assertTrue(item.targets.isEmpty())
+        assertTrue(item.separately)
+    }
+
+    @Test
     fun `a lone item without anything beside it is just created`() {
         record(first)
         rules.add(purchase)

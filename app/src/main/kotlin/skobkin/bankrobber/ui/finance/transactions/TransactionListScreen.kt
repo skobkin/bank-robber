@@ -363,7 +363,7 @@ internal fun TransactionRow(
         }
         if (origin != null) {
             Text(stringResource(R.string.review_prepared))
-            DefaultLines(origin.defaults, transaction.type == TransactionType.TRANSFER)
+            DefaultLines(origin.defaults)
         }
         if (showReview && !ignored) Text(stringResource(reviewText(transaction.review)), color = muted)
         if (transaction.settlement != Settlement.UNKNOWN) {

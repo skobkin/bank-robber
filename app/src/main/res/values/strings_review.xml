@@ -57,6 +57,7 @@
         <item quantity="one">Links the notification shown. No value of the transaction changes.</item>
         <item quantity="other">Links all %1$d open notifications shown. No value of the transaction changes.</item>
     </plurals>
+    <string name="review_link_one_of_several">Links the one open notification. No value of the transaction changes.</string>
     <string name="review_link_existing">Link to an existing one</string>
     <string name="review_pick_title">Choose a transaction</string>
     <string name="review_create_separately">Create separately</string>
@@ -91,6 +92,7 @@
 
     <!-- Prepared transactions -->
     <string name="review_prepared">Prepared from a notification</string>
+    <string name="review_prepared_several">Prepared from notifications</string>
     <string name="review_prepared_source">From %1$s, %2$s</string>
     <string name="review_prepared_source_deleted">The notification it was prepared from was deleted. The transaction is complete as it is.</string>
     <string name="review_prepared_source_unreadable">The notification it was prepared from cannot be read.</string>

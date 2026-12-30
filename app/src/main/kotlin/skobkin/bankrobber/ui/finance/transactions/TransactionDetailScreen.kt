@@ -156,7 +156,8 @@ private fun FoundTransaction(
 
     detail.origin?.let { origin ->
         Column {
-            SectionTitle(stringResource(R.string.review_prepared))
+            val several = origin.sources.size > 1
+            SectionTitle(stringResource(if (several) R.string.review_prepared_several else R.string.review_prepared))
             OriginDetails(origin, transaction)
         }
     }

@@ -186,9 +186,13 @@ private fun Choice(selected: Boolean, enabled: Boolean, onSelect: () -> Unit, co
 
 /** Under the button that links: how much it links. */
 @Composable
-internal fun LinkNote(open: Int) {
+internal fun LinkNote(open: Int, listed: Int) {
     Text(
-        pluralStringResource(R.plurals.review_link_all, open, open),
+        if (open == 1 && listed > 1) {
+            stringResource(R.string.review_link_one_of_several)
+        } else {
+            pluralStringResource(R.plurals.review_link_all, open, open)
+        },
         style = MaterialTheme.typography.bodySmall,
     )
 }

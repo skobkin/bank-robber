@@ -16,7 +16,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.rules.SyntheticReplay
+import skobkin.bankrobber.finance.rules.Default
+import skobkin.bankrobber.finance.rules.gold
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.SideRole
+import skobkin.bankrobber.finance.transactions.TypeChange
+import skobkin.bankrobber.finance.transactions.changeType
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.TransactionId
@@ -362,6 +367,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         awaitText("Notifications, oldest first")
         node(hasText("Linked to: Expense, ${shown("5050", "KZT")}", substring = true))
         node(hasText("Link as evidence"))
+        node(hasText("Links the one open notification.", substring = true))
         screenshot("item-after-separately")
     }
 
@@ -412,6 +418,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         tap(hasText("From: ", substring = true) and isSelectable())
         tap("Merge for review")
         awaitText("Merged from 1 transaction")
+        awaitText("Prepared from notifications")
         awaitThat { rule.onAllNodes(hasText("From Demo", substring = true)).fetchSemanticsNodes().size == 2 }
         screenshot("merged-detail")
 
@@ -425,6 +432,59 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         assertEquals(DecisionState.DONE, state(received))
     }
 
+    /** A rule that reads the wallet's purchase as an income and fills in its account by default. */
+    private val defaultIncome = SyntheticReplay.goldPurchase.copy(
+        reads = listOf(
+            Read(
+                SyntheticReplay.message,
+                listOf(Bank.template("\u041f\u043e\u043a\u0443\u043f\u043a\u0430: {any} ({booked})")),
+            ),
+        ),
+        values = SyntheticReplay.goldPurchase.values.copy(type = TransactionType.INCOME, account = null),
+        defaults = listOf(Default(SideRole.PRIMARY, gold)),
+    )
+
+    @Test
+    fun theDefaultOfAnIncomeThatSurvivedAMergeIsNotCalledTheSource() {
+        processingOn(listOf(SyntheticReplay.payment, defaultIncome))
+        val paid = capture(notification(14))
+        val received = capture(notification(22))
+        awaitState(paid, DecisionState.DONE)
+        awaitState(received, DecisionState.DONE)
+        val id = (runBlocking { container.transactions.ofEvent(received) }.single() as TransactionEntry.Readable)
+            .stored.transaction.id
+        openTransactions()
+        open(shown("5032.15", "KZT"))
+        tap("Change to transfer")
+        tapInDialog("Merge with another transaction")
+        awaitText("Merge with")
+        tap(row(shown("1275", "RUB")))
+        awaitText("Merge into a transfer")
+        tap(hasText("From: ", substring = true) and isSelectable())
+        tap("Merge for review")
+
+        awaitText("Merged from 1 transaction")
+        assertEquals(id, entries().single().transaction.id)
+        node(hasText(FILLED_ACCOUNT))
+    }
+
+    @Test
+    fun theDefaultOfAnIncomeChangedIntoATransferIsNotCalledTheSource() {
+        processingOn(listOf(defaultIncome))
+        val received = capture(notification(22))
+        awaitState(received, DecisionState.DONE)
+        val prepared = entries().single()
+        val transfer = changeType(prepared.transaction, TransactionType.TRANSFER) as TypeChange.Applied
+        runBlocking {
+            container.transactions.save(TransactionEdit(transfer.result, prepared.revision, SaveAs.NEEDS_REVIEW))
+        }
+
+        openTransactions()
+        open(shown("5032.15", "KZT"))
+
+        node(hasText(FILLED_ACCOUNT))
+    }
+
     private fun hasTextCount(text: String) = rule.onAllNodes(hasText(text) and !hasAnyAncestor(isDialog()))
         .fetchSemanticsNodes().size
 
@@ -435,6 +495,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
     }
 
     private companion object {
+        const val FILLED_ACCOUNT = "When it was prepared, the rule’s default filled in: Account"
         const val TAKEN = "This notification already has a transaction"
         const val DELETED_SOURCE =
             "The notification it was prepared from was deleted. The transaction is complete as it is."
