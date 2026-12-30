@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance.institutions
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessStarted
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardId
@@ -39,6 +41,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.Screen
@@ -52,6 +55,10 @@ import skobkin.bankrobber.ui.finance.distinction
 import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.linkedAppCollection
 import skobkin.bankrobber.ui.finance.linkedAppNote
+import skobkin.bankrobber.ui.finance.processing.dashboardStatus
+import skobkin.bankrobber.ui.finance.processing.dashboardText
+import skobkin.bankrobber.ui.finance.processing.effective
+import skobkin.bankrobber.ui.finance.processing.effectiveText
 import skobkin.bankrobber.ui.finance.rules.RuleTargetEntry
 import skobkin.bankrobber.ui.finance.rules.withRuleUse
 
@@ -70,6 +77,8 @@ fun InstitutionDetailScreen(
     onRules: () -> Unit,
     onNewRule: () -> Unit,
     rules: RulesState,
+    processing: ProcessingState,
+    onProcessing: () -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val settings by model.settings.collectAsStateWithLifecycle()
@@ -97,6 +106,7 @@ fun InstitutionDetailScreen(
                 InstitutionBody(
                     model, current, shown, settings, icons,
                     onAddAccount, onOpenAccount, onAddCard, onOpenCard, onApps, onRules, onNewRule,
+                    processing, onProcessing,
                 )
             }
         }
@@ -163,6 +173,8 @@ private fun InstitutionBody(
     onApps: () -> Unit,
     onRules: () -> Unit,
     onNewRule: () -> Unit,
+    processing: ProcessingState,
+    onProcessing: () -> Unit,
 ) {
     val catalog = ready.catalog
     val canChange = model.canChange(ready)
@@ -231,6 +243,17 @@ private fun InstitutionBody(
     }
 
     HorizontalDivider()
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClick = dropUnlessStarted(block = onProcessing))
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.processing_institution_row, processingText(processing, institution)))
+    }
+
+    HorizontalDivider()
     Column(inset) {
         EntityActions(
             archived = institution.archived,
@@ -240,6 +263,13 @@ private fun InstitutionBody(
             onDelete = { model.askDelete(true) },
         )
     }
+}
+
+/** What the settings of [institution] come to, or what keeps them from being known. */
+@Composable
+private fun processingText(processing: ProcessingState, institution: Institution): String = when (processing) {
+    is ProcessingState.Ready -> effectiveText(effective(processing.settings, institution))
+    else -> dashboardText(dashboardStatus(processing))
 }
 
 /** A few lines of the notes, and all of them on request, so that they do not push the rest away. */

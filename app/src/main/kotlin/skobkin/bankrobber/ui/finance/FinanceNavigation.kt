@@ -40,6 +40,8 @@ import skobkin.bankrobber.ui.finance.institutions.InstitutionFormScreen
 import skobkin.bankrobber.ui.finance.institutions.InstitutionFormViewModel
 import skobkin.bankrobber.ui.finance.institutions.InstitutionListScreen
 import skobkin.bankrobber.ui.finance.institutions.InstitutionListViewModel
+import skobkin.bankrobber.ui.finance.processing.PROCESSING_ROUTE
+import skobkin.bankrobber.ui.finance.processing.processingGraph
 import skobkin.bankrobber.ui.finance.rules.newRuleRoute
 import skobkin.bankrobber.ui.finance.rules.rulesRoute
 import skobkin.bankrobber.ui.finance.sources.LinkedAppsScreen
@@ -71,7 +73,7 @@ internal const val PICKED_CURRENCY = "pickedCurrency"
 
 private fun institutionRoute(id: InstitutionId) = "finance/institution/${id.value}"
 private fun institutionFormRoute(id: InstitutionId) = "finance/institution-form?$INSTITUTION_ID=${id.value}"
-private fun appsRoute(id: InstitutionId) = "finance/institution/${id.value}/apps"
+internal fun appsRoute(id: InstitutionId) = "finance/institution/${id.value}/apps"
 
 /** The institution list and everything reached from it. */
 fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, context: Context) {
@@ -89,6 +91,8 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
         val id = InstitutionId(checkNotNull(entry.argument(INSTITUTION_ID)))
         val model = model { InstitutionDetailViewModel(container.finance, container.settings, it, id) }
         val rules by container.rules.state.collectAsStateWithLifecycle()
+        val processing by container.processing.state.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { container.processing.open() }
         InstitutionDetailScreen(
             model = model,
             onBack = { nav.back(entry) },
@@ -101,6 +105,8 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
             onRules = { nav.from(entry) { navigate(rulesRoute(id)) } },
             onNewRule = { nav.from(entry) { navigate(newRuleRoute(id)) } },
             rules = rules,
+            processing = processing,
+            onProcessing = { nav.from(entry) { navigate(PROCESSING_ROUTE) } },
         )
     }
     composable(INSTITUTION_FORM, arguments = optional(INSTITUTION_ID)) { entry ->
@@ -194,6 +200,7 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
             },
         )
     }
+    processingGraph(nav, container)
 }
 
 private fun NavController.back(entry: NavBackStackEntry) = from(entry) { popBackStack() }

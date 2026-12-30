@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="processing_title">Background processing</string>
+
+    <string name="processing_status_off">Off</string>
+    <string name="processing_status_prepares">Prepares for review</string>
+    <string name="processing_status_paused">Paused</string>
+    <string name="processing_status_starting">Starting</string>
+    <plurals name="processing_status_waiting">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
+    <plurals name="processing_status_problems">
+        <item quantity="one">Problems: %d</item>
+        <item quantity="other">Problems: %d</item>
+    </plurals>
+    <string name="processing_status_stopped">Stopped: the settings are damaged</string>
+    <string name="processing_status_unavailable">Cannot be read now</string>
+
+    <string name="processing_saving">Saving</string>
+    <string name="processing_failed_open">Background processing could not be opened.</string>
+    <string name="processing_failed_change">The setting was not saved. Nothing was changed.</string>
+    <string name="processing_refused_events">The notification history cannot be read now, so nothing can be turned on. Nothing was changed. Turning off and pausing still work.</string>
+    <string name="processing_refused_reset">The notification history cannot be read now, so the settings cannot be reset. Nothing was changed.</string>
+    <string name="processing_failed_action">That did not work. Try again.</string>
+    <string name="processing_history_unreadable">Not all notifications could be read. Try again later.</string>
+    <string name="processing_read_only_body">Some financial records cannot be read. Settings can still be changed.</string>
+    <string name="processing_unavailable_body">Background processing cannot be read. Nothing was deleted. Retry, or restart the phone.</string>
+
+    <string name="processing_damaged_title">Processing is stopped</string>
+    <string name="processing_damaged_body">The processing settings cannot be read, so nothing is prepared. Recording notifications goes on.</string>
+    <string name="processing_reset">Reset to Off</string>
+    <string name="processing_reset_title">Reset the processing settings?</string>
+    <string name="processing_reset_body">The default, the settings of each bank and Pause all are lost, and processing is Off. Transactions, rules and recorded notifications stay. Notifications that were not decided yet are listed to be checked by hand.</string>
+
+    <string name="processing_missed_title">Some notifications may not have been processed</string>
+    <string name="processing_missed_body">Look for them searches the history up to the reset. It can list notifications from before processing was turned on. Nothing is prepared from them by itself.</string>
+    <string name="processing_missed_look">Look for them</string>
+    <string name="processing_missed_looking">Looking for them. What is found is listed under Recorded around a switch.</string>
+    <string name="processing_missed_ignore">Ignore</string>
+    <string name="processing_missed_ignore_title">Ignore them?</string>
+    <string name="processing_missed_ignore_body">They are not searched for again. They stay in the history, where you can check them by hand.</string>
+
+    <string name="processing_default_title">Default</string>
+    <string name="processing_default_body">Nothing is approved by itself, and only new notifications count.</string>
+    <string name="processing_mode_off">Off</string>
+    <string name="processing_mode_prepare">Prepare for review</string>
+    <string name="processing_mode_inherit">Inherit the default</string>
+    <string name="processing_choice">%1$s: %2$s</string>
+    <string name="processing_pause">Pause all</string>
+    <string name="processing_pause_on">Nothing is prepared while this is on.</string>
+    <string name="processing_pause_off">Stops all banks without changing their settings.</string>
+
+    <string name="processing_banks_title">Banks</string>
+    <string name="processing_banks_empty">No institution yet, so nothing is prepared.</string>
+    <string name="processing_effective">Now: %s</string>
+    <string name="processing_effective_paused">Paused. Prepares for review once Pause all is off.</string>
+    <string name="processing_effective_archived">Off, because the institution is archived.</string>
+    <string name="processing_no_apps">No app is linked, so nothing is prepared.</string>
+    <string name="processing_linked_apps">Linked apps</string>
+    <string name="processing_linked_apps_named">Linked apps of %s</string>
+    <string name="processing_app_not_collected">%1$s: not collected</string>
+
+    <string name="processing_work_title">Status</string>
+    <string name="processing_running">Running</string>
+    <string name="processing_switch_starting">Starting</string>
+    <string name="processing_switch_stopping">Off, checking the last notifications</string>
+    <string name="processing_nothing_waits">Nothing is waiting.</string>
+    <plurals name="processing_waiting_count">
+        <item quantity="one">%d notification is waiting.</item>
+        <item quantity="other">%d notifications are waiting.</item>
+    </plurals>
+    <string name="processing_waits_paused">They wait because processing is paused. What waits because of this continues only when you press Process pending now.</string>
+    <string name="processing_waits_off">They wait because processing is off. What waits because of this continues only when you press Process pending now.</string>
+    <string name="processing_waits_button">What waited while processing was off or paused continues only when you press Process pending now.</string>
+    <string name="processing_retry_unavailable">Background retry is unavailable. Processing goes on only while the app is running.</string>
+    <string name="processing_process">Process pending now</string>
+
+    <string name="processing_lists_title">Notifications</string>
+    <string name="processing_list_unrecognized">Not recognized</string>
+    <string name="processing_list_problems">Problems</string>
+    <string name="processing_list_waiting">Waiting</string>
+    <string name="processing_list_uncertain">Recorded around a switch</string>
+    <string name="processing_list_count">%1$s: %2$d</string>
+
+    <string name="processing_unrecognized_body">No rule recognizes these. After you make or change a rule, nothing is applied to them by itself: open a notification to check it and save it by hand.</string>
+    <string name="processing_unrecognized_empty">Every notification looked at so far was recognized or ignored.</string>
+    <string name="processing_problems_body">Try again tries all of them. It also continues what waits, like Process pending now.</string>
+    <string name="processing_problems_empty">There are no problems.</string>
+    <string name="processing_waiting_empty">Nothing is waiting.</string>
+    <string name="processing_list_failed">The list cannot be read now.</string>
+    <string name="processing_more">Show more</string>
+    <string name="processing_try_again">Try again</string>
+    <string name="processing_handle">Mark as handled</string>
+    <string name="processing_handle_named">Mark as handled: %s</string>
+    <string name="processing_handle_title">Mark as handled?</string>
+    <string name="processing_handle_body">Nothing is prepared from this notification any more. It stays in the history if it is still there.</string>
+    <string name="processing_handle_without_id_body">Nothing is prepared from these notifications any more.</string>
+    <string name="processing_leave">Leave for manual use</string>
+    <string name="processing_leave_named">Leave for manual use: %s</string>
+    <string name="processing_row_name">a notification that cannot be shown</string>
+    <string name="processing_row_deleted">The notification was deleted.</string>
+    <string name="processing_row_unreadable">The notification cannot be read.</string>
+    <string name="processing_row_unavailable">The notification cannot be read right now.</string>
+    <plurals name="processing_without_id">
+        <item quantity="one">%d notification cannot be read and has no record of its own.</item>
+        <item quantity="other">%d notifications cannot be read and have no record of their own.</item>
+    </plurals>
+
+    <string name="processing_waits_source">Its app is no longer linked. Process pending now ends it.</string>
+    <string name="processing_waits_for_paused">Waits because processing is paused. Continue with Process pending now once Pause all is off.</string>
+    <string name="processing_waits_for_matched">Waits for %s, which the rules matched. Turn it on if it is off, then press Process pending now.</string>
+    <string name="processing_waits_for_bank">Waits because %s is off. Turn it on, then press Process pending now.</string>
+    <plurals name="processing_waits_retry">
+        <item quantity="one">Failed %d time for a passing reason. It is tried again.</item>
+        <item quantity="other">Failed %d times for a passing reason. It is tried again.</item>
+    </plurals>
+    <string name="processing_waits_turn">Waits to be processed. If it was recorded before processing was last turned off or paused, press Process pending now.</string>
+    <string name="processing_unknown_bank">a bank that cannot be read</string>
+
+    <string name="processing_cause_decision">What was noted about this notification cannot be read.</string>
+    <string name="processing_cause_event">The notification cannot be read.</string>
+    <string name="processing_cause_temporary">It failed several times for a passing reason, such as storage that could not be used.</string>
+    <string name="processing_cause_unknown">It could not be processed.</string>
+    <string name="processing_open_rule">Open the rule</string>
+    <string name="processing_open_rules">Open the rules</string>
+
+    <string name="processing_line_heading">Background processing</string>
+    <string name="processing_line_failed">What background processing made of it cannot be read now.</string>
+    <string name="processing_line_unreadable">What background processing noted about it cannot be read.</string>
+    <string name="processing_line_created">A transaction was created from it.</string>
+    <string name="processing_line_excluded">Ignored by the rule “%s”.</string>
+    <string name="processing_line_excluded_gone">Ignored by a rule that is not there any more.</string>
+    <string name="processing_line_unrecognized">No rule recognizes it.</string>
+    <string name="processing_line_bank_off">Nothing was prepared: the bank was off when this was recorded.</string>
+    <string name="processing_line_removal">It records a removed notification. There is nothing to prepare.</string>
+    <string name="processing_line_summary">It sums up a group of notifications. There is nothing to prepare.</string>
+    <string name="processing_line_source_removed">Nothing was prepared: its app is no longer linked.</string>
+    <string name="processing_line_uncertain">Recorded around a switch, so it is not prepared by itself.</string>
+    <string name="processing_line_task">It waits for your decision.</string>
+    <string name="processing_line_left">Left for manual use.</string>
+    <string name="processing_line_dismissed">You dismissed it.</string>
+    <string name="processing_line_saved">Handled by you: you saved or linked a transaction.</string>
+    <string name="processing_line_handled">Handled by you: you marked it as handled.</string>
+    <string name="processing_line_problem">A problem: %s</string>
+    <string name="processing_line_nothing">Nothing was prepared from it.</string>
+
+    <string name="processing_institution_row">Background processing: %s</string>
+</resources>

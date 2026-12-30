@@ -35,7 +35,7 @@ const val RULES_ROUTE = "finance/rules?$INSTITUTION_ID={$INSTITUTION_ID}"
 fun rulesRoute(institution: InstitutionId? = null): String =
     if (institution == null) "finance/rules" else "finance/rules?$INSTITUTION_ID=${institution.value}"
 
-private fun editRuleRoute(id: RuleId) = "finance/rule-editor?$RULE_ID=${id.value}"
+internal fun editRuleRoute(id: RuleId) = "finance/rule-editor?$RULE_ID=${id.value}"
 
 internal fun newRuleRoute(institution: InstitutionId?): String =
     "finance/rule-editor" + if (institution == null) "" else "?$INSTITUTION_ID=${institution.value}"
