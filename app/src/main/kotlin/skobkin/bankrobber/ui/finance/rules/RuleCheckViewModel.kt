@@ -147,6 +147,9 @@ class RuleCheckViewModel(
     /** The ID of the transaction that the owner chose to link. */
     private var chosen: String? by mutableStateOf(saved[CHOSEN])
 
+    /** The notification the editor is about, which in an item with several is the chosen one. */
+    val editorEvent: String get() = (check as? CheckState.Ready)?.checked?.event?.id ?: eventId
+
     /** Of the last proposal that was offered. */
     private var offered: String? = null
 

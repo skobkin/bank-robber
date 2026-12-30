@@ -61,7 +61,7 @@ fun NavGraphBuilder.ruleCheckGraph(nav: NavController, container: AppContainer) 
         RuleCheckScreen(
             model,
             onBack = { nav.from(entry) { popBackStack() } },
-            onEditor = { event, token -> nav.from(entry) { navigate(newTransactionRoute(event, token)) } },
+            onEditor = { token -> nav.from(entry) { navigate(newTransactionRoute(model.editorEvent, token)) } },
             onNewRule = { app -> nav.from(entry) { navigate(newRuleForRoute(app, eventId)) } },
             onEditRule = { id -> nav.from(entry) { navigate(editRuleRoute(id)) } },
             onOpen = { id -> nav.from(entry) { navigate(transactionRoute(id)) } },

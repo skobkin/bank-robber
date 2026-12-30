@@ -72,11 +72,11 @@ import java.util.UUID
 internal fun RuleCheckScreen(
     model: RuleCheckViewModel,
     onBack: () -> Unit,
-    onEditor: (eventId: String, token: String?) -> Unit,
+    onEditor: (token: String?) -> Unit,
     onNewRule: (packageName: String) -> Unit,
-    onEditRule: (RuleId) -> Unit,
     onOpen: (transactionId: String) -> Unit,
-    onPickTarget: () -> Unit,
+    onEditRule: (RuleId) -> Unit = {},
+    onPickTarget: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val ready = state as? FinanceState.Ready
@@ -91,9 +91,8 @@ internal fun RuleCheckScreen(
     }
     LaunchedEffect(model, model.token) {
         model.token?.let {
-            val eventId = (model.check as? CheckState.Ready)?.checked?.event?.id ?: return@let
             model.opened()
-            onEditor(eventId, it)
+            onEditor(it)
         }
     }
     LaunchedEffect(model, model.leave) {
@@ -191,7 +190,7 @@ private fun Result(
     model: RuleCheckViewModel,
     checked: Checked,
     readOnly: Boolean,
-    onEditor: (String, String?) -> Unit,
+    onEditor: (String?) -> Unit,
     onNewRule: (String) -> Unit,
     onEditRule: (RuleId) -> Unit,
     onOpen: (String) -> Unit,
@@ -294,7 +293,7 @@ private fun Result(
     OutlinedButton(
         onClick = dropUnlessStarted {
             model.enterByHand()
-            onEditor(event.id, null)
+            onEditor(null)
         },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
