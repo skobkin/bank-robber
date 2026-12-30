@@ -154,12 +154,15 @@ internal fun FinanceStore.block(db: SQLiteDatabase, eventId: String) {
     }
 }
 
-/** The event IDs of the rows in [state] with their row numbers, newest first, those before [before]. */
-internal fun decisionPage(db: SQLiteDatabase, state: DecisionState, before: Long?, limit: Int): List<Pair<Long, String>> {
+/**
+ * The event IDs of the rows in [state] with their row numbers, newest first, those before [before]. An ID that
+ * cannot be read is null: its row still counts, so that a page does not look like the last one.
+ */
+internal fun decisionPage(db: SQLiteDatabase, state: DecisionState, before: Long?, limit: Int): List<Pair<Long, String?>> {
     val selection = "state = '${state.name}'" + before?.let { " AND rowid < $it" }.orEmpty()
     val columns = arrayOf("rowid", "event_id")
     return db.query(DECISIONS, columns, selection, null, null, null, "rowid DESC", "$limit").use {
-        buildList { while (it.moveToNext()) cells { it.getLong(0) to it.getString(1) }?.let(::add) }
+        buildList { while (it.moveToNext()) add(it.getLong(0) to cells { it.getString(1) }) }
     }
 }
 
@@ -168,7 +171,13 @@ internal fun waitingRows(db: SQLiteDatabase): List<Pair<String, Long>> {
     val selection = "state = '${DecisionState.WAITING.name}'"
     val columns = arrayOf("event_id", "revision")
     return db.query(DECISIONS, columns, selection, null, null, null, "rowid").use {
-        buildList { while (it.moveToNext()) cells { it.getString(0) to it.getLong(1) }?.let(::add) }
+        buildList {
+            while (it.moveToNext()) {
+                // Of a damaged row the index still gives the state, while its cells read as NULL.
+                val eventId: String = cells { it.getString(0) } ?: continue
+                add(eventId to (cells { it.getLong(1) } ?: continue))
+            }
+        }
     }
 }
 

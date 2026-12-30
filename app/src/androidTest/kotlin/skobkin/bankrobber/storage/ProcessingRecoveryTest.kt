@@ -1354,6 +1354,36 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertTrue(position != null)
     }
 
+    /** A blob in the place of the ID cannot be read as a text. */
+    @Test
+    fun aRowWithADamagedIdDoesNotEndTheListEarly() = test {
+        val open = started()
+        val events = List(4) { open.record(event()) }
+        open.run()
+        sql("UPDATE event_decisions SET event_id = x'0102' WHERE event_id = ?", events[2].id)
+        val first = open.processing.page(DecisionState.UNMATCHED, limit = 2)
+        assertEquals(listOf(events[3].id), first.entries.map { it.eventId })
+        val rest = open.processing.page(DecisionState.UNMATCHED, first.next, 2)
+        assertEquals(listOf(events[1].id, events[0].id), rest.entries.map { it.eventId })
+        assertEquals(null, rest.next)
+    }
+
+    /** The index still says that the row waits, while its ID reads as NULL. */
+    @Test
+    fun aDamagedRowDoesNotHoldUpWhatWaitsBehindIt() = test {
+        val open = started()
+        val events = List(3) { open.record(event()) }
+        open.walk()
+        close(open)
+        zeroFirstRecordHeader(file, "event_decisions")
+        val again = open().also { it.processing.open() }
+        assertEquals(events.drop(1).map { it.id }, again.processing.next(3))
+        assertEquals(
+            events.drop(1).map { it.id }.reversed(),
+            again.processing.page(DecisionState.WAITING, limit = 3).entries.map { it.eventId },
+        )
+    }
+
     @Test
     fun theNextOnesAreTheOldestThatCanBeDecided() = test {
         val open = started()

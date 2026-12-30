@@ -302,7 +302,8 @@ class SqliteProcessingRepository internal constructor(
         require(limit > 0)
         return locked { db ->
             val found = decisionPage(db, state, after, limit + 1)
-            val entries = found.take(limit).map { DecisionEntry(it.second, store.readDecision(db, it.second)) }
+            val entries = found.take(limit).mapNotNull { it.second }
+                .map { DecisionEntry(it, store.readDecision(db, it)) }
             DecisionPage(entries, found.getOrNull(limit - 1)?.first?.takeIf { found.size > limit })
         }
     }
