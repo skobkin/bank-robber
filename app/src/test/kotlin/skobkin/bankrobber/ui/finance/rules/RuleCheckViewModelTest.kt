@@ -194,6 +194,7 @@ class RuleCheckViewModelTest {
             Reason.ACCOUNT_IN_OTHER_CURRENCY, Reason.CARD_NOT_LINKED, Reason.NOT_A_TRANSFER,
             Reason.CLASSIFIED_TRANSFER, Reason.CATEGORY_DIRECTION, Reason.UNVERIFIABLE_CLASSIFICATION,
             Reason.ARCHIVED_CLASSIFICATION, Reason.MISSING_CLASSIFICATION, Reason.TEXT_TOO_LONG,
+            Reason.ADDITIONAL_AMOUNT,
         )
         assertEquals(Reason.entries.toSet(), rule + elsewhere)
 

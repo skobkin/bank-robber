@@ -102,11 +102,12 @@ class DocumentedExamplesTest {
         val foreign = example(purchase, "Kaspi Gold", "Покупка: 9 120 AMD\nEXAMPLE MARKET")
         assertEquals(Outcome.REVIEW, foreign.outcome)
         assertNull(foreign.proposal!!.primary.money.amount)
-        // The second pattern takes the whole line, so a fee on it is not noticed.
+        // The second pattern takes the whole line, so a fee on it is another amount under the same {any}.
         val withFee = "Покупка: 1 200,00 ₸, комиссия 30 ₸\nMOBILE"
-        val unnoticed = example(purchase, "Kaspi Gold", withFee)
-        assertEquals(Outcome.COMPLETE, unnoticed.outcome)
-        same("1200", unnoticed.proposal!!.primary.money.amount)
+        val noticed = example(purchase, "Kaspi Gold", withFee)
+        assertEquals(Outcome.REVIEW, noticed.outcome)
+        assertEquals(listOf(Reason.ADDITIONAL_AMOUNT), noticed.openPoints.map { it.reason })
+        same("1200", noticed.proposal!!.primary.money.amount)
         assertEquals(Outcome.REVIEW, example(purchase.copy(reads = purchase.reads.take(1)), "Kaspi Gold", withFee).outcome)
     }
 
@@ -439,7 +440,7 @@ class DocumentedExamplesTest {
     fun aNumberBehindAColonCommaOrBracket() {
         complete("COFFEE 1234 RUB: 540.50", rule("{merchant} {booked} {any}"), "1234")
         complete("SHOP 24 RUB (250)", rule("{merchant} {booked}"), "24")
-        complete("Pay 12\uFE0F34 ₽ at Cafe", rule("{booked} at {merchant}"), "34")
+        review("Pay 12\uFE0F34 ₽ at Cafe", rule("{booked} at {merchant}"), Reason.MALFORMED_NUMBER)
         review("Pay RUB 12\uFE0F34", rule("Pay {booked}"), Reason.MALFORMED_NUMBER)
     }
 
@@ -820,6 +821,20 @@ class DocumentedExamplesTest {
             Bank.catalog, true, LookupState.NotConfigured,
         )
         assertEquals(ErrorReason.UNREADABLE_RULE, unreadable.error)
+    }
+
+    // A second amount under anything, and the emoji mark before an amount.
+
+    @Test
+    fun aBalanceUnderTheAnythingThatTakesTheAmount() {
+        val text = "Покупка: 250 ₽. Баланс 5 000 ₽\nSHOP"
+        review(text, rule("Покупка: {booked}", "{any}\n{merchant}"), Reason.ADDITIONAL_AMOUNT)
+        complete(text, rule("Покупка: {booked}", "Баланс {any}\n{merchant}"), "250")
+    }
+
+    @Test
+    fun aDigitWithAnEmojiMarkBeforeTheAmount() {
+        review("Room 1\uFE0F, 250 ₽", rule("Room 1\uFE0F, {booked}"), Reason.MALFORMED_NUMBER)
     }
 }
 

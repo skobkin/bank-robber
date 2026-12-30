@@ -441,6 +441,16 @@ internal fun isSplitByEmojiMark(text: String, end: Int): Boolean {
     return at < text.length && isDigitOrHalf(text, at)
 }
 
+/** The same in front of the number that begins at [start]: it goes on there, as the "34" of "12\uFE0F34". */
+internal fun isSplitByEmojiMarkBefore(text: String, start: Int): Boolean {
+    var at = start - 1
+    while (at > 0 && (text[at] == '\uFE0F' || text[at] == '\u20E3' || text[at] in CONNECTORS)) {
+        if (text[at] == '\uFE0F' && isDigitOrHalf(text, at - 1)) return true
+        at--
+    }
+    return false
+}
+
 /**
  * [captured] with the digits that a literal of the template has split off by a separator: the template
  * has not caught a part then, it has written a part of the number.

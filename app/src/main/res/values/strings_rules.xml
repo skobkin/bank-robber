@@ -72,6 +72,7 @@
 
     <string name="rules_reason_conflict">This is said twice with different results: by two rules, or by one rule in two ways, such as a fixed value and one that is read. Keep only one of them. If the wording fits at two places, write more of the words around it.</string>
     <string name="rules_reason_several_operations">More than one amount could belong here. If the other amount is only a balance, write it into the wording with {any}, as in Balance {any}, or, if it is on a line of its own, add that line under Lines to skip. If there is no other amount, the wording does not fit: check the words around the amount. If there really are two operations, enter them by hand.</string>
+    <string name="rules_reason_additional_amount">Another amount stands beside the one that was read, for example a fee. It was not taken over. If it was booked on its own, enter it by hand. If it is only a balance, change the wording so that no {any} runs over both amounts, as in Pay {booked}. Balance {any}.</string>
     <string name="rules_reason_money_from_several_rules">The amounts come from different rules. Let one rule read all amounts.</string>
     <string name="rules_reason_two_institutions">Rules of two institutions recognize this notification. Make their conditions narrower, or link the app to one institution only.</string>
     <string name="rules_reason_excluded_by_other_institution">One institution ignores this notification and another reads it. Change the conditions of one of the two rules.</string>

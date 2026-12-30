@@ -106,6 +106,7 @@ data class Report(
 internal fun reasonText(reason: Reason, value: Value? = null): Int = when (reason) {
     Reason.CONFLICT -> R.string.rules_reason_conflict
     Reason.SEVERAL_OPERATIONS -> R.string.rules_reason_several_operations
+    Reason.ADDITIONAL_AMOUNT -> R.string.rules_reason_additional_amount
     Reason.MONEY_FROM_SEVERAL_RULES -> R.string.rules_reason_money_from_several_rules
     Reason.TWO_INSTITUTIONS -> R.string.rules_reason_two_institutions
     Reason.EXCLUDED_BY_OTHER_INSTITUTION -> R.string.rules_reason_excluded_by_other_institution

@@ -450,12 +450,13 @@ private class Run(
         unused: MutableList<UnusedRule>,
     ): Draft {
         val claims = ArrayList<Claim>()
+        val additional = ArrayList<OpenPoint>()
         fun amounts() = claims.filter { it.value in MONEY && !it.beyond }.flatMap { it.origin.fragments }
         fun read(candidate: CompiledRule, merchant: SourceText?, amounts: List<Fragment>) {
             checkpoint()
             checkReferences(candidate.rule)
             claims += fixed(candidate.rule)
-            claims += reader.read(candidate, moneyRules(candidate.rule), merchant, amounts)
+            claims += reader.read(candidate, moneyRules(candidate.rule), merchant, amounts, additional)
         }
         // A rule that reads no amount itself may have those of the others in its texts.
         val (withMoney, withoutMoney) = operations.partition { candidate ->
@@ -509,6 +510,15 @@ private class Run(
                     places = places(own),
                 )
             }
+        }
+        // One point, also for what several fields or rules say.
+        if (additional.isNotEmpty()) {
+            open += OpenPoint(
+                Reason.ADDITIONAL_AMOUNT,
+                raw = additional.flatMap { it.raw }.distinct(),
+                rules = additional.flatMap { it.rules }.distinct(),
+                places = additional.flatMap { it.places }.distinct(),
+            )
         }
         /** The currencies the text gives an amount, also one that cannot be used. */
         fun written(value: Value): Set<CurrencyId> =

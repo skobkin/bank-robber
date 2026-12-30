@@ -68,6 +68,7 @@ internal fun Editing.pointText(point: PointToCheck): String {
 internal fun pointReason(reason: Reason): Int = when (reason) {
     Reason.CONFLICT -> R.string.transaction_point_conflict
     Reason.SEVERAL_OPERATIONS -> R.string.transaction_point_several_operations
+    Reason.ADDITIONAL_AMOUNT -> R.string.transaction_point_additional_amount
     Reason.MONEY_FROM_SEVERAL_RULES -> R.string.transaction_point_money_from_several_rules
     Reason.TWO_INSTITUTIONS -> R.string.transaction_point_two_institutions
     Reason.EXCLUDED_BY_OTHER_INSTITUTION -> R.string.transaction_point_excluded_by_other_institution

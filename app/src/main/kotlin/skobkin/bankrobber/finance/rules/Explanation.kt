@@ -95,6 +95,10 @@ sealed interface Candidate {
 enum class Reason {
     CONFLICT,
     SEVERAL_OPERATIONS,
+
+    /** An amount beside the one that is read, under the same {any}. The one read is kept. */
+    ADDITIONAL_AMOUNT,
+
     MONEY_FROM_SEVERAL_RULES,
     TWO_INSTITUTIONS,
     EXCLUDED_BY_OTHER_INSTITUTION,

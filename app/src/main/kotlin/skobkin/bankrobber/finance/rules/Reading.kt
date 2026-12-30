@@ -57,6 +57,8 @@ private class Hit(
     val dates: List<Span>,
     val currencies: List<Span>,
     val behind: List<Span>,
+    /** What {any} takes. */
+    val anys: List<Span>,
     val lacking: Boolean,
     val overlong: Boolean,
 ) {
@@ -90,6 +92,7 @@ private class Found(
     val amounts: List<MoneyReading>,
     val texts: List<Span>,
     val dates: List<Span>,
+    val anys: List<Span>,
 ) {
     val numbers: List<Span> get() = amounts.map { it.number }
 }
@@ -233,12 +236,14 @@ internal class Reader(
     /**
      * What the reads of the rule find, for the values that are read from texts. [amounts] are where the
      * other rules of the operation read its amounts: in a text of this one they are no other ones.
+     * [additional] gets a point for each amount that stands beside a read one under the same {any}.
      */
     fun read(
         candidate: CompiledRule,
         money: MoneyRules,
         merchant: SourceText?,
-        amounts: List<Fragment> = emptyList(),
+        amounts: List<Fragment>,
+        additional: MutableList<OpenPoint>,
     ): List<Claim> {
         val rule = candidate.rule
         fun readField(index: Int, field: SourceText): Pair<List<Claim>, Found> {
@@ -263,6 +268,7 @@ internal class Reader(
                 candidate.reads[index].map { it!! }, field.field, text,
                 hits.flatMap { if (it in chosen) listOf(it.span) else it.wordsOnly() } + chosen.flatMap { it.behind },
                 chosen.flatMap { it.amounts }, chosen.flatMap { it.texts }, chosen.flatMap { it.dates },
+                chosen.flatMap { it.anys },
             )
         }
 
@@ -296,6 +302,17 @@ internal class Reader(
         fun words(of: Found) = of.text.text.split(' ', '\n').filter { it.isNotEmpty() }
         val (read, unfit) = found.groupBy { it.field }.values.partition { reads -> reads.any { it.amounts.isNotEmpty() } }
         val said = if (unfit.isEmpty()) emptySet() else read.map { words(it.first()) }.toSet()
+        for (reads in found.groupBy { it.field }.values) {
+            val source = reads.first().text
+            additional += underAnything(money, reads).map { span ->
+                OpenPoint(
+                    Reason.ADDITIONAL_AMOUNT,
+                    raw = listOf(source.text.substring(span.start, span.end)),
+                    rules = listOf(rule.id),
+                    places = source.fragments(span),
+                )
+            }
+        }
         return claims + disputes + (read + unfit.filter { words(it.first()) !in said }).flatMap { reads ->
             val beside = reads.flatMap { unread(money, it, found, amounts) }
             val text = reads.first().text
@@ -350,14 +367,37 @@ internal class Reader(
         val text = reads.first().text.text
         val covered = BitSet(text.length)
         for (span in reads.flatMap { it.matches + it.numbers } + known) covered.set(span.start, span.end)
-        return buildList {
-            var start = covered.nextClearBit(0)
-            while (start < text.length) {
-                checkpoint()
-                val end = covered.nextSetBit(start).takeIf { it >= 0 } ?: text.length
-                addAll(money.amountsIn(text, Span(start, end), emptyList()).mapNotNull { trimmed(text, beforeDate(text, it)) })
-                start = covered.nextClearBit(end)
+        return amountsOutside(money, text, Span(0, text.length), covered)
+    }
+
+    /**
+     * Amounts of one field that stand on the line of a read one, in an {any} that runs over that one. One that
+     * does not run over it names what it takes, as in "Balance {any}".
+     */
+    private fun underAnything(money: MoneyRules, reads: List<Found>): List<Span> {
+        val text = reads.first().text.text
+        val read = reads.flatMap { it.amounts }
+        val covered = BitSet(text.length)
+        for (amount in read) covered.set(amount.start, amount.end)
+        val lines = reads.flatMap { it.anys }.flatMap { any ->
+            read.filter { overlap(any, it.number) }.map { amount ->
+                val start = maxOf(any.start, text.lastIndexOf('\n', amount.number.start) + 1)
+                val end = text.indexOf('\n', amount.number.start).takeIf { it >= 0 } ?: text.length
+                Span(start, minOf(any.end, end))
             }
+        }
+        return lines.distinct().flatMap { amountsOutside(money, text, it, covered) }.distinct()
+    }
+
+    /** The amounts in [span] of [text], each between what is [covered]. */
+    private fun amountsOutside(money: MoneyRules, text: String, span: Span, covered: BitSet): List<Span> = buildList {
+        var start = covered.nextClearBit(span.start)
+        while (start < span.end) {
+            checkpoint()
+            val end = covered.nextSetBit(start).takeIf { it >= 0 && it < span.end } ?: span.end
+            val amounts = money.amountsIn(text, Span(start, end), emptyList())
+            addAll(amounts.mapNotNull { trimmed(text, beforeDate(text, it)) })
+            start = covered.nextClearBit(end)
         }
     }
 
@@ -995,7 +1035,8 @@ internal class Reader(
                         reading.numberFault, place, written = raw,
                         stated = Stated(
                             reading.number, reading.rawCurrency == null, isCut(text, reading.end),
-                            source.isBroken(reading.number) || isSplitByEmojiMark(text, reading.number.end),
+                            source.isBroken(reading.number) || isSplitByEmojiMark(text, reading.number.end) ||
+                                isSplitByEmojiMarkBefore(text, reading.number.start),
                         ),
                     )
                     reading.signType?.let {
@@ -1095,7 +1136,8 @@ internal class Reader(
         }
         return Hit(
             at, used, claims, read, priced, texts, names.values.toList(), names.filterKeys(::unknown).values.toList(),
-            dates, currencies, trailing, lacking, overlong,
+            dates, currencies, trailing, listOfNotNull(moved[Placeholder.ANY] ?: groups[Placeholder.ANY]),
+            lacking, overlong,
         )
     }
 

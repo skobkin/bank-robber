@@ -406,6 +406,7 @@
     <string name="transaction_points_body">The rules could not settle these. Change the value, or tick the point once you have checked it. Approving needs all of them done.</string>
     <string name="transaction_point_conflict">This is said twice, with different results.</string>
     <string name="transaction_point_several_operations">The notification seems to describe more than one operation.</string>
+    <string name="transaction_point_additional_amount">Another amount stands beside the one that was read, for example a fee. It was not taken over.</string>
     <string name="transaction_point_money_from_several_rules">The amounts come from different rules.</string>
     <string name="transaction_point_two_institutions">Rules of two institutions recognize this notification.</string>
     <string name="transaction_point_excluded_by_other_institution">One institution ignores this notification and another reads it.</string>
