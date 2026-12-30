@@ -3,7 +3,6 @@
     <!-- Needs review -->
     <string name="review_waiting_title">Waiting for your decision</string>
     <string name="review_transactions_title">Transactions to review</string>
-    <string name="review_count">\u0020\u00b7 %1$d to review</string>
     <string name="review_items_failed">What waits for your decision could not be loaded.</string>
     <string name="review_item_unreadable">What was noted about this notification cannot be read.</string>
     <string name="review_item_event_deleted">The notification was deleted.</string>
@@ -49,7 +48,7 @@
     <string name="review_targets_none">No matching transaction was found.</string>
     <string name="review_targets_more">There are more than can be shown here. Choose with “Link to an existing one”.</string>
     <string name="review_link">Link as evidence</string>
-    <string name="review_link_note">No value of the transaction changes.</string>
+    <string name="review_open">Open</string>
     <plurals name="review_link_all">
         <item quantity="one">Links the notification shown. No value of the transaction changes.</item>
         <item quantity="other">Links all %1$d open notifications shown. No value of the transaction changes.</item>
