@@ -174,13 +174,20 @@ it. Turning processing off removes nothing. The [export](export.md) is unchanged
   later notification with the key and a timestamp of one that you saved by hand then is asked about, also
   after such a removal. An earlier one that still waits is not told of it if the removal stands between
   the two, whenever it was recorded.
+  A later one is also asked about after a removal that was recorded while processing was on, if you save
+  the notification by hand only after that removal.
 - What you save or link by hand is looked at before anything else is prepared: while that is not possible,
   nothing is created.
+  What processing has not recorded is first compared with all open notifications of the app. With 1,000
+  open ones this took about 6 seconds on an emulator, during which nothing is prepared; saving and
+  collecting go on.
 - Of very many open notifications (more than 200), of very many updates of one, and after a reset, the
   app only remembers times. A later update is still asked about, but an earlier one that is still waiting
   does not learn of it.
 - Either of these costs at most one extra transaction in **Needs review**. So does an earlier post that
   could not be read.
+- If the stored list of notifications saved by hand is damaged, what cannot be read of it is given up, and
+  an update of such a notification can become an extra transaction in **Needs review**.
 - Updates are recognized only by key and timestamp. The same purchase announced under another key, or
   with new timestamps, or by two apps, gives two transactions. Only transfers are compared with what is
   recorded already.
