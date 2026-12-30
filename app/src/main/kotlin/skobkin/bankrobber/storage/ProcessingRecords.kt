@@ -2,9 +2,7 @@ package skobkin.bankrobber.storage
 
 import android.content.ContentValues
 import android.database.DatabaseUtils
-import android.database.sqlite.SQLiteBlobTooBigException
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -59,10 +57,8 @@ private inline fun <T> cells(read: () -> T): T? = try {
 /** A row too damaged or large to be fetched gives null; other failures of the query are thrown. */
 private inline fun <T> ofItsRow(query: () -> T): T? = try {
     query()
-} catch (_: SQLiteDatabaseCorruptException) {
-    null
-} catch (_: SQLiteBlobTooBigException) {
-    null
+} catch (e: RuntimeException) {
+    if (isOfOneRow(e)) null else throw e
 }
 
 /** A failure of the key or of the database is thrown: it says nothing about the record. */

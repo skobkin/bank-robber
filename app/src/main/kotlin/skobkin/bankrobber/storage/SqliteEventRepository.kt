@@ -448,10 +448,6 @@ class SqliteEventRepository(
         return null
     }
 
-    /** A row that is damaged or too large to be fetched. Android 8 reports the latter only later. */
-    private fun isOfOneRow(e: RuntimeException): Boolean = e is SQLiteDatabaseCorruptException ||
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && e is SQLiteBlobTooBigException)
-
     /**
      * Null when this row cannot be read or decrypted; it stays in the database. Rows are fetched one
      * by one so that a single bad or oversized one does not hide the others.
@@ -613,3 +609,7 @@ class SqliteEventRepository(
         val NEWEST_FIRST = compareByDescending<StoredEvent> { it.event.capturedAt }.thenByDescending { it.seq }
     }
 }
+
+/** A row that is damaged or too large to be fetched. Android 8 reports the latter only later. */
+internal fun isOfOneRow(e: RuntimeException): Boolean = e is SQLiteDatabaseCorruptException ||
+    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && e is SQLiteBlobTooBigException)
