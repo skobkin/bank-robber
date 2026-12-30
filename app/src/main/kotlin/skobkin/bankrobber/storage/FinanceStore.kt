@@ -20,6 +20,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.RuleViolation
+import skobkin.bankrobber.processing.ProcessingRecord
+import skobkin.bankrobber.processing.switchPending
 import java.io.Closeable
 import java.io.File
 import javax.crypto.AEADBadTagException
@@ -131,7 +133,11 @@ internal class FinanceStore(
     }
 
     /** Only for what has been committed or was just read. Never throws: a commit must not seem to fail. */
-    fun publishProcessing(db: SQLiteDatabase, stored: StoredProcessing) {
+    fun publishProcessing(
+        db: SQLiteDatabase,
+        stored: StoredProcessing,
+        catalog: FinanceState.Ready? = mutableState.value as? FinanceState.Ready,
+    ) {
         processingRecorded = stored != StoredProcessing.None
         mutableProcessing.value = try {
             when (stored) {
@@ -139,7 +145,7 @@ internal class FinanceStore(
                 StoredProcessing.None -> ProcessingState.Ready(counts = decisionCounts(db))
                 is StoredProcessing.Stored -> ProcessingState.Ready(
                     stored.record.eligibility.settings,
-                    switching = stored.record.eligibility.open,
+                    switching = switching(stored.record, catalog),
                     missed = stored.record.missed != null,
                     unreadableWithoutId = stored.record.gaps.count { it.eventId == null },
                     counts = decisionCounts(db),
@@ -149,6 +155,29 @@ internal class FinanceStore(
             ProcessingState.Unavailable(problemOf(e))
         }
     }
+
+    /**
+     * For a record that was only read: publishes it if what is shown is out of date, after a read that
+     * failed or with a switch found to be pending.
+     */
+    fun publishRead(db: SQLiteDatabase, stored: StoredProcessing) {
+        val shown = mutableProcessing.value
+        val current = when (stored) {
+            is StoredProcessing.Damaged -> shown == ProcessingState.Damaged
+            StoredProcessing.None -> shown is ProcessingState.Ready
+            is StoredProcessing.Stored -> shown is ProcessingState.Ready &&
+                shown.switching == switching(stored.record, mutableState.value as? FinanceState.Ready)
+        }
+        if (!current) publishProcessing(db, stored)
+    }
+
+    /** Also a switch that left no open boundary; only the catalog tells of that one. */
+    private fun switching(record: ProcessingRecord, catalog: FinanceState.Ready?): Boolean = unmadeSwitch ||
+        if (catalog == null) {
+            record.eligibility.open
+        } else {
+            record.switchPending(catalog.catalog.institutions.values, !catalog.readOnly)
+        }
 
     /** After decisions were committed that leave the record as it is. Never throws. */
     fun publishCounts(db: SQLiteDatabase) {
@@ -272,7 +301,7 @@ internal class FinanceStore(
         probeKeyOnTransactions(db)
         val catalog = readCatalog(db)
         loadRules(db)
-        loadProcessing(db)
+        loadProcessing(db, catalog)
         return catalog
     }
 
@@ -296,9 +325,9 @@ internal class FinanceStore(
     }
 
     /** As the rules: what cannot be read of processing takes only processing with it, unless it is the key. */
-    private suspend fun loadProcessing(db: SQLiteDatabase) {
+    private suspend fun loadProcessing(db: SQLiteDatabase, catalog: FinanceState.Ready) {
         try {
-            publishProcessing(db, readProcessing(db))
+            publishProcessing(db, readProcessing(db), catalog)
         } catch (e: CancellationException) {
             throw e
         } catch (e: KeyLostException) {

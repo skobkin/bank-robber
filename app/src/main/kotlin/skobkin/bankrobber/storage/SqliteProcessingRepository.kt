@@ -546,9 +546,9 @@ class SqliteProcessingRepository internal constructor(
         }
     }
 
-    /** Damage found only now is published, so that the reset can be offered. */
+    /** What is shown follows what is read, so that damage found only now can be reset. */
     private suspend fun read(db: SQLiteDatabase): StoredProcessing = store.readProcessing(db).also {
-        if (it is StoredProcessing.Damaged) store.publishProcessing(db, it)
+        store.publishRead(db, it)
     }
 
     private suspend fun recordOf(db: SQLiteDatabase): ProcessingRecord? =

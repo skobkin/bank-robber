@@ -448,6 +448,41 @@ class ProcessingRepositoryTest {
     }
 
     @Test
+    fun theStateIsRightAgainOnceAReadThatFailedWorks() = test {
+        val first = stocked()
+        first.switch(on())
+        first.record()
+        first.drain()
+        close(first)
+        opened -= first
+        hideRecord()
+        val open = open()
+        open.processing.open()
+        assertTrue(open.processing.state.value is ProcessingState.Unavailable)
+        showRecord()
+        // Nothing is left to write.
+        open.drain()
+        assertEquals(on(), open.ready.settings)
+        assertEquals(mapOf(DecisionState.WAITING to 1), open.ready.counts)
+    }
+
+    @Test
+    fun aSwitchWithoutAnOpenBoundaryIsShownAsPending() = test {
+        val (first, _) = unswitched { it.unlinkPackage(bank, BANK_APP) }
+        val open = restart(first)
+        assertTrue(open.ready.switching)
+        open.drain()
+        assertEquals(false, open.ready.switching)
+    }
+
+    @Test
+    fun aPendingSwitchThatTheWalkFindsIsShown() = test {
+        val (open, _) = unswitched { it.unlinkPackage(bank, BANK_APP) }
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        assertTrue(open.ready.switching)
+    }
+
+    @Test
     fun aBankThatCannotBeReadStaysOnUntilItIsSwitchedOff() = test {
         val open = stocked()
         open.switch(on(listOf(bank, wallet)))
