@@ -6,6 +6,8 @@ import skobkin.bankrobber.finance.rules.Outcome
 import skobkin.bankrobber.finance.rules.Reason
 import skobkin.bankrobber.finance.rules.SkipReason
 import skobkin.bankrobber.processing.Decision
+import skobkin.bankrobber.storage.errorReasons
+import skobkin.bankrobber.storage.invalidRules
 
 // What the screens say about decisions and their codes.
 
@@ -40,9 +42,12 @@ internal fun reasonTexts(reasons: List<String>): List<Int> = reasons.map(::reaso
  */
 internal fun differs(noted: Decision, today: Evaluation): Boolean {
     if (noted.result == null || Outcome.entries.none { it.name == noted.result }) return false
-    return noted.result != today.outcome.name ||
-        noted.reasons.filterNot { it in TASK_CODES }.toSet() != today.openPoints.map { it.reason.name }.toSet() ||
-        noted.rules.toSet() != today.matched.map { it.value }.toSet()
+    if (noted.result != today.outcome.name) return true
+    val error = today.outcome == Outcome.ERROR
+    val reasons = if (error) today.errorReasons() else today.openPoints.map { it.reason.name }
+    val rules = if (error) today.invalidRules() else today.matched.map { it.value }
+    return noted.reasons.filterNot { it in TASK_CODES }.toSet() != reasons.toSet() ||
+        noted.rules.toSet() != rules.toSet()
 }
 
 /** The lines of [current], each with whether [previous] did not have it. Nothing is new without a previous text. */

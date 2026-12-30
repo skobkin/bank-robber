@@ -5,11 +5,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.rules.ErrorReason
 import skobkin.bankrobber.finance.rules.Evaluation
 import skobkin.bankrobber.finance.rules.OpenPoint
 import skobkin.bankrobber.finance.rules.Outcome
 import skobkin.bankrobber.finance.rules.Reason
 import skobkin.bankrobber.finance.rules.RuleId
+import skobkin.bankrobber.finance.rules.UnusedReason
+import skobkin.bankrobber.finance.rules.UnusedRule
 import skobkin.bankrobber.finance.rules.Value
 import skobkin.bankrobber.processing.Decision
 
@@ -50,6 +53,22 @@ class ReviewTextTest {
         assertTrue(differs(noted("ISSUE", result = "COMPLETE"), today))
         assertTrue(differs(noted("SIGN"), today))
         assertTrue(differs(noted("ISSUE").copy(rules = emptyList()), today))
+    }
+
+    @Test
+    fun `a noted error is compared by its name and the invalid rules`() {
+        val broken = RuleId("00000000-0000-0000-0000-000000000002")
+        val noted = Decision(result = "ERROR", reasons = listOf("INVALID_RULE"), rules = listOf(broken.value))
+        val today = Evaluation(
+            Outcome.ERROR,
+            unused = listOf(UnusedRule(broken, UnusedReason.INVALID), UnusedRule(rule, UnusedReason.DISABLED)),
+            error = ErrorReason.INVALID_RULE,
+        )
+
+        assertFalse(differs(noted, today))
+        assertTrue(differs(noted, today.copy(error = ErrorReason.TOO_MANY_RULES)))
+        assertTrue(differs(noted, today.copy(unused = emptyList())))
+        assertTrue(differs(noted, evaluation()))
     }
 
     @Test

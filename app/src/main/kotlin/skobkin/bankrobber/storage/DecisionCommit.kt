@@ -58,6 +58,12 @@ internal class Waiting(
         free(decision).isNotEmpty() && (decision.waitsFor.isEmpty() || decision.waitStamp != stamp)
 }
 
+/** What a row that ended in an error keeps of the evaluation. */
+internal fun Evaluation.errorReasons(): List<String> = listOfNotNull(error?.name)
+
+internal fun Evaluation.invalidRules(): List<String> =
+    unused.filter { it.reason == UnusedReason.INVALID }.map { it.rule.value }
+
 private fun stampOf(record: ProcessingRecord, catalog: FinanceState.Ready, rules: RulesState): String {
     fun <T> entities(serializer: KSerializer<T>, values: Map<*, T>) =
         values.entries.sortedBy { it.key.toString() }.map { LosslessJson.encode(serializer, it.value) }
@@ -199,8 +205,8 @@ internal class DecisionCommit(
             Outcome.ERROR -> return write(
                 DecisionState.PROBLEM,
                 judged.copy(
-                    reasons = listOfNotNull(evaluation.error?.name),
-                    rules = evaluation.unused.filter { it.reason == UnusedReason.INVALID }.map { it.rule.value },
+                    reasons = evaluation.errorReasons(),
+                    rules = evaluation.invalidRules(),
                 ),
             )
             // 9
