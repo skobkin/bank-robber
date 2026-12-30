@@ -68,7 +68,7 @@ class TransactionVolumeTest {
     private val thread = Executors.newSingleThreadExecutor()
     private val io = thread.asCoroutineDispatcher()
     private val store = FinanceStore(context, file, keys, io)
-    private val finance = SqliteFinanceRepository(store)
+    private val finance = SqliteFinanceRepository(store, events = null)
     private var clock = 1_000_000L
     private val transactions = SqliteTransactionRepository(store, { clock })
     private val models = mutableListOf<ViewModel>()

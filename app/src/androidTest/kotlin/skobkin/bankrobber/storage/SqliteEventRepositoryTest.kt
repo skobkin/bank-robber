@@ -402,6 +402,21 @@ class SqliteEventRepositoryTest {
     }
 
     @Test
+    fun everyDeletionIsReported() = test {
+        var reported = 0
+        val repository = SqliteEventRepository(context, scope, file, keys, onDeleted = { reported++ })
+        val event = event()
+        repository.append(event)
+        assertEquals(0, reported)
+
+        repository.delete(event.id)
+        repository.deleteAll()
+
+        assertEquals(2, reported)
+        repository.close()
+    }
+
+    @Test
     fun deleteKeepsTheNewestTimeRight() = test {
         val repository = open()
         val events = List(3) { event(it + 1L) }

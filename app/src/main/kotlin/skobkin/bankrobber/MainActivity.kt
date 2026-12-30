@@ -16,6 +16,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as BankRobberApp).container
+        container.processor.opened()
         setContent {
             BankRobberTheme {
                 ProvideLookups(container.lookups) { AppNavigation(container) }

@@ -128,7 +128,7 @@ class TransactionRepositoryTest {
             if (fault != Fault.FAILS_INSTEAD) store.transaction(db, write)
             if (fault != Fault.NONE) throw SQLiteDiskIOException("commit")
         }
-        return Open(store, SqliteFinanceRepository(store), transactions).also { opened += it }
+        return Open(store, SqliteFinanceRepository(store, events = null), transactions).also { opened += it }
     }
 
     private fun sample(catalog: FinanceCatalog) = catalog

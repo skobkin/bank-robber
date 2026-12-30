@@ -25,6 +25,8 @@ class NotificationRecorder(
     private val events: EventRepository,
     private val issues: IssueLog,
     scope: CoroutineScope,
+    /** After each event that was stored. Must not block. */
+    private val onSaved: () -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> CaptureStamp = CaptureStamp::now,
 ) {
@@ -62,7 +64,13 @@ class NotificationRecorder(
     private suspend fun process(pending: Pending) {
         if (!pending.accepted && !settings.filterNotNull().first().accepts(pending.packageName)) return
         val event = attempt(IssueKind.CAPTURE_FAILED) { pending.extract(pending.stamp) } ?: return
-        attempt(IssueKind.EVENT_NOT_SAVED) { events.append(event) }
+        attempt(IssueKind.EVENT_NOT_SAVED) { events.append(event) } ?: return
+        try {
+            onSaved()
+        } catch (_: Throwable) {
+            // The event is stored, so this is no failure of recording.
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     private suspend inline fun <T> attempt(failure: IssueKind, block: () -> T): T? =

@@ -38,7 +38,7 @@ import javax.crypto.AEADBadTagException
  */
 class SqliteFinanceRepository internal constructor(
     private val store: FinanceStore,
-    private val events: EventRepository? = null,
+    private val events: EventRepository?,
     private val commit: (SQLiteDatabase, () -> Unit) -> Unit = store::transaction,
 ) : FinanceRepository {
     constructor(
@@ -46,7 +46,7 @@ class SqliteFinanceRepository internal constructor(
         databaseFile: File = FinanceStore.databaseFile(context),
         keys: KeySource = FinanceStore.keys(),
         io: CoroutineDispatcher = Dispatchers.IO,
-    ) : this(FinanceStore(context, databaseFile, keys, io))
+    ) : this(FinanceStore(context, databaseFile, keys, io), events = null)
 
     override val state: StateFlow<FinanceState> = store.state
 

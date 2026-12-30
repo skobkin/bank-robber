@@ -28,9 +28,10 @@ class NotificationRecorderTest {
     private val issues = FakeIssues()
     private val extracted = mutableListOf<String>()
     private var time = 1000L
+    private var onSaved: () -> Unit = {}
 
     private fun TestScope.recorder(scope: CoroutineScope = backgroundScope) = NotificationRecorder(
-        settings, events, issues, scope, StandardTestDispatcher(testScheduler),
+        settings, events, issues, scope, { onSaved() }, StandardTestDispatcher(testScheduler),
     ) { CaptureStamp(time, "UTC", 0) }
 
     private fun NotificationRecorder.post(
@@ -158,5 +159,49 @@ class NotificationRecorderTest {
 
         assertEquals(listOf("next"), titles())
         assertEquals(listOf(IssueKind.CAPTURE_FAILED), issues.reported)
+    }
+
+    @Test
+    fun eachStoredEventIsAnnouncedOnce() = runTest {
+        var announced = 0
+        onSaved = { announced++ }
+        val recorder = recorder()
+        recorder.post("first")
+        recorder.post("second")
+        recorder.post("other", packageName = "com.example.chat")
+        runCurrent()
+
+        assertEquals(2, announced)
+    }
+
+    @Test
+    fun anEventThatWasNotStoredIsNotAnnounced() = runTest {
+        var announced = 0
+        onSaved = { announced++ }
+        events.beforeAppend = { if (it.text.title == "lost") throw IllegalStateException() }
+        val recorder = recorder()
+        recorder.post("lost")
+        recorder.post("kept")
+        runCurrent()
+
+        assertEquals(1, announced)
+    }
+
+    @Test
+    fun aFailureOfTheAnnouncementHarmsNothing() = runTest {
+        var announced = 0
+        onSaved = {
+            announced++
+            throw if (announced == 1) IllegalStateException() else CancellationException()
+        }
+        val recorder = recorder()
+        recorder.post("first")
+        recorder.post("second")
+        recorder.post("third")
+        runCurrent()
+
+        assertEquals(listOf("first", "second", "third"), titles())
+        assertEquals(3, announced)
+        assertEquals(emptyList<IssueKind>(), issues.reported)
     }
 }

@@ -81,7 +81,7 @@ class FinanceStoreTest {
         FinanceStore(context, file, source, Dispatchers.IO).also { stores += it }
 
     private suspend fun opened(source: KeySource = keys) =
-        SqliteFinanceRepository(store(source)).also { it.open() }
+        SqliteFinanceRepository(store(source), events = null).also { it.open() }
 
     private val FinanceRepository.problem get() = (state.value as? FinanceState.Unavailable)?.problem
 
@@ -394,7 +394,7 @@ class FinanceStoreTest {
         assertEquals(2, version())
 
         val store = store()
-        val repository = SqliteFinanceRepository(store).also { it.open() }
+        val repository = SqliteFinanceRepository(store, events = null).also { it.open() }
         assertVersion2Readable(repository, store)
         assertEquals(4, version())
         assertEquals(before, rows(*version2Tables))
@@ -410,7 +410,7 @@ class FinanceStoreTest {
         val schema = schema()
 
         val store = store()
-        val repository = SqliteFinanceRepository(store).also { it.open() }
+        val repository = SqliteFinanceRepository(store, events = null).also { it.open() }
         assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
         assertEquals(RulesState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE), store.rules.value)
         assertEquals(2, version())
@@ -468,7 +468,7 @@ class FinanceStoreTest {
         assertEquals(3, version())
 
         val store = store()
-        val repository = SqliteFinanceRepository(store).also { it.open() }
+        val repository = SqliteFinanceRepository(store, events = null).also { it.open() }
         assertVersion3Readable(repository, store)
         assertEquals(4, version())
         assertEquals(before, rows(*version3Tables))
@@ -484,7 +484,7 @@ class FinanceStoreTest {
         val schema = schema()
 
         val store = store()
-        val repository = SqliteFinanceRepository(store).also { it.open() }
+        val repository = SqliteFinanceRepository(store, events = null).also { it.open() }
         assertEquals(StorageProblem.DATABASE_UNAVAILABLE, repository.problem)
         assertEquals(3, version())
         assertEquals(schema, schema())
@@ -582,6 +582,7 @@ class FinanceStoreTest {
         val disk = SmallDisk(context, file.path)
         val repository = SqliteFinanceRepository(
             FinanceStore(context, file, keys, Dispatchers.IO, disk).also { stores += it },
+            events = null,
         ).also { it.open() }
 
         assertEquals(StorageProblem.NOT_WRITABLE, repository.problem)
@@ -614,6 +615,7 @@ class FinanceStoreTest {
         val schema = schema()
         val repository = SqliteFinanceRepository(
             FinanceStore(context, file, keys, Dispatchers.IO, RollsBack(context, file.path)).also { stores += it },
+            events = null,
         ).also { it.open() }
         assertEquals(StorageProblem.NOT_WRITABLE, repository.problem)
         assertEquals(1, version())
@@ -826,8 +828,8 @@ class FinanceStoreTest {
     @Test
     fun repositoriesOnOneStoreShareTheCommittedCatalog() = test {
         val store = store()
-        val first = SqliteFinanceRepository(store)
-        val second = SqliteFinanceRepository(store)
+        val first = SqliteFinanceRepository(store, events = null)
+        val second = SqliteFinanceRepository(store, events = null)
         first.update(::sample)
         assertEquals(FinanceState.Ready(sample(FinanceCatalog())), second.state.value)
     }

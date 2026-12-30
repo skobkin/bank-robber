@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Tracks the listener binding. Create it once per process, when the application starts. */
-class ListenerMonitor(context: Context) : ListenerStatus {
+class ListenerMonitor(context: Context, private val onConnect: () -> Unit) : ListenerStatus {
     private val context = context.applicationContext
     private val component = ComponentName(this.context, NotificationCollectorService::class.java)
 
@@ -40,6 +40,7 @@ class ListenerMonitor(context: Context) : ListenerStatus {
     internal fun onConnected() {
         bound.value = true
         refreshAccess()
+        onConnect()
     }
 
     internal fun onDisconnected() {

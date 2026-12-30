@@ -1,6 +1,9 @@
 package skobkin.bankrobber
 
+import android.app.Activity
+import android.app.Application
 import android.database.sqlite.SQLiteDatabase
+import android.os.Bundle
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,21 +19,36 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.Account
+import skobkin.bankrobber.finance.AccountId
+import skobkin.bankrobber.finance.Currency
+import skobkin.bankrobber.finance.CurrencyId
+import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.rules.Bank
 import skobkin.bankrobber.finance.rules.Condition
 import skobkin.bankrobber.finance.rules.ConditionTest
 import skobkin.bankrobber.finance.rules.Purpose
+import skobkin.bankrobber.finance.rules.Read
 import skobkin.bankrobber.finance.rules.Rule
 import skobkin.bankrobber.finance.rules.RuleId
 import skobkin.bankrobber.finance.rules.SourceField
+import skobkin.bankrobber.finance.rules.Values
+import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.StoredEvent
+import skobkin.bankrobber.processing.ProcessingMode
+import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.storage.SqliteFinanceRepository
 import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.storage.TransactionEntry
+import skobkin.bankrobber.storage.TransactionQuery
 import java.io.OutputStream
+import java.math.BigDecimal
 
 /** Real notifications, posted by the shell package, through the bound listener into storage. */
 @RunWith(AndroidJUnit4::class)
@@ -151,6 +169,67 @@ class ListenerEndToEndTest {
                 it.endTransaction()
             }
         }
+    }
+
+    /** S28: nothing of the app is on the screen. */
+    @Test
+    fun aNotificationBecomesATransactionToReviewWithTheUiClosed() = runBlocking {
+        var activities = 0
+        val watch = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                activities++
+            }
+
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(watch)
+        try {
+            storePaymentRule()
+            container.processing.change { ProcessingSettings(default = ProcessingMode.PREPARE) }
+
+            post("payment-${System.nanoTime()}", "Paid\u00A012.50\u00A0EUR")
+            withTimeout(TIMEOUT) { container.transactions.changes.first { transactions().isNotEmpty() } }
+
+            val transaction = transactions().single()
+            assertEquals(Review.NEEDS_REVIEW, transaction.review)
+            assertEquals(0, transaction.primary.money.amount!!.compareTo(BigDecimal("12.50")))
+            assertEquals(0, activities)
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(watch)
+        }
+    }
+
+    private suspend fun transactions() = container.transactions.page(TransactionQuery(), null, 10)
+        .entries.map { (it as TransactionEntry.Readable).stored.transaction }
+
+    private suspend fun storePaymentRule() {
+        container.finance.reset()
+        val institution = InstitutionId.random()
+        val account = AccountId.random()
+        val currency = CurrencyId.random()
+        container.finance.update {
+            it.copy(
+                institutions = mapOf(institution to Institution(institution, "Demo Bank", packages = setOf(SHELL))),
+                accounts = mapOf(account to Account(account, institution, "Demo card", currency)),
+                currencies = mapOf(currency to Currency(currency, "EUR", "Euro", precision = 2)),
+            )
+        }
+        val rule = Rule(
+            id = RuleId.random(),
+            name = "Demo payment",
+            institutionId = institution,
+            packageName = SHELL,
+            purpose = Purpose.OPERATION,
+            all = listOf(Condition(setOf(SourceField.TEXT), ConditionTest.CONTAINS, listOf("Paid"))),
+            reads = listOf(Read(setOf(SourceField.TEXT), listOf(Bank.template("Paid {booked}")))),
+            values = Values(TransactionType.EXPENSE, account = account),
+        )
+        container.rules.save(rule, null)
     }
 
     private suspend fun storeRule() {

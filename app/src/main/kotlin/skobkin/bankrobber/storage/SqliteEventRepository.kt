@@ -52,6 +52,8 @@ class SqliteEventRepository(
     private val databaseFile: File = File(context.noBackupFilesDir, "events.db"),
     private val keys: KeySource = KeystoreKeySource("events-v1"),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** After every deletion, also one that failed and may have removed something. */
+    private val onDeleted: () -> Unit = {},
 ) : EventRepository {
     private val helper = Database(context, databaseFile.absolutePath)
     private val mutex = Mutex()
@@ -235,11 +237,11 @@ class SqliteEventRepository(
         Unit
     }
 
-    override suspend fun delete(eventId: String) = write {
+    override suspend fun delete(eventId: String) = deleting {
         ensureOpened()
         val db = helper.writableDatabase
-        val seq = findSeq(db, eventId) ?: return@write
-        if (db.delete(TABLE, "$SEQ = $seq", null) == 0) return@write
+        val seq = findSeq(db, eventId) ?: return@deleting
+        if (db.delete(TABLE, "$SEQ = $seq", null) == 0) return@deleting
         var capturedAt: Long? = null
         cache?.run {
             capturedAt = events.remove(seq)?.event?.capturedAt
@@ -257,7 +259,7 @@ class SqliteEventRepository(
         }
     }
 
-    override suspend fun deleteAll() = write {
+    override suspend fun deleteAll() = deleting {
         // Removing the files rather than the rows also works when the database is corrupt.
         helper.close()
         cipher = null
@@ -288,6 +290,12 @@ class SqliteEventRepository(
         // Restarts an interrupted history load, but only if the storage works again: until then the
         // records read so far can still be exported, and a new load would lose them.
         refresh()
+    }
+
+    private suspend fun deleting(block: suspend () -> Unit) = try {
+        write(block)
+    } finally {
+        onDeleted()
     }
 
     /** Releases the database file. */

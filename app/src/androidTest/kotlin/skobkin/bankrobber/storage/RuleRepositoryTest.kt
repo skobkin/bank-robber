@@ -92,7 +92,7 @@ class RuleRepositoryTest {
             }
             if (fault != Fault.NONE) throw SQLiteDiskIOException("commit")
         }
-        return Open(store, SqliteFinanceRepository(store), rules)
+        return Open(store, SqliteFinanceRepository(store, events = null), rules)
     }
 
     private suspend fun stocked(source: KeySource = keys) = open(source).also { app ->
