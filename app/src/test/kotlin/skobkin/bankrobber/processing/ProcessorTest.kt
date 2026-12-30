@@ -261,6 +261,71 @@ class ProcessorTest {
         assertTrue(later in world.committed)
     }
 
+    /** What the owner saved by hand is looked at although nothing is on. */
+    @Test
+    fun aChangeWhileEverythingIsOffIsLookedAtOnce() = runTest {
+        world.settings = ProcessingSettings()
+        val processor = processor()
+        signalled(processor)
+        world.calls.clear()
+        val scheduled = jobs.scheduled
+
+        world.changes.value++
+        runCurrent()
+        wait(600)
+
+        assertEquals(1, world.count("walk"))
+        assertEquals(scheduled, jobs.scheduled)
+    }
+
+    @Test
+    fun aChangeThatFailedWhileEverythingIsOffIsTriedAgain() = runTest {
+        world.settings = ProcessingSettings()
+        val processor = processor()
+        signalled(processor)
+        world.calls.clear()
+
+        world.walkAnswers += Walk.UNAVAILABLE
+        world.changes.value++
+        runCurrent()
+        wait(5)
+
+        assertEquals(2, world.count("walk"))
+    }
+
+    @Test
+    fun aChangeWithoutOptInOpensNothing() = runTest {
+        optIn = { OptIn.NO }
+        val processor = processor()
+        signalled(processor)
+        finance.open()
+
+        world.changes.value++
+        runCurrent()
+
+        assertEquals(listOf("optIn"), world.calls)
+    }
+
+    /** As the commit that finds a notification saved by hand meanwhile. */
+    @Test
+    fun aRowThatWaitsAfterAChangeIsAskedAgain() = runTest {
+        var saved = false
+        world.answers = {
+            if (saved) {
+                Committed.Decided(DecisionState.DONE)
+            } else {
+                saved = true
+                world.changes.value++
+                Committed.Waits
+            }
+        }
+        val processor = processor()
+        val id = world.append()
+        signalled(processor)
+
+        assertEquals(listOf(id), world.committed)
+    }
+
     @Test
     fun everythingOffWithAFailedWalkIsNotRemembered() = runTest {
         world.settings = ProcessingSettings()

@@ -59,6 +59,9 @@ internal abstract class ProcessingTestBase {
 
     protected class Events(private val real: SqliteEventRepository) : EventRepository by real {
         @Volatile var down = false
+
+        /** Only the look at a single event fails. */
+        @Volatile var findDown = false
         var asked = mutableListOf<String>()
 
         /** Runs before an event is looked up. */
@@ -66,7 +69,7 @@ internal abstract class ProcessingTestBase {
 
         override suspend fun find(eventId: String): EventLookup {
             beforeFind()
-            return real.find(eventId)
+            return if (findDown) EventLookup.Unavailable else real.find(eventId)
         }
 
         /** Runs after a position was read. */
@@ -284,6 +287,9 @@ internal abstract class ProcessingTestBase {
     protected fun state(event: CapturedEvent) = rows()[event.id]
 
     protected fun links(): List<String> = strings("SELECT event_id FROM transaction_events")
+
+    /** The events that were linked by hand and are still to be looked at. */
+    protected fun notes(): List<String> = strings("SELECT event_id FROM manual_events")
 
     protected suspend fun Open.decision(event: CapturedEvent) =
         (processing.decision(event.id) as DecisionLookup.Found).decision

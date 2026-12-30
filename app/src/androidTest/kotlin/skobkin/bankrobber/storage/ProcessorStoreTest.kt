@@ -167,6 +167,25 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
         assertEquals(listOf(SyntheticReplay.line(22).id), links())
     }
 
+    /** The save comes in between the walk and the commit: the event must not be left waiting. */
+    @Test
+    fun anUpdateSavedByHandDuringTheEvaluationHasTheEarlierPostAskedAbout() = test {
+        fresh()
+        val open = started()
+        val held = Held()
+        val driven = Driven(open, held)
+        val first = open.record(22)
+        driven.processor.signal()
+        held.reached.await()
+        val later = open.record(clone(first, 1_000, key = first.key, keepWhen = true))
+        open.save(open.proposal(later), later)
+        held.release()
+        driven.drain()
+
+        assertEquals(1, open.all().size)
+        assertEquals(DecisionState.TASK, state(first))
+    }
+
     private fun staleEvaluation(change: suspend Open.() -> Unit) = test {
         fresh()
         val open = started()

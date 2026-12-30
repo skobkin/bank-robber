@@ -348,6 +348,14 @@ class FinanceDatabaseTest {
     }
 
     @Test
+    fun anEventSavedByHandIsNotedOnce() {
+        val db = helper.writableDatabase
+        db.execSQL("INSERT INTO manual_events VALUES ('event')")
+        db.refuses("INSERT INTO manual_events VALUES ('event')")
+        db.refuses("INSERT INTO manual_events VALUES (NULL)")
+    }
+
+    @Test
     fun anEventHasOneDecisionInAKnownState() {
         val db = helper.writableDatabase
         for (state in listOf("WAITING", "UNCERTAIN", "TASK", "UNMATCHED", "PROBLEM", "DONE")) {

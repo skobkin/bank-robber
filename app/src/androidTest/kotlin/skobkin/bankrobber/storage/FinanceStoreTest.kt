@@ -572,13 +572,13 @@ class FinanceStoreTest {
     @Test
     fun anUpgradeFromVersion4ThatFailsLeavesItAndWorksOnRetry() = test {
         storedByVersion4()
-        assertFailedUpgradeLeaves(4, version4Tables, "unmade_switch")
+        assertFailedUpgradeLeaves(4, version4Tables, "manual_events")
     }
 
     @Test
     fun anUpgradeFromVersion3ThatFailsAtTheLastStepLeavesVersion3() = test {
         storedByVersion3()
-        assertFailedUpgradeLeaves(3, version3Tables, "unmade_switch")
+        assertFailedUpgradeLeaves(3, version3Tables, "manual_events")
     }
 
     /** Nothing but one sealed row, added by [insert]; then the key goes. */

@@ -1191,6 +1191,239 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         val other = open.record(27)
         open.transactions.link(saved.transaction.id, other.id)
         assertTrue(rows().isEmpty())
+        assertEquals(emptyList<String>(), notes())
+    }
+
+    // Linked by hand without the walk having recorded them
+
+    /** The three ways in which the owner links a notification. */
+    private enum class Link { SAVE, LINK, EVIDENCE }
+
+    private suspend fun Open.byHand(how: Link, event: CapturedEvent, proposal: Transaction? = null) {
+        val values = proposal ?: proposal(event)
+        when (how) {
+            Link.SAVE -> save(values, event)
+            Link.LINK -> transactions.link(save(values).transaction.id, event.id)
+            Link.EVIDENCE -> {
+                val saved = save(values)
+                processing.linkEvidence(setOf(event.id), saved.transaction.id, saved.revision)
+            }
+        }
+    }
+
+    private fun paused() = on().copy(paused = true)
+
+    /** [later] is asked about as an update of [earlier], and nothing was created besides the owner's own. */
+    private suspend fun Open.assertOnlyAsked(later: CapturedEvent, earlier: CapturedEvent) {
+        assertEquals(0, run().created())
+        assertEquals(DecisionState.TASK, state(later))
+        assertEquals(Decision.POSSIBLE_UPDATE, decision(later).reasons.first())
+        assertEquals(listOf(earlier.id), decision(later).related)
+        assertEquals(1, all().size)
+        assertEquals(emptyList<String>(), notes())
+    }
+
+    @Test
+    fun whatWasLinkedByHandWhilePausedOrOffIsKnownToItsLaterUpdate() = test {
+        for (how in Link.entries) {
+            for (stopped in listOf(paused(), ProcessingSettings())) {
+                for (walked in listOf(false, true)) {
+                    fresh()
+                    val open = started()
+                    open.switch(stopped)
+                    val first = open.record(22)
+                    open.byHand(how, first)
+                    if (walked) assertEquals(0, open.run().created())
+                    open.switch(on())
+                    val later = open.record(update(first))
+                    open.assertOnlyAsked(later, first)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun whatWasLinkedByHandWhilePausedIsKnownAfterRestartsBetweenAllSteps() = test {
+        var open = started()
+        open.switch(paused())
+        open = restart(open)
+        val first = open.record(22)
+        open = restart(open)
+        open.byHand(Link.SAVE, first)
+        open = restart(open)
+        open.switch(on())
+        open = restart(open)
+        val later = open.record(update(first))
+        open = restart(open)
+        open.assertOnlyAsked(later, first)
+    }
+
+    @Test
+    fun whatWasRecordedWhilePausedAndSavedOnlyAfterwardsIsKnownToItsUpdate() = test {
+        for (walked in listOf(false, true)) {
+            fresh()
+            val open = started()
+            open.switch(paused())
+            val first = open.record(22)
+            open.switch(on())
+            val later = if (walked) open.record(update(first)).also { open.walk() } else null
+            open.byHand(Link.SAVE, first)
+            open.assertOnlyAsked(later ?: open.record(update(first)), first)
+        }
+    }
+
+    /** An earlier post waits, and its update is saved by hand while paused. */
+    @Test
+    fun anUpdateSavedByHandWhilePausedKeepsTheEarlierPostFromBeingPrepared() = test {
+        for (how in Link.entries) {
+            for (walked in listOf(true, false)) {
+                for (restarted in listOf(false, true)) {
+                    fresh()
+                    var open = started()
+                    val first = open.record(22)
+                    if (walked) open.walk()
+                    open.switch(paused())
+                    val later = open.record(update(first))
+                    open.byHand(how, later)
+                    if (restarted) open = restart(open)
+                    open.switch(on())
+                    open.processing.processPending()
+                    assertEquals(0, open.run().created())
+                    assertStates(first to DecisionState.TASK, later to DecisionState.DONE)
+                    assertEquals(listOf(later.id), open.decision(first).related)
+                    assertEquals(1, open.all().size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anUpdateSavedByHandAfterTheEvaluationKeepsTheEarlierPostFromBeingCreated() = test {
+        val ready = ready()
+        val later = ready.open.record(update(ready.event))
+        ready.open.byHand(Link.SAVE, later)
+        assertEquals(Committed.Waits, ready.commit())
+        assertEquals(0, ready.open.run().created())
+        assertEquals(DecisionState.TASK, state(ready.event))
+        assertEquals(1, ready.open.all().size)
+    }
+
+    /** Saves a notification of a pause by hand, resumes, and returns what [next] then records. */
+    private suspend fun savedInAPause(next: suspend Open.(CapturedEvent) -> CapturedEvent) {
+        fresh()
+        val open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        open.run()
+        open.switch(on())
+        val later = open.next(first)
+        assertEquals(1, open.run().created())
+        assertEquals(DecisionState.DONE, state(later))
+        assertEquals(2, open.all().size)
+    }
+
+    private suspend fun Open.removalOf(event: CapturedEvent) =
+        record(clone(event, 500, key = event.key).copy(type = EventType.REMOVED))
+
+    @Test
+    fun whatOnlyResemblesANotificationSavedByHandStaysAutomatic() = test {
+        savedInAPause { record(clone(it, 1_000)) }
+        savedInAPause { record(clone(it, 1_000, key = it.key)) }
+        savedInAPause {
+            removalOf(it)
+            record(update(it))
+        }
+    }
+
+    @Test
+    fun aKeyUsedAgainAfterARemovalRecordedWhileOnStaysAutomatic() = test {
+        val open = started()
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        open.removalOf(first)
+        val later = open.record(update(first))
+        assertEquals(1, open.run().created())
+        assertEquals(DecisionState.DONE, state(later))
+    }
+
+    @Test
+    fun nothingElseOfAPauseGetsARowOrATransaction() = test {
+        val open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.record(27)
+        open.byHand(Link.SAVE, first)
+        open.run()
+        open.switch(on())
+        assertEquals(emptyList<Committed>(), open.run())
+        assertStates(first to DecisionState.DONE)
+        assertEquals(1, open.all().size)
+    }
+
+    @Test
+    fun nothingIsCreatedUntilWhatWasSavedByHandCouldBeLookedAt() = test {
+        val ready = ready()
+        ready.open.switch(paused())
+        val later = ready.open.record(update(ready.event))
+        val proposal = ready.open.proposal(later)
+        ready.open.events.findDown = true
+        ready.open.byHand(Link.SAVE, later, proposal)
+        ready.open.switch(on())
+        ready.open.processing.processPending()
+        assertEquals(Walk.UNAVAILABLE, ready.open.processing.walk())
+        assertEquals(Committed.Waits, ready.commit())
+        assertEquals(listOf(later.id), notes())
+        assertEquals(1, ready.open.all().size)
+        ready.open.events.findDown = false
+        assertEquals(0, ready.open.run().created())
+        assertEquals(DecisionState.TASK, state(ready.event))
+    }
+
+    @Test
+    fun whatWasSavedByHandIsLookedAtAlsoAfterAKill() = test {
+        for (fault in listOf(Fault.DIES_AFTERWARDS, Fault.FAILS_AFTERWARDS)) {
+            fresh()
+            var open = started()
+            open.switch(paused())
+            val first = open.record(22)
+            val proposal = open.proposal(first)
+            faults[commits + 1] = fault
+            runCatching { open.byHand(Link.SAVE, first, proposal) }
+            open = restart(open)
+            open.switch(on())
+            open.assertOnlyAsked(open.record(update(first)), first)
+        }
+    }
+
+    @Test
+    fun aNoteWhoseRemovalWasNotStoredIsKept() = test {
+        val open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        faults[commits + 1] = Fault.FAILS_INSTEAD
+        assertEquals(Walk.UNAVAILABLE, open.processing.walk())
+        assertEquals(listOf(first.id), notes())
+        open.switch(on())
+        open.assertOnlyAsked(open.record(update(first)), first)
+    }
+
+    @Test
+    fun whatWasSavedByHandAndCannotBeReadAnyMoreBlocksNothing() = test {
+        for (deleted in listOf(true, false)) {
+            fresh()
+            val open = started()
+            open.switch(paused())
+            val first = open.record(22)
+            open.byHand(Link.SAVE, first)
+            val next = update(first)
+            if (deleted) open.events.delete(first.id) else damageEvent(first.id)
+            open.switch(on())
+            open.record(next)
+            assertEquals(1, open.run().created())
+            assertEquals(emptyList<String>(), notes())
+        }
     }
 
     /** Two saved halves of one transfer and what merges them. */
