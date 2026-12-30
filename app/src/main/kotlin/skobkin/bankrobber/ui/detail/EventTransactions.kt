@@ -45,7 +45,8 @@ import skobkin.bankrobber.ui.finance.transactions.typeText
 /** Where the transactions of a notification lead. */
 class TransactionActions(
     val open: (String) -> Unit,
-    val create: () -> Unit,
+    /** With the transactions that are shown as linked. */
+    val create: (shown: Set<String>) -> Unit,
     val link: () -> Unit,
     val check: () -> Unit,
 )
@@ -99,7 +100,8 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = dropUnlessStarted(block = actions.create), enabled = !ready.readOnly) {
+            val create = dropUnlessStarted { actions.create(links.mapTo(HashSet()) { it.id }) }
+            OutlinedButton(onClick = create, enabled = !ready.readOnly) {
                 Text(
                     stringResource(
                         if (links.isEmpty()) R.string.transaction_create else R.string.transaction_add_another,

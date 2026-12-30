@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -40,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.finance.transactions.AccountChange
 import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountSlot
@@ -58,6 +60,7 @@ import skobkin.bankrobber.finance.transactions.chooseAccount
 import skobkin.bankrobber.finance.transactions.suggestedInstitution
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.CurrencyChoice
 import skobkin.bankrobber.ui.finance.currencies.CurrencyPickerDialog
@@ -211,6 +214,7 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                 dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
             )
         }
+        is Ask.Taken -> TakenDialog(model, catalog, enabled)
         Ask.Stale -> AlertDialog(
             onDismissRequest = model::dismiss,
             title = { Text(stringResource(R.string.transaction_stale_title)) },
@@ -244,6 +248,58 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
             dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** The notification has a transaction already: nothing was saved. */
+@Composable
+private fun TakenDialog(model: TransactionEditorViewModel, catalog: FinanceCatalog, enabled: Boolean) {
+    val taken = model.taken ?: return CloseUnshown(model)
+    if (taken.opening != null) {
+        ConfirmDialog(
+            title = stringResource(R.string.finance_discard_title),
+            text = stringResource(R.string.finance_discard_body),
+            confirm = stringResource(R.string.finance_discard_confirm),
+            onConfirm = model::discardAndOpen,
+            onDismiss = model::dismiss,
+        )
+        return
+    }
+    val only = taken.entries.singleOrNull()
+    AlertDialog(
+        onDismissRequest = model::dismiss,
+        title = {
+            Text(pluralStringResource(R.plurals.transaction_taken_title, taken.entries.size))
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(pluralStringResource(R.plurals.transaction_taken_body, taken.entries.size))
+                for (entry in taken.entries) {
+                    val name = when (entry) {
+                        is TransactionEntry.Readable -> {
+                            val transaction = entry.stored.transaction
+                            listOf(
+                                stringResource(typeText(transaction.type)),
+                                amountsText(transaction, catalog),
+                                stringResource(reviewText(transaction.review)),
+                            ).joinToString(", ")
+                        }
+                        is TransactionEntry.Unreadable -> stringResource(R.string.transactions_unreadable_row)
+                    }
+                    // One with a damaged ID cannot be opened.
+                    val open = if (isUuid(entry.id)) ({ model.openSaved(entry.id) }) else null
+                    if (only == null && open != null) {
+                        Answer(stringResource(R.string.transaction_taken_open_named, name), enabled, open)
+                    } else {
+                        Text(name)
+                        if (open != null) Answer(stringResource(R.string.transaction_taken_open), enabled, open)
+                    }
+                }
+                Answer(stringResource(R.string.transaction_taken_save), enabled, model::saveAsAnother)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** A dialog that cannot be shown must not stay open: saving waits for it. */

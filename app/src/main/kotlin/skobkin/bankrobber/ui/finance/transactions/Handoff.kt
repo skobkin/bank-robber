@@ -39,6 +39,20 @@ data class Proposal(
 class Proposals {
     private var held: Pair<String, Proposal>? = null
 
+    private var shown: Pair<String, Set<String>>? = null
+
+    /** The transactions of [eventId] that were on the screen which asks for the editor of another one. */
+    fun show(eventId: String, links: Set<String>) {
+        shown = eventId to links
+    }
+
+    fun takeShown(eventId: String): Set<String> {
+        val (of, links) = shown ?: return emptySet()
+        if (of != eventId) return emptySet()
+        shown = null
+        return links
+    }
+
     fun offer(proposal: Proposal): String {
         val token = UUID.randomUUID().toString()
         held = token to proposal

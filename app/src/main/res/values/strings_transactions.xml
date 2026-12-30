@@ -324,6 +324,17 @@
 
     <string name="transaction_create">Create transaction</string>
     <string name="transaction_add_another">Add another</string>
+    <plurals name="transaction_taken_title">
+        <item quantity="one">This notification already has a transaction</item>
+        <item quantity="other">This notification already has several transactions</item>
+    </plurals>
+    <plurals name="transaction_taken_body">
+        <item quantity="one">Nothing was saved yet. Your input is still here. Save it only if it is a different transaction.</item>
+        <item quantity="other">Nothing was saved yet. Your input is still here. Save it only if it is different from all of these.</item>
+    </plurals>
+    <string name="transaction_taken_open">Open the saved one</string>
+    <string name="transaction_taken_open_named">Open: %1$s</string>
+    <string name="transaction_taken_save">Save as another</string>
     <string name="transaction_link_existing">Link to existing</string>
     <string name="transaction_unlink">Unlink</string>
     <string name="transaction_unlink_title">Unlink this transaction?</string>

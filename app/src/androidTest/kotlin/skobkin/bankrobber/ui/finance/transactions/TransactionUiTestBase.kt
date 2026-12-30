@@ -33,6 +33,7 @@ import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
 import skobkin.bankrobber.storage.SqliteFinanceRepository
 import skobkin.bankrobber.storage.StoredTransaction
+import skobkin.bankrobber.storage.NewEvidence
 import skobkin.bankrobber.storage.TransactionEdit
 import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.ui.finance.FinanceUiTest
@@ -127,7 +128,11 @@ abstract class TransactionUiTestBase : FinanceUiTest() {
         events: Set<String> = emptySet(),
         base: Long? = null,
     ): StoredTransaction = runBlocking {
-        container.transactions.save(TransactionEdit(transaction, base, saveAs, addEvents = events))
+        // Beside whatever rests on the notification already.
+        val evidence = events.map { event ->
+            NewEvidence(event, container.transactions.ofEvent(event).map { it.id }.toSet())
+        }
+        container.transactions.save(TransactionEdit(transaction, base, saveAs, evidence = evidence.toSet()))
     }
 
     protected fun find(transaction: Transaction) = runBlocking { container.transactions.find(transaction.id) }

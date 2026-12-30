@@ -122,7 +122,12 @@ fun AppNavigation(container: AppContainer) {
             )
             val actions = TransactionActions(
                 open = { nav.from(entry) { navigate(transactionRoute(it)) } },
-                create = { nav.from(entry) { navigate(newTransactionRoute(id)) } },
+                create = { shown ->
+                    nav.from(entry) {
+                        container.proposals.show(id, shown)
+                        navigate(newTransactionRoute(id))
+                    }
+                },
                 link = { nav.from(entry) { navigate(linkTransactionRoute(id)) } },
                 check = { nav.from(entry) { navigate(ruleCheckRoute(id)) } },
             )

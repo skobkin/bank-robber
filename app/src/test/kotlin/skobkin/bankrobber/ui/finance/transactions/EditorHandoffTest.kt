@@ -673,6 +673,57 @@ class EditorHandoffTest {
         assertTrue(model.open.isEmpty())
     }
 
+    /** A check of the notification that shows [linked], and the editor opened with what it hands over. */
+    private fun addAnother(byHand: Boolean): TransactionEditorViewModel {
+        handOff("K01")
+        editor().save(SaveAs.DRAFT)
+        val linked = stored.id.value
+        val rules = FakeRuleRepository().also { it.add(*input.rules.toTypedArray()) }
+        val source = object : LookupSource {
+            override val state = MutableStateFlow(input.lookups)
+        }
+        val check = RuleCheckViewModel(
+            input.event.id, finance, rules, events, transactions, source, proposals, Dispatchers.Unconfined,
+        )
+        check.refresh()
+        saved = SavedStateHandle()
+        if (byHand) {
+            check.enterByHand()
+            token = null
+        } else {
+            check.create()
+            token = checkNotNull(check.token)
+        }
+        assertEquals(setOf(linked), transactions.events.keys.map { it.value }.toSet())
+        return editor()
+    }
+
+    @Test
+    fun `what the check showed as linked is not asked about again`() {
+        for (byHand in listOf(false, true)) {
+            transactions.stored.clear()
+            transactions.events.clear()
+            saved = SavedStateHandle()
+            val model = addAnother(byHand)
+
+            model.save(SaveAs.DRAFT)
+
+            assertEquals("by hand: $byHand", Outcome.SAVED, model.outcome)
+            assertEquals(2, transactions.stored.size)
+        }
+    }
+
+    @Test
+    fun `after the process died what the check showed is asked about at saving`() {
+        addAnother(byHand = false)
+
+        val model = restarted()
+        model.save(SaveAs.DRAFT)
+
+        assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
+        assertEquals(1, transactions.stored.size)
+    }
+
     @Test
     fun `a token works once`() {
         handOff("K01")

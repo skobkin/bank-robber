@@ -23,6 +23,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -182,7 +183,33 @@ class TransactionRepositoryTest {
         saveAs: SaveAs = SaveAs.KEEP,
         events: Set<String> = emptySet(),
         relations: Set<Relation> = emptySet(),
-    ) = transactions.save(TransactionEdit(transaction, null, saveAs, events, relations))
+    ): StoredTransaction {
+        // Beside whatever rests on the event already.
+        val evidence = events.map { event -> NewEvidence(event, transactions.ofEvent(event).map { it.id }.toSet()) }
+        return transactions.save(TransactionEdit(transaction, null, saveAs, evidence.toSet(), relations))
+    }
+
+    private fun evidence(vararg events: String) = events.map { NewEvidence(it, emptySet()) }.toSet()
+
+    /** A new transaction from the event, with what was seen beside it. */
+    private suspend fun Open.guarded(
+        event: String,
+        seen: List<TransactionId> = emptyList(),
+        saveAs: SaveAs = SaveAs.KEEP,
+    ) = transactions.save(
+        TransactionEdit(expense(), null, saveAs, setOf(NewEvidence(event, seen.map { it.value }.toSet()))),
+    )
+
+    private suspend fun Open.assertTaken(links: Set<String>, event: String, seen: List<TransactionId> = emptyList()) {
+        val before = rows()
+        val signal = transactions.changes.value
+        val refused = failure<EventTakenException> { guarded(event, seen) }
+        assertEquals(links, refused.links)
+        assertEquals(event, refused.eventId)
+        assertTrue(links.none { it in refused.message.orEmpty() } && event !in refused.message.orEmpty())
+        assertEquals(before, rows())
+        assertEquals(signal, transactions.changes.value)
+    }
 
     private suspend fun Open.change(
         stored: StoredTransaction,
@@ -426,7 +453,7 @@ class TransactionRepositoryTest {
                 stored.transaction.copy(merchant = "  "),
                 1,
                 SaveAs.KEEP,
-                setOf(eventId("e1")),
+                evidence(eventId("e1")),
                 relations,
             ),
         )
@@ -434,7 +461,7 @@ class TransactionRepositoryTest {
         assertEquals(before, rows())
         assertEquals(signal, app.transactions.changes.value)
 
-        val more = TransactionEdit(stored.transaction, 1, SaveAs.KEEP, setOf(eventId("e2")))
+        val more = TransactionEdit(stored.transaction, 1, SaveAs.KEEP, evidence(eventId("e2")))
         val linked = app.transactions.save(more)
         assertEquals("a new link is a change", 2, linked.revision)
         assertEquals(setOf(eventId("e1"), eventId("e2")), app.found(id).events)
@@ -667,6 +694,135 @@ class TransactionRepositoryTest {
         assertEquals(before, rows())
     }
 
+    // A second transaction for a notification is never stored unnoticed.
+
+    @Test
+    fun aNewTransactionNeedsTheExactLinksOfItsEventToBeConfirmed() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val first = app.guarded(event).transaction.id
+        app.assertTaken(setOf(first.value), event)
+        app.assertTaken(setOf(first.value), event, listOf(TransactionId.random()))
+        app.assertTaken(setOf(first.value), event, listOf(first, TransactionId.random()))
+
+        // A purchase and a separate fee may share the notification.
+        val fee = app.guarded(event, listOf(first)).transaction.id
+        assertEquals(2, app.transactions.linkCount(event))
+        // One link more than was seen.
+        app.assertTaken(setOf(first.value, fee.value), event, listOf(first))
+        app.guarded(event, listOf(first, fee))
+    }
+
+    @Test
+    fun draftsIgnoredAndUnreadableTransactionsCountAsLinks() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val draft = app.guarded(event, saveAs = SaveAs.DRAFT).transaction.id
+        app.assertTaken(setOf(draft.value), event)
+        val ignored = app.guarded(event, listOf(draft), saveAs = SaveAs.IGNORED).transaction.id
+        app.assertTaken(setOf(draft.value, ignored.value), event, listOf(draft))
+
+        damage(ignored)
+        app.assertTaken(setOf(draft.value, ignored.value), event, listOf(draft))
+        app.guarded(event, listOf(draft, ignored))
+    }
+
+    @Test
+    fun anotherTransactionAfterAMergeAsksAgain() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val kept = app.add(income()).transaction.id
+        val absorbed = app.guarded(event).transaction.id
+        app.transactions.merge(app.request(kept, absorbed))
+        app.assertTaken(setOf(kept.value), event, listOf(absorbed))
+    }
+
+    @Test
+    fun aConfirmedLinkThatIsGoneWithNoneLeftNeedsNoConfirmation() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val first = app.guarded(event)
+        app.transactions.delete(first.transaction.id, 1)
+        app.guarded(event, listOf(first.transaction.id))
+        assertEquals(1, app.transactions.linkCount(event))
+    }
+
+    @Test
+    fun aLinkWithADamagedIdCountsUnderTheStandInOfTheList() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val damaged = app.guarded(event).transaction.id
+        sql("UPDATE transaction_events SET transaction_id = x'61ff' WHERE transaction_id = ?", damaged.value)
+        sql("UPDATE transactions SET id = x'61ff' WHERE id = ?", damaged.value)
+        val listed = app.transactions.ofEvent(event).map { it.id }.toSet()
+
+        val refused = failure<EventTakenException> { app.guarded(event) }
+
+        assertEquals(listed, refused.links)
+        assertFalse(isUuid(refused.links.single()))
+
+        // A link that leads to nothing is in no list, and counts all the same.
+        sql("DELETE FROM transactions WHERE id = x'61ff'")
+        assertEquals(emptyList<TransactionEntry>(), app.transactions.ofEvent(event))
+        val orphan = failure<EventTakenException> { app.guarded(event) }.links
+        assertEquals(1, orphan.size)
+        app.transactions.save(TransactionEdit(expense(), null, SaveAs.KEEP, setOf(NewEvidence(event, orphan))))
+    }
+
+    @Test
+    fun aNotificationIsNamedOnceInAnEdit() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val twice = setOf(NewEvidence(event, emptySet()), NewEvidence(event, setOf(event)))
+
+        val edit = TransactionEdit(expense(), null, SaveAs.KEEP, twice)
+        failure<IllegalArgumentException> { app.transactions.save(edit) }
+
+        assertEquals(0, app.transactions.linkCount(event))
+    }
+
+    @Test
+    fun anOwnIdThatExistsWinsOverATakenEvent() = test {
+        val app = stocked()
+        val event = eventId("e")
+        val edit = TransactionEdit(expense(), null, SaveAs.KEEP, setOf(NewEvidence(event, emptySet())))
+        app.transactions.save(edit)
+        val before = rows()
+
+        failure<StaleTransactionException> { app.transactions.save(edit) }
+
+        assertEquals(before, rows())
+    }
+
+    @Test
+    fun aGuardedSaveWhoseFailedCommitArrivedIsASuccess() = test {
+        val app = stocked()
+        val event = eventId("e")
+        fault = Fault.FAILS_AFTERWARDS
+
+        val stored = app.guarded(event)
+
+        assertEquals(setOf(event), app.found(stored.transaction.id).events)
+    }
+
+    @Test
+    fun linkingAndSavingWhatExistsAskNothing() = test {
+        val app = stocked()
+        val event = eventId("e")
+        app.guarded(event)
+        val other = app.add(expense())
+        app.transactions.link(other.transaction.id, event)
+        app.transactions.save(
+            TransactionEdit(
+                other.transaction.copy(merchant = "x"),
+                other.revision,
+                SaveAs.KEEP,
+                setOf(NewEvidence(event, emptySet())),
+            ),
+        )
+        assertEquals(2, app.transactions.linkCount(event))
+    }
+
     // Links and relations.
 
     @Test
@@ -707,7 +863,7 @@ class TransactionRepositoryTest {
             failure<IllegalArgumentException> { app.transactions.link(id, other) }
             failure<IllegalArgumentException> { app.add(expense(), events = setOf(eventId("e"), other)) }
             failure<IllegalArgumentException> {
-                app.transactions.save(TransactionEdit(stored.transaction, 1, SaveAs.KEEP, setOf(other)))
+                app.transactions.save(TransactionEdit(stored.transaction, 1, SaveAs.KEEP, evidence(other)))
             }
         }
         assertEquals(before, rows())
@@ -1305,7 +1461,7 @@ class TransactionRepositoryTest {
         }
         val disk = assertFailsWhole(app, "BEFORE INSERT ON transaction_events $full") {
             val changed = stored.transaction.copy(merchant = "x")
-            app.transactions.save(TransactionEdit(changed, 1, SaveAs.KEEP, setOf(eventId("g"))))
+            app.transactions.save(TransactionEdit(changed, 1, SaveAs.KEEP, evidence(eventId("g"))))
         }
         assertTrue("$disk", disk is NotWritableException && disk.cause is SQLiteFullException)
     }

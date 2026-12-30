@@ -261,7 +261,9 @@ class SqliteTransactionRepository internal constructor(
 
     private suspend fun save(db: SQLiteDatabase, catalog: FinanceCatalog, edit: TransactionEdit): StoredTransaction {
         val id = edit.transaction.id
-        edit.addEvents.forEach(::requireUuid)
+        val added = edit.evidence.map { it.eventId }.toSet()
+        require(added.size == edit.evidence.size) { "A notification twice" }
+        added.forEach(::requireUuid)
         val stored = if (edit.base == null) {
             if (rowId(db, id) != null) throw StaleTransactionException()
             null
@@ -281,7 +283,8 @@ class SqliteTransactionRepository internal constructor(
         requireSelectable(next, old?.let { Associations.of(it) } ?: Associations.of(), catalog)
         val record = next.copy(review = reviewAfter(old, next, edit.saveAs, catalog))
 
-        val events = edit.addEvents - eventsOf(db, id)
+        if (old == null) edit.evidence.forEach { requireUntaken(db, it) }
+        val events = added - eventsOf(db, id)
         val relations = newRelations(db, id, edit.addRelations)
         if (old != null && events.isEmpty() && relations.isEmpty() && record == old.copy(editedAt = time)) {
             return stored
@@ -303,6 +306,17 @@ class SqliteTransactionRepository internal constructor(
             relations.forEach { insertRelation(db, it) }
         }
         return result
+    }
+
+    private fun requireUntaken(db: SQLiteDatabase, evidence: NewEvidence) {
+        // Every link counts, also one that leads to nothing. The stand-in for a row is that of the lists.
+        val sql = "SELECT CASE WHEN $TRANSACTIONS.rowid IS NULL THEN 'link ' || e.rowid WHEN $CLEAN_ID THEN id " +
+            "ELSE 'row ' || $TRANSACTIONS.rowid END FROM $EVENTS AS e " +
+            "LEFT JOIN $TRANSACTIONS ON id = e.transaction_id WHERE e.event_id = ?"
+        val links = db.rawQuery(sql, arrayOf(evidence.eventId)).use {
+            buildSet { while (it.moveToNext()) add(it.getString(0)) }
+        }
+        if (links.isNotEmpty() && links != evidence.confirmedLinks) throw EventTakenException(evidence.eventId, links)
     }
 
     /** The stored transaction, which has to be at [base]. */

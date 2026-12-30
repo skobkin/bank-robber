@@ -30,6 +30,7 @@ import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
 import skobkin.bankrobber.ui.finance.transactions.Proposals
+import skobkin.bankrobber.ui.finance.transactions.id
 import skobkin.bankrobber.ui.finance.transactions.proposalOf
 
 /** What the check of a notification shows, with everything it was made from. */
@@ -122,6 +123,7 @@ class RuleCheckViewModel(
                 if (now == shown) {
                     proposalOf(eventId, shown.checked.evaluation)?.let {
                         handedOff = true
+                        showLinks(shown.checked)
                         token = proposals.offer(it)
                         offered = token
                     }
@@ -157,7 +159,12 @@ class RuleCheckViewModel(
         refresh()
     }
 
-    fun enterByHand() = drop()
+    fun enterByHand() {
+        drop()
+        (check as? CheckState.Ready)?.let { showLinks(it.checked) }
+    }
+
+    private fun showLinks(checked: Checked) = proposals.show(eventId, checked.linked.mapTo(HashSet()) { it.id })
 
     fun clearNotice() {
         notice = null

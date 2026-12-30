@@ -83,10 +83,16 @@ data class TransactionEdit(
     /** The revision the edit started from, null for a new transaction. */
     val base: Long?,
     val saveAs: SaveAs,
-    val addEvents: Set<String> = emptySet(),
+    /** The notifications to link, at most one entry for each. */
+    val evidence: Set<NewEvidence> = emptySet(),
     /** Each has to involve [transaction]. */
     val addRelations: Set<Relation> = emptySet(),
 )
+
+/** [confirmedLinks]: the transactions of this event that the owner saw and accepted beside a new one. */
+data class NewEvidence(val eventId: String, val confirmedLinks: Set<String>) {
+    override fun toString(): String = "NewEvidence"
+}
 
 /** One side of a merge as the preview showed it. */
 data class MergeSource(
@@ -115,6 +121,13 @@ class StaleMergeException : IllegalStateException("A transaction to be merged wa
 
 /** The relation that was to be replaced is not there any more in the form that was shown. */
 class StaleRelationException : IllegalStateException("The relation was changed")
+
+/**
+ * A new transaction would stand unnoticed beside others: [links] are all that [eventId] has, under stand-ins
+ * where an ID cannot be read.
+ */
+class EventTakenException(val eventId: String, val links: Set<String>) :
+    IllegalStateException("The notification has a transaction")
 
 class UnreadableTransactionException : IllegalStateException("The transaction cannot be read")
 
@@ -164,6 +177,10 @@ interface TransactionRepository {
     /** How many events are linked to a transaction, null if not known. As [linkCount] otherwise. */
     suspend fun linkedEvents(): Int?
 
+    /**
+     * A new transaction is stored only if each notification of it has no link, or exactly the confirmed ones;
+     * otherwise [EventTakenException].
+     */
     suspend fun save(edit: TransactionEdit): StoredTransaction
 
     suspend fun review(id: TransactionId, base: Long, saveAs: SaveAs): StoredTransaction

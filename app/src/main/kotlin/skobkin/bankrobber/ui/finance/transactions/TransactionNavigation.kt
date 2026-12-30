@@ -215,10 +215,10 @@ fun NavGraphBuilder.transactionGraph(
             onDone = {
                 nav.from(entry) {
                     popBackStack()
-                    model.savedInstead?.let {
+                    (model.openInstead ?: model.savedInstead?.value)?.let {
                         // The screen below is that of the deleted entry.
-                        popBackStack()
-                        navigate(transactionRoute(it.value))
+                        if (target is EditorTarget.Existing) popBackStack()
+                        navigate(transactionRoute(it))
                     }
                 }
             },

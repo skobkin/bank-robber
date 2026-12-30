@@ -22,6 +22,7 @@ import skobkin.bankrobber.finance.transactions.reviewAfter
 import skobkin.bankrobber.storage.Cursor
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.EventRepository
+import skobkin.bankrobber.storage.EventTakenException
 import skobkin.bankrobber.storage.MergeRequest
 import skobkin.bankrobber.storage.RelationConflictException
 import skobkin.bankrobber.storage.SelectionRefused
@@ -206,9 +207,14 @@ class FakeTransactionRepository : TransactionRepository {
         return index
     }
 
+    var listFailure: Exception? = null
+
     override suspend fun ofEvent(eventId: String): List<TransactionEntry> {
-        failure?.let { throw it }
-        return sorted().filter { eventId in events[it.transaction.id].orEmpty() }.map(TransactionEntry::Readable)
+        (listFailure ?: failure)?.let { throw it }
+        return sorted().filter { eventId in events[it.transaction.id].orEmpty() }.map {
+            val id = it.transaction.id
+            if (id in unreadable) TransactionEntry.Unreadable(id.value, null) else TransactionEntry.Readable(it)
+        }
     }
 
     /** What the rules of saving look at. */
@@ -233,6 +239,13 @@ class FakeTransactionRepository : TransactionRepository {
             if (stored[index].revision != edit.base) throw StaleTransactionException()
         }
         val old = stored.getOrNull(index)?.transaction
+        if (old == null) {
+            for ((eventId, confirmed) in edit.evidence) {
+                val links = stored.map { it.transaction.id }.filter { eventId in events[it].orEmpty() }
+                    .mapTo(HashSet()) { it.value }
+                if (links.isNotEmpty() && links != confirmed) throw EventTakenException(eventId, links)
+            }
+        }
         val next = checked(
             edit.transaction.copy(createdAt = old?.createdAt ?: 5_000, editedAt = 6_000),
             catalog(),
@@ -242,7 +255,7 @@ class FakeTransactionRepository : TransactionRepository {
         val record = next.copy(review = reviewAfter(old, next, edit.saveAs, catalog()))
         val result = StoredTransaction(record, (edit.base ?: 0) + 1)
         if (index >= 0) stored[index] = result else stored += result
-        events[id] = events[id].orEmpty() + edit.addEvents
+        events[id] = events[id].orEmpty() + edit.evidence.map { it.eventId }
         changed()
         failureAfterSave?.let {
             failureAfterSave = null

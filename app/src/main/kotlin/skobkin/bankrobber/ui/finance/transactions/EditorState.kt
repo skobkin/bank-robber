@@ -98,6 +98,13 @@ sealed interface Ask {
     @Serializable
     data class Unstored(val saveAs: SaveAs) : Ask
 
+    /**
+     * The notification has a transaction already. The links are only in memory, see
+     * [TransactionEditorViewModel.taken].
+     */
+    @Serializable
+    data class Taken(val saveAs: SaveAs) : Ask
+
     @Serializable
     data object Stale : Ask
 

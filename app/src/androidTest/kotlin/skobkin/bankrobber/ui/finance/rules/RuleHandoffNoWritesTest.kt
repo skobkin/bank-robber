@@ -14,6 +14,7 @@ import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.storage.NewEvidence
 import skobkin.bankrobber.storage.TransactionEdit
 import skobkin.bankrobber.ui.finance.transactions.EditorStatus
 import skobkin.bankrobber.ui.finance.transactions.EditorTarget
@@ -51,7 +52,8 @@ class RuleHandoffNoWritesTest : RuleEditorUiTest() {
         val event = record(PURCHASE)
         runBlocking {
             val linked = Transaction(TransactionId.random(), createdAt = 0, editedAt = 0, review = Review.DRAFT)
-            container.transactions.save(TransactionEdit(linked, null, SaveAs.DRAFT, addEvents = setOf(event)))
+            val evidence = setOf(NewEvidence(event, emptySet()))
+            container.transactions.save(TransactionEdit(linked, null, SaveAs.DRAFT, evidence = evidence))
         }
         val finance = rows("finance.db")
         val events = rows("events.db")

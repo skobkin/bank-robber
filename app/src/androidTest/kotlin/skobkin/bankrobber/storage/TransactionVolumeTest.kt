@@ -172,7 +172,8 @@ class TransactionVolumeTest {
             emptySet()
         }
         links += events.size + relations.size
-        val result = transactions.save(TransactionEdit(transaction, null, saveAs, events, relations))
+        val evidence = events.map { NewEvidence(it, emptySet()) }.toSet()
+        val result = transactions.save(TransactionEdit(transaction, null, saveAs, evidence, relations))
         stored[ids[index]] = result.transaction
     }
 
