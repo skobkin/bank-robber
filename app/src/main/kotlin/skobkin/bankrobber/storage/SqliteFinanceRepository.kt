@@ -6,7 +6,9 @@ import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.finance.Account
@@ -21,7 +23,9 @@ import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.RuleViolation
 import skobkin.bankrobber.finance.Violation
+import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.LosslessJson
+import skobkin.bankrobber.processing.switched
 import java.io.File
 import javax.crypto.AEADBadTagException
 
@@ -33,7 +37,11 @@ import javax.crypto.AEADBadTagException
  * Entities, their serialized form and the messages of the parser hold user data. None of them may
  * reach a log or an exception that leaves this class.
  */
-class SqliteFinanceRepository internal constructor(private val store: FinanceStore) : FinanceRepository {
+class SqliteFinanceRepository internal constructor(
+    private val store: FinanceStore,
+    private val events: EventRepository? = null,
+    private val commit: (SQLiteDatabase, () -> Unit) -> Unit = store::transaction,
+) : FinanceRepository {
     constructor(
         context: Context,
         databaseFile: File = FinanceStore.databaseFile(context),
@@ -45,19 +53,47 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
 
     override suspend fun open() = store.open()
 
-    override suspend fun update(transform: (FinanceCatalog) -> FinanceCatalog) = store.locked {
-        val current = store.ready()
-        if (current.readOnly) throw ReadOnlyCatalogException()
-        val catalog = transform(current.catalog)
-        if (catalog != current.catalog) {
-            store.reloadingOnFailure {
-                writing { requireUnused(store.database(), current.catalog, catalog) }
-                save(current.catalog, catalog)
+    // Not cancellable as a whole: a cancel between its steps must not drop an accepted change.
+    override suspend fun update(transform: (FinanceCatalog) -> FinanceCatalog) = withContext(NonCancellable) {
+        store.open()
+        // A change of links or of the archive switches banks on and off. The position before it is read
+        // ahead of the lock, and only when there is a record of processing to switch in.
+        val before = events?.takeIf { store.processingRecorded }?.let { it.position() ?: it.lastKnown() }
+        store.locked {
+            val current = store.ready()
+            if (current.readOnly) throw ReadOnlyCatalogException()
+            val catalog = transform(current.catalog)
+            if (catalog != current.catalog) {
+                completeEarlierSwitch()
+                val switched = store.reloadingOnFailure {
+                    writing { requireUnused(store.database(), current.catalog, catalog) }
+                    save(current.catalog, catalog, before)
+                }
+                store.publish(catalog)
+                store.changed()
+                if (switched != null && events != null) store.completeSwitch(commit, events, switched)
             }
-            store.publish(catalog)
-            store.changed()
         }
     }
+
+    private suspend fun completeEarlierSwitch() {
+        if (events == null || !store.processingRecorded) return
+        val stored = store.readProcessing(store.database())
+        if (stored is StoredProcessing.Stored) store.completeSwitch(commit, events, stored)
+    }
+
+    /** What the change to [catalog] switches, null if nothing. A damaged record is left alone. */
+    private suspend fun switchFor(db: SQLiteDatabase, catalog: FinanceCatalog, before: EventPosition?): Switch? {
+        if (!store.processingRecorded) return null
+        val stored = store.readProcessing(db) as? StoredProcessing.Stored ?: return null
+        val settings = stored.record.eligibility.settings
+        val next = stored.record.switched(settings, catalog.institutions.values, before)
+        if (next == stored.record) return null
+        val switched = StoredProcessing.Stored(stored.revision + 1, next)
+        return Switch(switched, store.sealedRecord(db, switched.revision, next))
+    }
+
+    private class Switch(val stored: StoredProcessing.Stored, val values: ContentValues)
 
     override suspend fun retry() = store.retry()
 
@@ -115,7 +151,12 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
         Change(table, id(key), key !in old, values, LosslessJson.encode(serializer, value))
     }
 
-    private suspend fun save(old: FinanceCatalog, new: FinanceCatalog) {
+    /** Returns the processing record if the change switched something in it. */
+    private suspend fun save(
+        old: FinanceCatalog,
+        new: FinanceCatalog,
+        before: EventPosition?,
+    ): StoredProcessing.Stored? {
         val db = store.database()
         // In the order in which they have to be written: what is referred to comes first.
         val currencies = changes(
@@ -147,7 +188,13 @@ class SqliteFinanceRepository internal constructor(private val store: FinanceSto
         }
         val changes = currencies + institutions + accounts + cards
         if (changes.isNotEmpty()) store.seal(db) { encrypt(it, changes) }
-        store.transaction(db) { write(db, old, new, changes) }
+        val switch = switchFor(db, new, before)
+        commit(db) {
+            write(db, old, new, changes)
+            switch?.let { db.putRecord(it.values) }
+        }
+        switch?.let { store.publishProcessing(db, it.stored) }
+        return switch?.stored
     }
 
     /** Adds the payload to every change. */

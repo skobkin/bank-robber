@@ -55,6 +55,14 @@ internal class FinanceStore(
     var rulesFailure: Exception? = null
         private set
 
+    private val mutableProcessing = MutableStateFlow<ProcessingState>(ProcessingState.Loading)
+    val processing: StateFlow<ProcessingState> = mutableProcessing.asStateFlow()
+
+    /** Whether there is a processing record, readable or not. */
+    @Volatile
+    var processingRecorded = false
+        private set
+
     private val mutableChanges = MutableStateFlow(0L)
 
     /**
@@ -112,6 +120,25 @@ internal class FinanceStore(
     /** Only for rules that have been committed. */
     fun publish(rules: RulesState.Ready) {
         mutableRules.value = rules
+    }
+
+    /** Only for what has been committed or was just read. Never throws: a commit must not seem to fail. */
+    fun publishProcessing(db: SQLiteDatabase, stored: StoredProcessing) {
+        processingRecorded = stored != StoredProcessing.None
+        mutableProcessing.value = try {
+            when (stored) {
+                is StoredProcessing.Damaged -> ProcessingState.Damaged
+                StoredProcessing.None -> ProcessingState.Ready(counts = decisionCounts(db))
+                is StoredProcessing.Stored -> ProcessingState.Ready(
+                    stored.record.eligibility.settings,
+                    switching = stored.record.eligibility.open,
+                    missed = stored.record.missed != null,
+                    counts = decisionCounts(db),
+                )
+            }
+        } catch (e: Exception) {
+            ProcessingState.Unavailable(problemOf(e))
+        }
     }
 
     /**
@@ -191,6 +218,7 @@ internal class FinanceStore(
             failure = e
             rulesFailure = e
             mutableRules.value = RulesState.Unavailable(problemOf(e))
+            mutableProcessing.value = ProcessingState.Unavailable(problemOf(e))
             FinanceState.Unavailable(problemOf(e))
         }
         if (mutableState.value != before) changed()
@@ -225,6 +253,7 @@ internal class FinanceStore(
         probeKeyOnTransactions(db)
         val catalog = readCatalog(db)
         loadRules(db)
+        loadProcessing(db)
         return catalog
     }
 
@@ -244,6 +273,21 @@ internal class FinanceStore(
         } catch (e: Exception) {
             rulesFailure = e
             RulesState.Unavailable(problemOf(e))
+        }
+    }
+
+    /** As the rules: what cannot be read of processing takes only processing with it, unless it is the key. */
+    private suspend fun loadProcessing(db: SQLiteDatabase) {
+        try {
+            publishProcessing(db, readProcessing(db))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: KeyLostException) {
+            throw e
+        } catch (e: KeystoreUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            mutableProcessing.value = ProcessingState.Unavailable(problemOf(e))
         }
     }
 

@@ -1,0 +1,228 @@
+package skobkin.bankrobber.storage
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteBlobTooBigException
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import skobkin.bankrobber.model.LosslessJson
+import skobkin.bankrobber.processing.Decision
+import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.processing.Judged
+import skobkin.bankrobber.processing.ProcessingRecord
+import javax.crypto.AEADBadTagException
+
+/*
+ * The two tables of background processing, for the repositories that write them. Everything here runs
+ * under the lock of the FinanceStore.
+ */
+
+private const val PROCESSING = "processing"
+private const val DECISIONS = "event_decisions"
+
+/** The ID of the only row of `processing`, also in what its payload is authenticated with. */
+private const val RECORD_ID = "1"
+
+/** A later version may add fields and codes; a decision must stay readable then. */
+private val lenient = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+}
+
+internal sealed interface StoredProcessing {
+    /** What the next write counts on from. */
+    val revision: Long
+
+    data object None : StoredProcessing {
+        override val revision = 0L
+    }
+
+    class Damaged(override val revision: Long) : StoredProcessing
+
+    class Stored(override val revision: Long, val record: ProcessingRecord) : StoredProcessing
+}
+
+/** A failure of the key or of the database is thrown: it says nothing about the record. */
+internal suspend fun FinanceStore.readProcessing(db: SQLiteDatabase): StoredProcessing {
+    var revision = 0L
+    val payload = try {
+        db.query(PROCESSING, arrayOf("revision", "payload"), "id = $RECORD_ID", null, null, null, null).use {
+            if (!it.moveToFirst()) return StoredProcessing.None
+            revision = it.getLong(0)
+            it.getBlob(1)
+        }
+    } catch (_: SQLiteDatabaseCorruptException) {
+        null
+    } catch (_: SQLiteBlobTooBigException) {
+        null
+    } ?: return StoredProcessing.Damaged(revision)
+    val plaintext = try {
+        decrypt(payload, RecordPurpose.PROCESSING, RECORD_ID)
+    } catch (_: AEADBadTagException) {
+        return StoredProcessing.Damaged(revision)
+    } catch (_: IllegalArgumentException) {
+        return StoredProcessing.Damaged(revision)
+    }
+    return try {
+        // Strict: an unknown field would be dropped by the next change.
+        val record = Json.decodeFromString(ProcessingRecord.serializer(), plaintext.toString(Charsets.UTF_8))
+        StoredProcessing.Stored(revision, record)
+    } catch (_: Exception) {
+        StoredProcessing.Damaged(revision)
+    }
+}
+
+internal suspend fun FinanceStore.readDecision(db: SQLiteDatabase, eventId: String): DecisionLookup {
+    var state: String? = null
+    var revision = 0L
+    val payload = try {
+        val columns = arrayOf("state", "revision", "payload")
+        db.query(DECISIONS, columns, "event_id = ?", arrayOf(eventId), null, null, null).use {
+            if (!it.moveToFirst()) return DecisionLookup.Missing
+            state = it.getString(0)
+            revision = it.getLong(1)
+            it.getBlob(2)
+        }
+    } catch (_: SQLiteDatabaseCorruptException) {
+        null
+    } catch (_: SQLiteBlobTooBigException) {
+        null
+    }
+    val known = DecisionState.entries.find { it.name == state }
+    if (payload == null || known == null) return DecisionLookup.Unreadable
+    val plaintext = try {
+        decrypt(payload, RecordPurpose.DECISION, eventId)
+    } catch (_: AEADBadTagException) {
+        return DecisionLookup.Unreadable
+    } catch (_: IllegalArgumentException) {
+        return DecisionLookup.Unreadable
+    }
+    return try {
+        val decision = lenient.decodeFromString(Decision.serializer(), plaintext.toString(Charsets.UTF_8))
+        DecisionLookup.Found(known, revision, decision)
+    } catch (_: Exception) {
+        DecisionLookup.Unreadable
+    }
+}
+
+/** The event IDs of all decision rows in [state], or of all rows, the newest row first. */
+internal fun decisionIds(db: SQLiteDatabase, state: DecisionState? = null): List<String> {
+    val selection = state?.let { "state = '${it.name}'" }
+    return db.query(DECISIONS, arrayOf("event_id"), selection, null, null, null, "rowid DESC").use {
+        buildList { while (it.moveToNext()) it.getString(0)?.let(::add) }
+    }
+}
+
+internal fun decisionCounts(db: SQLiteDatabase): Map<DecisionState, Int> =
+    db.rawQuery("SELECT state, COUNT(*) FROM $DECISIONS GROUP BY state", null).use {
+        buildMap {
+            while (it.moveToNext()) {
+                // A damaged value stands between the rows of its group: it is left out.
+                val name = it.getString(0)
+                val state = DecisionState.entries.find { entry -> entry.name == name } ?: continue
+                put(state, (get(state) ?: 0) + it.getInt(1))
+            }
+        }
+    }
+
+/** The record row, encrypted. */
+internal suspend fun FinanceStore.sealedRecord(
+    db: SQLiteDatabase,
+    revision: Long,
+    record: ProcessingRecord,
+): ContentValues {
+    val values = ContentValues().apply {
+        put("id", RECORD_ID.toInt())
+        put("revision", revision)
+    }
+    val json = LosslessJson.encode(ProcessingRecord.serializer(), record).toByteArray(Charsets.UTF_8)
+    seal(db) { values.put("payload", keystore { it.encrypt(json, RecordPurpose.PROCESSING, RECORD_ID) }) }
+    return values
+}
+
+internal fun SQLiteDatabase.putRecord(values: ContentValues) {
+    insertWithOnConflict(PROCESSING, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+}
+
+/**
+ * Writes [record] over [old] together with the decision [rows], a null one being removed, in one
+ * commit. Publishes what is stored then.
+ */
+internal suspend fun FinanceStore.writeProcessing(
+    commit: (SQLiteDatabase, () -> Unit) -> Unit,
+    old: StoredProcessing,
+    record: ProcessingRecord,
+    rows: Map<String, Judged?> = emptyMap(),
+): StoredProcessing.Stored {
+    val db = database()
+    val next = StoredProcessing.Stored(old.revision + 1, record)
+    val values = sealedRecord(db, next.revision, record)
+    val sealed = mutableMapOf<String, ContentValues?>()
+    if (rows.isNotEmpty()) {
+        seal(db) { cipher ->
+            for ((eventId, judged) in rows) {
+                sealed[eventId] = judged?.let {
+                    val json = LosslessJson.encode(Decision.serializer(), it.decision).toByteArray(Charsets.UTF_8)
+                    ContentValues().apply {
+                        put("state", it.state.name)
+                        put("payload", keystore { cipher.encrypt(json, RecordPurpose.DECISION, eventId) })
+                    }
+                }
+            }
+        }
+    }
+    val arrived: suspend (SQLiteDatabase) -> Boolean = {
+        val stored = readProcessing(it)
+        stored is StoredProcessing.Stored && stored.revision == next.revision
+    }
+    val published = committed(db, commit, arrived) {
+        db.putRecord(values)
+        for ((eventId, row) in sealed) db.putDecision(eventId, row)
+    }
+    if (published) {
+        publishProcessing(db, next)
+        if (rows.isNotEmpty()) changed()
+    }
+    return next
+}
+
+/** A row that is there is updated in place: the order of the rows is what a reset goes by. */
+private fun SQLiteDatabase.putDecision(eventId: String, values: ContentValues?) {
+    val arguments = arrayOf(eventId)
+    if (values == null) {
+        delete(DECISIONS, "event_id = ?", arguments)
+        return
+    }
+    val revision = query(DECISIONS, arrayOf("revision"), "event_id = ?", arguments, null, null, null).use {
+        if (it.moveToFirst()) it.getLong(0) else null
+    }
+    values.put("revision", (revision ?: 0) + 1)
+    if (revision == null) {
+        values.put("event_id", eventId)
+        insertOrThrow(DECISIONS, null, values)
+    } else {
+        check(update(DECISIONS, values, "event_id = ?", arguments) == 1) { "The decision was not stored" }
+    }
+}
+
+/**
+ * The last step of a switch: what is open ends at the position read here, under the lock, so that it
+ * cannot be that of a switch committed later. A switch that cannot be completed stays open.
+ */
+internal suspend fun FinanceStore.completeSwitch(
+    commit: (SQLiteDatabase, () -> Unit) -> Unit,
+    events: EventRepository,
+    stored: StoredProcessing.Stored,
+): StoredProcessing.Stored {
+    if (!stored.record.eligibility.open) return stored
+    val after = events.position() ?: return stored
+    val record = stored.record.copy(eligibility = stored.record.eligibility.complete(after))
+    return try {
+        writeProcessing(commit, stored, record)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        stored
+    }
+}
