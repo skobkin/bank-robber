@@ -8,8 +8,10 @@ import skobkin.bankrobber.diagnostics.Issue
 import skobkin.bankrobber.diagnostics.IssueKind
 import skobkin.bankrobber.diagnostics.IssueLog
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.EventRead
 import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.HistorySnapshot
 import skobkin.bankrobber.storage.StorageStatus
@@ -79,6 +81,10 @@ internal class FakeEvents : EventRepository {
     }
 
     override suspend fun find(eventId: String): EventLookup = EventLookup.Missing
+    override suspend fun position(): EventPosition? = null
+    override fun lastKnown(): EventPosition? = null
+    override suspend fun after(position: EventPosition?, limit: Int): EventRead = EventRead.Unavailable
+    override suspend fun exists(eventId: String): Boolean? = null
     override suspend fun setComment(eventId: String, comment: String?) = Unit
     override suspend fun delete(eventId: String) = Unit
     override suspend fun deleteAll() = Unit

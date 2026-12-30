@@ -3,6 +3,7 @@ package skobkin.bankrobber.storage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.StoredEvent
 
 enum class StorageProblem {
@@ -63,6 +64,32 @@ sealed interface EventLookup {
     data object Unavailable : EventLookup
 }
 
+/** A stored row, seen in insertion order. */
+sealed interface EventRow {
+    val seq: Long
+
+    data class Readable(val stored: StoredEvent) : EventRow {
+        override val seq: Long get() = stored.seq
+
+        override fun toString(): String = "Readable(${stored.event.id})"
+    }
+
+    /** A record that stays unreadable while the key works. [id] is null if it is not a UUID. */
+    data class Unreadable(override val seq: Long, val id: String?) : EventRow
+}
+
+/** What [EventRepository.after] found. */
+sealed interface EventRead {
+    /** [end] is the place of the last row looked at, or of the start if there was none. */
+    data class Batch(val rows: List<EventRow>, val end: EventPosition, val more: Boolean) : EventRead
+
+    /** The database is not the one of the position that was asked for. */
+    data class OtherLifetime(val lifetime: String) : EventRead
+
+    /** The database or the key cannot be used now. */
+    data object Unavailable : EventRead
+}
+
 /** All functions are main-safe. */
 interface EventRepository {
     val status: StateFlow<StorageStatus>
@@ -75,6 +102,24 @@ interface EventRepository {
 
     /** Reads one record, also one that the history does not hold. Never throws and changes nothing. */
     suspend fun find(eventId: String): EventLookup
+
+    /** The newest number ever given out, also to a record since deleted. Null if unavailable. */
+    suspend fun position(): EventPosition?
+
+    /**
+     * The position of the last append or read, from memory alone and without waiting. Null while the
+     * lifetime of the database has not been read.
+     */
+    fun lastKnown(): EventPosition?
+
+    /**
+     * Up to [limit] rows after [position], oldest first; null reads from the start. Never throws and
+     * changes nothing.
+     */
+    suspend fun after(position: EventPosition?, limit: Int): EventRead
+
+    /** Whether a record with this ID is stored, readable or not. Null if unavailable. Needs no key. */
+    suspend fun exists(eventId: String): Boolean?
 
     /** A null comment removes it. An empty string is stored as is. */
     suspend fun setComment(eventId: String, comment: String?)

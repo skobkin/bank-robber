@@ -18,11 +18,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.NotificationText
 import java.io.File
@@ -557,5 +559,176 @@ class SqliteEventRepositoryTest {
             assertEquals(StorageStatus(true, 1, 1_000, null), repository.status.value)
             collector.cancel()
         }
+    }
+
+    private fun <T> database(block: (SQLiteDatabase) -> T): T =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use(block)
+
+    private fun tables() = database { db ->
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use {
+            buildList { while (it.moveToNext()) add(it.getString(0)) }
+        }
+    }
+
+    private suspend fun SqliteEventRepository.batch(position: EventPosition? = null, limit: Int = 16) =
+        after(position, limit) as EventRead.Batch
+
+    private fun EventRead.Batch.events() = rows.map { (it as EventRow.Readable).stored.event }
+
+    @Test
+    fun thePositionGrowsWithEveryRecordAndStaysAfterADelete() = test {
+        val repository = open()
+        val start = checkNotNull(repository.position())
+        val one = event(1)
+        repository.append(one)
+        val first = checkNotNull(repository.position())
+        assertEquals(start.lifetime, first.lifetime)
+        assertTrue(first.seq > start.seq)
+        repository.delete(one.id)
+        assertEquals(first, repository.position())
+        repository.close()
+        assertEquals(first, open().position())
+    }
+
+    @Test
+    fun aLifetimeIsMadeByTheFirstReadAndEndsWithDeleteAll() = test {
+        val repository = open()
+        repository.append(event(1))
+        repository.close()
+        assertTrue("lifetime" !in tables())
+
+        val read = checkNotNull(open().position())
+        assertTrue("lifetime" in tables())
+        assertEquals("the version 0.4.0 opens", 1, database { it.version })
+        val again = open()
+        assertEquals(read, again.position())
+
+        again.deleteAll()
+        val next = checkNotNull(again.position())
+        assertTrue(next.lifetime != read.lifetime)
+    }
+
+    @Test
+    fun theLastKnownPositionNeedsTheLifetimeToHaveBeenRead() = test {
+        val repository = open()
+        repository.append(event(1))
+        assertNull(repository.lastKnown())
+        val read = checkNotNull(repository.position())
+        assertEquals(read, repository.lastKnown())
+        repository.append(event(2))
+        val appended = checkNotNull(repository.lastKnown())
+        assertTrue(appended.seq > read.seq)
+        assertEquals(appended, repository.position())
+        repository.close()
+
+        val second = open()
+        assertNull(second.lastKnown())
+        val batch = second.batch()
+        assertEquals(batch.end, second.lastKnown())
+        second.deleteAll()
+        assertNull(second.lastKnown())
+        second.append(event(3))
+        assertNull(second.lastKnown())
+    }
+
+    @Test
+    fun rowsAreReadInInsertionOrderFromAPosition() = test {
+        val repository = open()
+        val empty = repository.batch()
+        assertEquals(EventRead.Batch(emptyList(), EventPosition(empty.end.lifetime, 0), false), empty)
+        val events = List(5) { event(100L - it) }
+        events.forEach { repository.append(it) }
+        repository.setComment(events[0].id, "note")
+
+        val first = repository.batch(limit = 2)
+        assertEquals(events.subList(0, 2), first.events())
+        assertEquals("note", (first.rows.first() as EventRow.Readable).stored.comment)
+        assertEquals(first.rows.last().seq, first.end.seq)
+        assertTrue(first.more)
+        val rest = repository.batch(first.end, 3)
+        assertEquals(events.subList(2, 5), rest.events())
+        assertTrue(!rest.more)
+        assertEquals(EventRead.Batch(emptyList(), rest.end, false), repository.batch(rest.end))
+        assertEquals(rest.end, repository.position())
+    }
+
+    @Test
+    fun aPositionOfAnotherDatabaseIsToldApart() = test {
+        val repository = open()
+        repository.append(event(1))
+        val old = checkNotNull(repository.position())
+        repository.deleteAll()
+        repository.append(event(2))
+        val read = repository.after(old, 16)
+        assertEquals(EventRead.OtherLifetime(checkNotNull(repository.position()).lifetime), read)
+    }
+
+    @Test
+    fun aRowThatCannotBeReadIsListedWithoutItsContent() = test {
+        val repository = open()
+        val events = List(3) { event(it.toLong()) }
+        events.forEach { repository.append(it) }
+        database {
+            it.execSQL("UPDATE events SET payload = x'00' WHERE uuid = '${events[0].id}'")
+            // Larger than what a cursor can hold, so the row cannot even be fetched.
+            it.execSQL("UPDATE events SET payload = zeroblob(3000000) WHERE uuid = '${events[1].id}'")
+        }
+        val rows = repository.batch().rows
+        assertEquals(events.take(2).map { it.id }, rows.take(2).map { (it as EventRow.Unreadable).id })
+        assertEquals(events[2], (rows[2] as EventRow.Readable).stored.event)
+        assertTrue("title" !in rows.toString() && "com.example" !in rows.toString())
+        assertEquals(true, repository.exists(events[1].id))
+    }
+
+    @Test
+    fun aRowThatReadsAsNullHasNoId() = test {
+        val first = open()
+        first.append(event(1))
+        first.close()
+        zeroFirstRecordHeader(file, "events")
+        val row = open().batch().rows.single()
+        assertNull((row as EventRow.Unreadable).id)
+    }
+
+    @Test
+    fun aFailingKeyIsNotAnUnreadableRow() = test {
+        val flaky = FlakyKeySource(keys)
+        val repository = openWithoutCipher(flaky)
+        val status = repository.status.value
+        flaky.failing = Int.MAX_VALUE
+        assertEquals(EventRead.Unavailable, repository.after(null, 16))
+        flaky.failing = 0
+        flaky.missing = Int.MAX_VALUE
+        assertEquals(EventRead.Unavailable, repository.after(null, 16))
+        assertEquals("reading leaves the status alone", status, repository.status.value)
+        flaky.missing = 0
+        assertEquals(1, repository.batch().rows.size)
+    }
+
+    @Test
+    fun existenceAndPositionNeedNoKey() = test {
+        val first = open()
+        val kept = event()
+        first.append(kept)
+        first.close()
+        keys.delete()
+        val second = open()
+        assertEquals(true, second.exists(kept.id))
+        assertEquals(false, second.exists(UUID.randomUUID().toString()))
+        assertNotNull(second.position())
+        assertEquals(EventRead.Unavailable, second.after(null, 16))
+        assertNull("no key may be created", keys.find())
+    }
+
+    @Test
+    fun anUnreadableDatabaseIsUnavailableToEveryRead() = test {
+        file.writeBytes(ByteArray(8192) { (it % 251).toByte() })
+        val repository = open()
+        val status = repository.opened()
+        assertNull(repository.position())
+        assertNull(repository.lastKnown())
+        assertNull(repository.exists(UUID.randomUUID().toString()))
+        assertEquals(EventRead.Unavailable, repository.after(null, 16))
+        assertEquals(status, repository.status.value)
     }
 }

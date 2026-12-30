@@ -28,14 +28,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.serializer
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.model.StoredEvent
 import java.io.File
 import javax.crypto.AEADBadTagException
 
 /**
- * One row per event. Only the insertion number and the random event ID are stored in the clear.
+ * One row per event. Only the insertion number and the random event ID are stored in the clear, and
+ * beside them the random ID of this database's lifetime.
  * [mutex] guards the database, the cipher and the history cache, which is what keeps the progressive
  * history load consistent with concurrent writes.
  */
@@ -51,6 +54,13 @@ class SqliteEventRepository(
     private var cipher: RecordCipher? = null
     private var cache: HistoryCache? = null
     private val reloads = MutableStateFlow(0)
+
+    /** Behind [lastKnown], guarded by [mutex]: the lifetime once read, and the highest number seen. */
+    private var lifetime: String? = null
+    private var newest: Long? = null
+
+    @Volatile
+    private var known: EventPosition? = null
 
     private val mutableStatus = MutableStateFlow(StorageStatus())
     override val status: StateFlow<StorageStatus> = mutableStatus.asStateFlow()
@@ -89,6 +99,7 @@ class SqliteEventRepository(
     override suspend fun append(event: CapturedEvent) = write {
         ensureOpened()
         val seq = insertWithRetries(event)
+        if (seq != null) remember(lifetime, seq)
         if (status.value.problem != null) {
             refresh()
         } else if (seq != null) {
@@ -103,20 +114,88 @@ class SqliteEventRepository(
         }
     }
 
-    /** A failure is not put into [status]: that is for what keeps events from being recorded or listed. */
-    override suspend fun find(eventId: String): EventLookup = withContext(io) {
+    override suspend fun find(eventId: String): EventLookup = reading(EventLookup.Unavailable) { db ->
+        val seq = findSeq(db, eventId) ?: return@reading EventLookup.Missing
+        readWithRetry(db, seq)?.let(EventLookup::Found) ?: EventLookup.Unreadable
+    }
+
+    override suspend fun position(): EventPosition? = reading(null) { db ->
+        val id = lifetimeOf(db)
+        val seq = DatabaseUtils.longForQuery(db, "SELECT seq FROM sqlite_sequence WHERE name = '$TABLE'", null)
+        remember(id, seq)
+        EventPosition(id, seq)
+    }
+
+    override fun lastKnown(): EventPosition? = known
+
+    override suspend fun after(position: EventPosition?, limit: Int): EventRead =
+        reading(EventRead.Unavailable) { db ->
+            val id = lifetimeOf(db)
+            if (position != null && position.lifetime != id) {
+                remember(id, null)
+                return@reading EventRead.OtherLifetime(id)
+            }
+            val start = position?.seq ?: 0
+            // One more than asked for tells whether there is more.
+            val seqs = db.query(TABLE, arrayOf(SEQ), "$SEQ > $start", null, null, null, "$SEQ ASC", "${limit + 1L}")
+                .use { buildList { while (it.moveToNext()) add(it.getLong(0)) } }
+            val rows = seqs.take(limit).map { rowAt(db, it) }
+            val end = rows.lastOrNull()?.seq ?: start
+            remember(id, end)
+            EventRead.Batch(rows, EventPosition(id, end), seqs.size > limit)
+        }
+
+    override suspend fun exists(eventId: String): Boolean? = reading(null) { db -> findSeq(db, eventId) != null }
+
+    /**
+     * Runs [block] under the lock, or gives [failed]. A failure is not put into [status]: that is for
+     * what keeps events from being recorded or listed.
+     */
+    private suspend fun <T> reading(failed: T, block: suspend (SQLiteDatabase) -> T): T = withContext(io) {
         mutex.withLock {
             try {
-                val db = helper.writableDatabase
-                val seq = findSeq(db, eventId) ?: return@withLock EventLookup.Missing
-                readWithRetry(db, seq)?.let(EventLookup::Found) ?: EventLookup.Unreadable
+                block(helper.writableDatabase)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e is KeystoreUnavailableException) cipher = null
-                EventLookup.Unavailable
+                failed
             }
         }
+    }
+
+    /** Made on the first call, not by opening or appending, and gone with the file. */
+    private fun lifetimeOf(db: SQLiteDatabase): String {
+        db.beginTransaction()
+        try {
+            db.execSQL("CREATE TABLE IF NOT EXISTS lifetime (id TEXT NOT NULL)")
+            val stored = db.query("lifetime", arrayOf("id"), null, null, null, null, null).use {
+                if (it.moveToFirst()) checkNotNull(it.getString(0)) else null
+            }
+            val id = stored ?: java.util.UUID.randomUUID().toString()
+                .also { db.execSQL("INSERT INTO lifetime (id) VALUES (?)", arrayOf(it)) }
+            db.setTransactionSuccessful()
+            return id
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun remember(id: String?, seq: Long?) {
+        // Numbers of another database say nothing about this one.
+        if (lifetime != null && lifetime != id) newest = null
+        lifetime = id
+        newest = listOfNotNull(newest, seq).maxOrNull()
+        known = id?.let { read -> newest?.let { EventPosition(read, it) } }
+    }
+
+    private suspend fun rowAt(db: SQLiteDatabase, seq: Long): EventRow {
+        readWithRetry(db, seq)?.let { return EventRow.Readable(it) }
+        // Throws if it is the database that fails and not this row.
+        val id = db.query(TABLE, arrayOf(UUID), "$SEQ = $seq", null, null, null, null).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        return EventRow.Unreadable(seq, id?.takeIf(::isUuid))
     }
 
     override suspend fun setComment(eventId: String, comment: String?) = write {
@@ -176,6 +255,9 @@ class SqliteEventRepository(
         // Removing the files rather than the rows also works when the database is corrupt.
         helper.close()
         cipher = null
+        lifetime = null
+        newest = null
+        known = null
         SQLiteDatabase.deleteDatabase(databaseFile)
         check(!databaseFile.exists()) { "The database could not be deleted" }
         cache?.run {
