@@ -167,7 +167,8 @@ internal class ProcessingVolumeTest : ProcessingTestBase() {
 
     private suspend fun assertPrepared(open: Open, events: List<CapturedEvent>) {
         val ids = events.map { it.id }.toSet()
-        assertEquals("captured", events.size, open.events.existing(ids)!!.size)
+        // One call takes a few hundred IDs at most.
+        assertEquals("captured", events.size, ids.chunked(500).sumOf { open.events.existing(it.toSet())!!.size })
         assertEquals("created", events.size, count("transactions"))
         assertEquals("automatic creates await review", events.size, open.transactions.counts()[Review.NEEDS_REVIEW])
         assertEquals("approved", 0, open.transactions.counts()[Review.APPROVED])
