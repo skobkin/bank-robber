@@ -1,0 +1,173 @@
+package skobkin.bankrobber.ui.finance.processing
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import skobkin.bankrobber.finance.Institution
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.rules.ErrorReason
+import skobkin.bankrobber.finance.rules.RuleId
+import skobkin.bankrobber.processing.Decision
+import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.processing.ProcessingMode
+import skobkin.bankrobber.processing.ProcessingSettings
+import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.ProcessingState
+import skobkin.bankrobber.storage.StorageProblem
+
+class ProcessingViewsTest {
+    private val bank = InstitutionId.random()
+    private val other = InstitutionId.random()
+    private val rule = RuleId.random()
+    private val on = ProcessingSettings(default = ProcessingMode.PREPARE)
+    private fun institution(id: InstitutionId = bank, archived: Boolean = false, app: String? = APP) =
+        Institution(id, "Demo Bank", packages = setOfNotNull(app), archived = archived)
+
+    private fun ready(
+        settings: ProcessingSettings = ProcessingSettings(),
+        switching: Boolean = false,
+        withoutId: Int = 0,
+        vararg counts: Pair<DecisionState, Int>,
+    ) = ProcessingState.Ready(settings, switching, unreadableWithoutId = withoutId, counts = counts.toMap())
+
+    private fun found(state: DecisionState, decision: Decision) = DecisionLookup.Found(state, 1, decision)
+
+    private fun done(
+        result: String? = null,
+        reasons: List<String> = emptyList(),
+        rules: List<String> = emptyList(),
+        transaction: String? = null,
+    ) = found(
+        DecisionState.DONE,
+        Decision(result = result, reasons = reasons, rules = rules, transactionId = transaction),
+    )
+
+    @Test
+    fun theDashboardNamesTheMostPressingState() {
+        assertEquals(DashboardStatus.Loading, dashboardStatus(ProcessingState.Loading))
+        assertEquals(DashboardStatus.Stopped, dashboardStatus(ProcessingState.Damaged))
+        assertEquals(
+            DashboardStatus.Unavailable,
+            dashboardStatus(ProcessingState.Unavailable(StorageProblem.KEY_LOST)),
+        )
+        assertEquals(DashboardStatus.Off, dashboardStatus(ready()))
+        assertEquals(DashboardStatus.Prepares, dashboardStatus(ready(on)))
+        assertEquals(
+            DashboardStatus.Prepares,
+            dashboardStatus(ready(ProcessingSettings(institutions = mapOf(bank to ProcessingMode.PREPARE)))),
+        )
+        assertEquals(DashboardStatus.Paused, dashboardStatus(ready(on.copy(paused = true))))
+        assertEquals(DashboardStatus.Starting, dashboardStatus(ready(on, switching = true)))
+        assertEquals(DashboardStatus.Off, dashboardStatus(ready(switching = true)))
+        assertEquals(DashboardStatus.Waiting(2), dashboardStatus(ready(counts = arrayOf(DecisionState.WAITING to 2))))
+        assertEquals(
+            DashboardStatus.Problems(3),
+            dashboardStatus(
+                ready(
+                    on.copy(paused = true),
+                    withoutId = 1,
+                    counts = arrayOf(DecisionState.PROBLEM to 2, DecisionState.WAITING to 4),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun theEffectiveSettingFollowsOverrideDefaultAndPause() {
+        val off = ProcessingSettings()
+        assertEquals(Effective.OFF, effective(off, institution()))
+        assertEquals(Effective.PREPARES, effective(on, institution()))
+        assertEquals(Effective.OFF, effective(on.copy(institutions = mapOf(bank to ProcessingMode.OFF)), institution()))
+        assertEquals(
+            Effective.PREPARES,
+            effective(off.copy(institutions = mapOf(bank to ProcessingMode.PREPARE)), institution()),
+        )
+        assertEquals(Effective.PAUSED, effective(on.copy(paused = true), institution()))
+        assertEquals(Effective.OFF, effective(off.copy(paused = true), institution()))
+        assertEquals(Effective.ARCHIVED, effective(on, institution(archived = true)))
+    }
+
+    @Test
+    fun aWaitingNotificationSaysWhatItWaitsFor() {
+        val decision = Decision(eligible = setOf(bank), app = APP)
+        val banks = mapOf(bank to institution())
+        fun of(
+            row: Decision = decision,
+            settings: ProcessingSettings = on,
+            institutions: Map<InstitutionId, Institution> = banks,
+            complete: Boolean = true,
+        ) = waitingFor(row, settings, institutions, complete)
+
+        assertEquals(WaitingFor.Turn, of())
+        assertEquals(WaitingFor.Paused, of(settings = on.copy(paused = true)))
+        assertEquals(WaitingFor.BankOff(setOf(bank)), of(settings = ProcessingSettings()))
+        assertEquals(WaitingFor.MatchedBank(setOf(other)), of(decision.copy(waitsFor = setOf(other))))
+        assertEquals(WaitingFor.Retry(2), of(decision.copy(attempts = 2)))
+        assertEquals(WaitingFor.SourceRemoved, of(institutions = mapOf(bank to institution(app = null))))
+        assertEquals(WaitingFor.SourceRemoved, of(institutions = mapOf(bank to institution(archived = true))))
+        assertEquals(WaitingFor.SourceRemoved, of(institutions = emptyMap()))
+        // A bank that cannot be read is not known to have lost the app.
+        assertEquals(WaitingFor.Turn, of(institutions = emptyMap(), complete = false))
+    }
+
+    @Test
+    fun aProblemHasItsCause() {
+        fun of(vararg reasons: String, rules: List<String> = emptyList()) =
+            problemCause(found(DecisionState.PROBLEM, Decision(reasons = reasons.toList(), rules = rules)))
+
+        assertEquals(ProblemCause.UnreadableDecision, problemCause(DecisionLookup.Unreadable))
+        assertEquals(ProblemCause.UnreadableEvent, of(Decision.UNREADABLE_EVENT))
+        assertEquals(ProblemCause.Temporary, of(Decision.TEMPORARY))
+        assertEquals(
+            ProblemCause.Error(ErrorReason.INVALID_RULE, rule),
+            of("INVALID_RULE", rules = listOf(rule.value)),
+        )
+        assertEquals(ProblemCause.Error(ErrorReason.TOO_MUCH_WORK), of("TOO_MUCH_WORK"))
+        assertEquals(ProblemCause.Unknown, of())
+        assertEquals(ProblemCause.Unknown, of("A_LATER_REASON"))
+    }
+
+    @Test
+    fun theNotificationSaysWhatBecameOfIt() {
+        assertNull(decisionLine(DecisionLookup.Missing))
+        assertEquals(DecisionLine.Unreadable, decisionLine(DecisionLookup.Unreadable))
+        assertEquals(DecisionLine.Created, decisionLine(done("COMPLETE", transaction = "id")))
+        // Another transaction saved by hand does not undo the one that was created.
+        assertEquals(DecisionLine.Created, decisionLine(done(Decision.OWNER, transaction = "id")))
+        assertEquals(DecisionLine.SavedByOwner, decisionLine(done(Decision.OWNER)))
+        assertEquals(DecisionLine.MarkedHandled, decisionLine(done(Decision.HANDLED)))
+        assertEquals(
+            DecisionLine.MarkedHandled,
+            decisionLine(done("ERROR", listOf("INVALID_RULE", Decision.DISMISSED))),
+        )
+        assertEquals(DecisionLine.Dismissed, decisionLine(done("REVIEW", listOf(Decision.DISMISSED))))
+        assertEquals(
+            DecisionLine.LeftForManualUse,
+            decisionLine(done(reasons = listOf(Decision.LEFT_FOR_MANUAL_USE))),
+        )
+        // An uncertain one that was left has neither a result nor a reason.
+        assertEquals(DecisionLine.LeftForManualUse, decisionLine(done()))
+        assertEquals(DecisionLine.SourceRemoved, decisionLine(done(reasons = listOf(Decision.SOURCE_REMOVED))))
+        assertEquals(DecisionLine.Removal, decisionLine(done(reasons = listOf("REMOVAL"))))
+        assertEquals(DecisionLine.GroupSummary, decisionLine(done("SKIPPED", listOf("GROUP_SUMMARY"))))
+        assertEquals(DecisionLine.BankOff, decisionLine(done("COMPLETE", listOf(Decision.BANK_OFF))))
+        assertEquals(
+            DecisionLine.Excluded(rule),
+            decisionLine(done("EXCLUDED", rules = listOf(rule.value))),
+        )
+        // A later version may name a rule in another way.
+        assertEquals(DecisionLine.Excluded(null), decisionLine(done("EXCLUDED", rules = listOf("rule"))))
+        assertEquals(DecisionLine.Unrecognized, decisionLine(found(DecisionState.UNMATCHED, Decision())))
+        assertEquals(DecisionLine.Uncertain, decisionLine(found(DecisionState.UNCERTAIN, Decision())))
+        assertEquals(DecisionLine.Task, decisionLine(found(DecisionState.TASK, Decision())))
+        assertEquals(DecisionLine.Waiting(Decision()), decisionLine(found(DecisionState.WAITING, Decision())))
+        assertEquals(
+            DecisionLine.Problem(ProblemCause.Temporary),
+            decisionLine(found(DecisionState.PROBLEM, Decision(reasons = listOf(Decision.TEMPORARY)))),
+        )
+    }
+
+    private companion object {
+        const val APP = "com.example.bank"
+    }
+}
