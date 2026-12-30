@@ -685,7 +685,7 @@ class TransactionEditorTest : TransactionUiTestBase() {
     }
 
     private companion object {
-        const val QUESTION = "The pasted text can mean two amounts. Which one is it?"
+        const val QUESTION = "This number can mean two amounts. Which one is it?"
         const val GONE = "This transaction was deleted elsewhere. Your input is still here. It is stored only if " +
             "you make it a new transaction and save that."
     }

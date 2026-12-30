@@ -155,4 +155,14 @@
         <item quantity="other">Exported %1$d records.</item>
     </plurals>
     <string name="export_failed">Export failed. The file may be incomplete; do not rely on it.</string>
+
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_summary">Bank Robber records the notifications of the apps you select and helps you keep your transactions. It has no internet access.</string>
+    <string name="about_libraries">Open-source libraries</string>
+    <string name="licence_title">Licence</string>
+    <string name="licence_apache_2_0">Apache License 2.0</string>
+    <string name="licence_bsd_3_clause">BSD 3-Clause License</string>
+    <string name="licence_re2j">Go licence (BSD style)</string>
+    <string name="licence_failed">The licence text could not be shown.</string>
 </resources>

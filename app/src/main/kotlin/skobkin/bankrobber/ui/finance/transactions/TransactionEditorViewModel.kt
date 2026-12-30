@@ -10,6 +10,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.rules.Value
+import skobkin.bankrobber.finance.transactions.AmountReading
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
@@ -88,9 +90,16 @@ sealed interface EditorTarget {
     /** With [toTransfer] it opens with the change to a transfer made but not saved. */
     data class Existing(val id: TransactionId, val toTransfer: Boolean = false) : EditorTarget
 
-    /** A new entry, from a notification if [eventId] is given. */
-    data class New(val eventId: String? = null) : EditorTarget
+    /**
+     * A new entry, from a notification if [eventId] is given. With a [token] it starts with what a check of
+     * that notification proposed.
+     */
+    data class New(val eventId: String? = null, val token: String? = null) : EditorTarget
 }
+
+/** The values in the folded sections of the editor. */
+private val DETAILS = setOf(Value.CARD, Value.TO_CARD, Value.ORIGINAL, Value.MERCHANT, Value.DESCRIPTION)
+private val CLASSIFICATIONS = setOf(Value.PAYEE, Value.CATEGORY, Value.BUDGET_TAG, Value.LABELS)
 
 enum class EditorStatus { LOADING, FAILED, GONE, UNREADABLE, READY }
 
@@ -108,6 +117,7 @@ class TransactionEditorViewModel(
     private val separator: Char,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    proposals: Proposals = Proposals(),
 ) : EntityViewModel(finance) {
     var status: EditorStatus by mutableStateOf(EditorStatus.LOADING)
         private set
@@ -153,6 +163,11 @@ class TransactionEditorViewModel(
 
     private var reading: Job? = null
 
+    /** Taken at once, so that nothing else can; saved input has it already. */
+    private val proposal: Proposal? = (target as? EditorTarget.New)?.let { new ->
+        new.token?.let { proposals.take(it, checkNotNull(new.eventId)) }
+    }
+
     init {
         if (newId == null) newId = TransactionId.random().value
         // Saved state comes first: it is what the user was working on, with the record it started from.
@@ -177,8 +192,13 @@ class TransactionEditorViewModel(
         val current = editing ?: return false
         if (ending) return false
         val (form, start) = current.form to current.start
-        return form.values.withNormalTexts() != start.values.withNormalTexts() ||
-            AmountSlot.entries.any { form.amount(it).text != start.amount(it).text }
+        return current.ticked.isNotEmpty() ||
+            form.values.withNormalTexts() != start.values.withNormalTexts() ||
+            AmountSlot.entries.any { slot ->
+                val (now, was) = form.amount(slot) to start.amount(slot)
+                // An answer to a proposed amount may leave its text as it was.
+                now.text != was.text || now != was && was.read() is AmountReading.Unresolved
+            }
     }
 
     /** Also the retry after a failed load. */
@@ -206,7 +226,7 @@ class TransactionEditorViewModel(
             // Without the input it is not known whether this entry was stored already: the store is asked.
             is EditorTarget.New ->
                 (if (inputLost) transactions.find(currentNewId()) as? TransactionLookup.Found else null)
-                    ?.let(::loaded) ?: started(target.eventId)
+                    ?.let(::loaded) ?: proposal?.let(::filled) ?: started(target)
             is EditorTarget.Existing -> when (val found = transactions.find(target.id)) {
                 is TransactionLookup.Found -> loaded(found)
                 TransactionLookup.Missing -> null.also { status = EditorStatus.GONE }
@@ -225,8 +245,34 @@ class TransactionEditorViewModel(
         status = EditorStatus.READY
     }
 
+    /** The form as a check proposed it, with what has content opened so that nothing is saved unseen. */
+    private fun filled(proposal: Proposal): Editing {
+        val values = proposal.values.copy(id = currentNewId())
+        var form = EditorForm.of(values, separator)
+        for ((slot, grouped) in proposal.ambiguous) {
+            // As pasted text, so that the editor asks which of the two it is.
+            val digits = grouped.toBigIntegerExact().toString()
+            val text = digits.dropLast(3) + separator + digits.takeLast(3)
+            form = form.withAmount(slot, form.amount(slot).edited(text, 0))
+        }
+        return Editing(
+            form,
+            form,
+            base = null,
+            revision = null,
+            events = setOf(proposal.eventId),
+            // Also where a point is about a field that would be out of sight.
+            expanded = values.hasDetails || form.original.text.isNotEmpty() ||
+                proposal.points.any { it.value in DETAILS },
+            classified = values.isClassified || proposal.points.any { it.value in CLASSIFICATIONS },
+            proposed = form,
+            points = proposal.points,
+        )
+    }
+
     /** A notification gives its time and the link. Nothing else is guessed. */
-    private suspend fun started(eventId: String?): Editing {
+    private suspend fun started(target: EditorTarget.New): Editing {
+        val eventId = target.eventId
         val occurrence = if (eventId == null) {
             val time = now()
             val current = zone()
@@ -234,6 +280,8 @@ class TransactionEditorViewModel(
         } else {
             val found = events.find(eventId) as? EventLookup.Found
             if (found == null) notice = R.string.transaction_event_unread
+            // The proposal was made and is gone, as after the death of the process.
+            if (found != null && target.token != null) notice = R.string.transaction_proposal_lost
             found?.let { occurrenceOf(it.event.event) }
         }
         val values = Transaction(currentNewId(), occurrence = occurrence, createdAt = 0, editedAt = 0, review = Review.DRAFT)
@@ -362,8 +410,11 @@ class TransactionEditorViewModel(
         }
     }
 
-    /** Takes over [next], made of [old]. An amount that was moved or copied counts as confirmed. */
-    private fun apply(old: Transaction, next: Transaction) {
+    /**
+     * Takes over [next], made of [old]. An amount that was moved or copied counts as confirmed. [moved] says
+     * that the sides have changed places.
+     */
+    private fun apply(old: Transaction, next: Transaction, moved: Boolean = false) {
         update { current ->
             var form = current.form.copy(values = next.withoutAmounts())
             for (slot in AmountSlot.entries) {
@@ -372,7 +423,7 @@ class TransactionEditorViewModel(
                     edited(slot)
                 }
             }
-            current.copy(form = form, ask = null)
+            current.copy(form = form, ask = null, moved = current.moved != moved)
         }
         refused = null
         selectionProblems = emptyList()
@@ -386,7 +437,7 @@ class TransactionEditorViewModel(
         when (val change = changeType(before, to)) {
             TypeChange.NeedsSide -> ask(Ask.WhichSide(to))
             is TypeChange.Applied ->
-                if (change.cleared.isEmpty()) apply(before, change.result) else ask(Ask.Clear(to, null))
+                if (change.cleared.isEmpty()) apply(before, change.result, change.moved) else ask(Ask.Clear(to, null))
         }
     }
 
@@ -394,14 +445,14 @@ class TransactionEditorViewModel(
         val asked = editing?.ask as? Ask.WhichSide ?: return
         val before = confirmed() ?: return
         val change = changeType(before, asked.to, role) as? TypeChange.Applied ?: return
-        if (change.cleared.isEmpty()) apply(before, change.result) else ask(Ask.Clear(asked.to, role))
+        if (change.cleared.isEmpty()) apply(before, change.result, change.moved) else ask(Ask.Clear(asked.to, role))
     }
 
     fun confirmClear() {
         val asked = editing?.ask as? Ask.Clear ?: return
         val before = confirmed() ?: return
         val change = changeType(before, asked.to, asked.filled) as? TypeChange.Applied ?: return
-        apply(before, change.result)
+        apply(before, change.result, change.moved)
     }
 
     private fun ask(next: Ask?) {
@@ -670,7 +721,22 @@ class TransactionEditorViewModel(
 
     fun expandSource(expanded: Boolean) = update { it.copy(sourceExpanded = expanded) }
 
-    fun save(saveAs: SaveAs) {
+    /** A point the user has checked, or takes back. */
+    fun tick(point: PointToCheck, ticked: Boolean) {
+        if (changeable() == null) return
+        update { it.copy(ticked = if (ticked) it.ticked + point else it.ticked - point) }
+    }
+
+    /** The answer to [Ask.Unstored]. */
+    fun saveWithoutPoints() {
+        val asked = editing?.ask as? Ask.Unstored ?: return
+        ask(null)
+        save(asked.saveAs, unstoredAccepted = true)
+    }
+
+    fun save(saveAs: SaveAs) = save(saveAs, unstoredAccepted = false)
+
+    private fun save(saveAs: SaveAs, unstoredAccepted: Boolean) {
         val current = changeable() ?: return
         if (current.ask != null && current.ask != Ask.Missing) return
         val mine = confirmed() ?: return
@@ -678,8 +744,14 @@ class TransactionEditorViewModel(
         selectionProblems = emptyList()
         clearViolation()
         val catalog = currentCatalog() ?: return
-        if (saveAs == SaveAs.APPROVED && issues(mine, catalog).isNotEmpty()) {
+        val approve = saveAs == SaveAs.APPROVED
+        if (approve && (current.openPoints().isNotEmpty() || issues(mine, catalog).isNotEmpty())) {
             ask(Ask.Missing)
+            return
+        }
+        // None of the points is stored, ticked or not.
+        if (!approve && !unstoredAccepted && current.listedPoints().isNotEmpty()) {
+            ask(Ask.Unstored(saveAs))
             return
         }
         set(current.copy(ask = null, sent = mine.withNormalTexts()))

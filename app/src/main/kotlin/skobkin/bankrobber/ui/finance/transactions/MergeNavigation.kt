@@ -61,9 +61,12 @@ internal fun NavGraphBuilder.mergeGraph(
             onMerged = {
                 nav.from(entry) {
                     // No screen of an entry may stay below, as one of them may be of the absorbed one. Only
-                    // a notification with a comment typed on it ends that: the comment would be lost unasked.
-                    while (currentBackStackEntry?.let(keepsDraft) != true) {
-                        if (!popBackStack(DETAIL_ROUTE, inclusive = true)) break
+                    // a screen with input ends that, which would be lost unasked: so each one is looked at.
+                    while (
+                        currentBackStackEntry?.let(keepsDraft) != true &&
+                        runCatching { getBackStackEntry(DETAIL_ROUTE) }.isSuccess
+                    ) {
+                        popBackStack()
                     }
                     navigate(transactionRoute(started.value))
                 }

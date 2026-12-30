@@ -8,6 +8,7 @@ import skobkin.bankrobber.finance.transactions.Associations
 import skobkin.bankrobber.finance.transactions.LookupKind
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.RebaseField
+import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionType
@@ -93,6 +94,10 @@ sealed interface Ask {
     @Serializable
     data object Missing : Ask
 
+    /** Saving as [saveAs] would leave the open points behind. */
+    @Serializable
+    data class Unstored(val saveAs: SaveAs) : Ask
+
     @Serializable
     data object Stale : Ask
 
@@ -130,6 +135,14 @@ data class Editing(
     val sent: Transaction? = null,
     /** The slot waiting for a currency that is made on another screen. */
     val newCurrencyFor: AmountSlot? = null,
+    /** The form as the rules proposed it. Unlike [start] it stays when the input moves onto a newer version. */
+    val proposed: EditorForm? = null,
+    /** What the rules left open in [proposed]. See [openPoints]. */
+    val points: List<PointToCheck> = emptyList(),
+    /** Those of [points] that the user has ticked off. */
+    val ticked: Set<PointToCheck> = emptySet(),
+    /** A change of type has moved the sides since: what [points] and [proposed] say of one is about the other. */
+    val moved: Boolean = false,
 ) {
     /** What the stored record has already. That may be chosen again, archived or not. */
     val known: Associations get() = base?.let { Associations.of(it) } ?: Associations.of()

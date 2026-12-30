@@ -90,6 +90,8 @@ internal fun eraseNeedsTick(problem: StorageProblem?, sdk: Int): Boolean =
 fun FinanceContent(
     model: FinanceViewModel,
     padding: PaddingValues,
+    /** What the read-only warning says of this screen. */
+    readOnlyBody: Int = R.string.finance_read_only_body,
     content: @Composable (FinanceState.Ready) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -115,7 +117,7 @@ fun FinanceContent(
                 if (current.readOnly) {
                     // Scrolls by itself, so that a large font cannot push the content off the screen.
                     Box(Modifier.heightIn(max = halfHeight).verticalScroll(rememberScrollState())) {
-                        ReadOnlyCard(current.unreadable, model, onErase = { confirmErase = true })
+                        ReadOnlyCard(current.unreadable, readOnlyBody, model, onErase = { confirmErase = true })
                     }
                 }
                 // For what the screen says of things the catalog does not have.
@@ -159,10 +161,10 @@ internal fun problemTitle(problem: StorageProblem): Int = when (problem) {
 }
 
 @Composable
-private fun ReadOnlyCard(unreadable: Int, model: FinanceViewModel, onErase: () -> Unit) {
+private fun ReadOnlyCard(unreadable: Int, body: Int, model: FinanceViewModel, onErase: () -> Unit) {
     AttentionCard(
         R.string.finance_read_only_title,
-        R.string.finance_read_only_body,
+        body,
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         extra = pluralStringResource(R.plurals.finance_unreadable, unreadable, unreadable),
     ) { ProblemActions(model, onErase) }
@@ -214,6 +216,7 @@ fun FormScreen(
     onSave: (() -> Unit)? = null,
     onBack: () -> Unit,
     bottomBar: @Composable () -> Unit = {},
+    readOnlyBody: Int = R.string.finance_read_only_body,
     content: @Composable ColumnScope.(FinanceState.Ready) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -251,7 +254,7 @@ fun FormScreen(
         },
         bottomBar = bottomBar,
     ) { padding ->
-        FinanceContent(model, padding) { ready ->
+        FinanceContent(model, padding, readOnlyBody) { ready ->
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

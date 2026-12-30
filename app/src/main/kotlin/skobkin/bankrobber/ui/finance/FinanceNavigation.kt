@@ -40,6 +40,8 @@ import skobkin.bankrobber.ui.finance.institutions.InstitutionFormScreen
 import skobkin.bankrobber.ui.finance.institutions.InstitutionFormViewModel
 import skobkin.bankrobber.ui.finance.institutions.InstitutionListScreen
 import skobkin.bankrobber.ui.finance.institutions.InstitutionListViewModel
+import skobkin.bankrobber.ui.finance.rules.newRuleRoute
+import skobkin.bankrobber.ui.finance.rules.rulesRoute
 import skobkin.bankrobber.ui.finance.sources.LinkedAppsScreen
 import skobkin.bankrobber.ui.finance.sources.LinkedAppsViewModel
 import skobkin.bankrobber.ui.finance.transactions.EDITOR_ROUTE
@@ -86,6 +88,7 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
     composable(INSTITUTION) { entry ->
         val id = InstitutionId(checkNotNull(entry.argument(INSTITUTION_ID)))
         val model = model { InstitutionDetailViewModel(container.finance, container.settings, it, id) }
+        val rules by container.rules.state.collectAsStateWithLifecycle()
         InstitutionDetailScreen(
             model = model,
             onBack = { nav.back(entry) },
@@ -95,6 +98,9 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
             onAddCard = { nav.from(entry) { navigate("finance/card-form?$INSTITUTION_ID=${id.value}") } },
             onOpenCard = { nav.from(entry) { navigate("finance/card-form?$CARD_ID=${it.value}") } },
             onApps = { nav.from(entry) { navigate(appsRoute(id)) } },
+            onRules = { nav.from(entry) { navigate(rulesRoute(id)) } },
+            onNewRule = { nav.from(entry) { navigate(newRuleRoute(id)) } },
+            rules = rules,
         )
     }
     composable(INSTITUTION_FORM, arguments = optional(INSTITUTION_ID)) { entry ->
@@ -124,11 +130,13 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
                 entry.savedStateHandle[PICKED_CURRENCY] = null
             }
         }
+        val rules by container.rules.state.collectAsStateWithLifecycle()
         AccountFormScreen(
             model = model,
             onBack = { nav.back(entry) },
             onNewCurrency = { nav.from(entry) { navigate("finance/currency-form") } },
             onDone = { nav.back(entry) },
+            rules = rules,
             currencyPicker = { selected, onPick, onNewCurrency, onDismiss ->
                 val state by model.state.collectAsStateWithLifecycle()
                 (state as? FinanceState.Ready)?.let {
@@ -141,7 +149,8 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
         val target = entry.argument(CARD_ID)?.let { CardTarget.Existing(CardId(it)) }
             ?: CardTarget.New(InstitutionId(checkNotNull(entry.argument(INSTITUTION_ID))))
         val model = model { CardFormViewModel(container.finance, it, target) }
-        CardFormScreen(model, onBack = { nav.back(entry) }, onDone = { nav.back(entry) })
+        val rules by container.rules.state.collectAsStateWithLifecycle()
+        CardFormScreen(model, onBack = { nav.back(entry) }, onDone = { nav.back(entry) }, rules = rules)
     }
     composable(APPS) { entry ->
         val id = InstitutionId(checkNotNull(entry.argument(INSTITUTION_ID)))
@@ -158,11 +167,13 @@ fun NavGraphBuilder.financeGraph(nav: NavController, container: AppContainer, co
     }
     composable(CURRENCIES) { entry ->
         val model = model { CurrencyListViewModel(container.finance) }
+        val rules by container.rules.state.collectAsStateWithLifecycle()
         CurrencyListScreen(
             model = model,
             onBack = { nav.back(entry) },
             onOpen = { nav.from(entry) { navigate("finance/currency-form?$CURRENCY_ID=${it.value}") } },
             onAdd = { nav.from(entry) { navigate("finance/currency-form") } },
+            rules = rules,
         )
     }
     composable(CURRENCY_FORM, arguments = optional(CURRENCY_ID)) { entry ->

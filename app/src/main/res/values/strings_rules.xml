@@ -1,0 +1,527 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rules_title">Rules</string>
+    <string name="rules_title_of">Rules of %1$s</string>
+    <string name="rules_empty">No rules yet. A rule reads an operation from the notifications of one app.</string>
+    <string name="rules_unavailable_body">The notification rules cannot be read. Nothing was deleted. Retry, or restart the phone.</string>
+
+    <string name="rules_group">%1$s \u00b7 %2$s</string>
+    <string name="rules_institution_deleted">Deleted institution</string>
+    <string name="rules_institution_not_found">Institution that cannot be found</string>
+
+    <string name="rules_purpose_operation">Recognizes an operation</string>
+    <string name="rules_purpose_exclusion">Excludes notifications</string>
+    <string name="rules_purpose_addition">Adds details to an operation</string>
+
+    <string name="rules_not_linked">The app is not linked to the institution, so the rule is not used.</string>
+    <string name="rules_institution_archived">The institution is archived, so the rule is not used.</string>
+    <string name="rules_invalid_pattern">A wording or regular expression in a rule is invalid. While the rule is on, notifications of this app cannot be checked.</string>
+    <string name="rules_uses_deleted">Uses %1$s that was deleted.</string>
+    <string name="rules_uses_not_found">Uses %1$s that cannot be found.</string>
+    <string name="rules_uses_archived">Uses %1$s that is archived: %2$s.</string>
+    <string name="rules_uses_other_institution">Uses %1$s of another institution: %2$s.</string>
+    <string name="rules_uses_unverifiable">Uses %1$s that cannot be checked now.</string>
+    <string name="rules_card_not_linked">The fixed card is not linked to the fixed account.</string>
+    <string name="rules_same_account">Both sides of the transfer are the same account.</string>
+    <string name="rules_card_no_account">The card %1$s has no account that can be used.</string>
+    <string name="rules_classification_not_for_type">A fixed classification does not fit the type of operation.</string>
+    <string name="rules_kind_institution">an institution</string>
+    <string name="rules_kind_account">an account</string>
+    <string name="rules_kind_card">a card</string>
+    <string name="rules_kind_currency">a currency</string>
+    <string name="rules_kind_payee">a payee</string>
+    <string name="rules_kind_category">a category</string>
+    <string name="rules_kind_budget_tag">a budget tag</string>
+    <string name="rules_kind_label">a label</string>
+
+    <string name="rules_unreadable_of">A rule cannot be read. Notifications of %1$s cannot be checked until this rule is deleted.</string>
+    <string name="rules_unreadable_any">A rule cannot be read. Notifications of all apps cannot be checked until this rule is deleted.</string>
+
+    <string name="rules_duplicate">Duplicate</string>
+    <string name="rules_duplicate_named">Duplicate %1$s</string>
+    <string name="rules_copy_name">%1$s (copy)</string>
+    <string name="rules_delete">Delete</string>
+    <string name="rules_delete_named">Delete %1$s</string>
+    <string name="rules_delete_title">Delete this rule?</string>
+    <string name="rules_delete_body">%1$s is deleted permanently. Recorded notifications and transactions are not affected.</string>
+    <string name="rules_delete_unreadable_title">Delete this unreadable rule?</string>
+    <string name="rules_delete_unreadable_body">It is deleted permanently and cannot be recovered. What it did is not known: check the other rules of the app afterwards.</string>
+
+    <string name="rules_failed_changed">The rule was changed or deleted in the meantime. Try again.</string>
+    <string name="rules_failed_institution_gone">The institution of this rule does not exist any more.</string>
+    <string name="rules_failed_institution_unreadable">The institution of this rule cannot be read.</string>
+    <string name="rules_failed_limit">This app already has as many rules as are allowed for one institution.</string>
+    <string name="rules_failed_save">The rule was not saved. Your input is still here.</string>
+    <string name="rules_failed_delete">The rule was not deleted.</string>
+    <string name="rules_failed_switch">The rule was not switched.</string>
+    <string name="rules_failed_duplicate">The rule was not duplicated.</string>
+
+    <plurals name="rules_use">
+        <item quantity="one">%1$d notification rule refers to it and will be marked as broken.</item>
+        <item quantity="other">%1$d notification rules refer to it and will be marked as broken.</item>
+    </plurals>
+    <plurals name="rules_use_unreadable">
+        <item quantity="one">%1$d rule of this institution cannot be read. After the deletion, no notification of any app can be checked until that rule is deleted.</item>
+        <item quantity="other">%1$d rules of this institution cannot be read. After the deletion, no notification of any app can be checked until those rules are deleted.</item>
+    </plurals>
+    <string name="rules_use_uncounted">Rules that cannot be read are not counted.</string>
+    <string name="rules_use_unknown">Whether notification rules refer to it cannot be checked now.</string>
+
+    <string name="rules_show">Show rules</string>
+    <string name="nav_rules">Rules</string>
+
+    <string name="rules_reason_conflict">This is said twice with different results: by two rules, or by one rule in two ways, such as a fixed value and one that is read. Keep only one of them. If the wording fits at two places, write more of the words around it.</string>
+    <string name="rules_reason_several_operations">More than one amount could belong here. If the other amount is only a balance, write it into the wording with {any}, as in Balance {any}, or, if it is on a line of its own, add that line under Lines to skip. If there is no other amount, the wording does not fit: check the words around the amount. If there really are two operations, enter them by hand.</string>
+    <string name="rules_reason_money_from_several_rules">The amounts come from different rules. Let one rule read all amounts.</string>
+    <string name="rules_reason_two_institutions">Rules of two institutions recognize this notification. Make their conditions narrower, or link the app to one institution only.</string>
+    <string name="rules_reason_excluded_by_other_institution">One institution ignores this notification and another reads it. Change the conditions of one of the two rules.</string>
+    <string name="rules_reason_invalid_number">The amount is not a number above zero. Check the words around it in the wording, or enter the amount by hand.</string>
+    <string name="rules_reason_partial_number">Only a part of the number would be read. Put the words around the whole amount into the wording, or enter the amount by hand.</string>
+    <string name="rules_reason_malformed_number">The text at this place is not a clear number. Check that the words around the amount in the wording stand right beside it, or enter the amount by hand.</string>
+    <string name="rules_reason_truncated_number">The text is cut off, so the number may be incomplete. Enter the amount by hand.</string>
+    <string name="rules_reason_ambiguous_number">The number can mean two amounts.</string>
+    <string name="rules_reason_sign">There is a + or \u2212 before the amount. If it decides between expense and income, turn that on under Number format. For a transfer, or if it is a dash with spaces around it, copy it into the wording. Otherwise enter the amount by hand.</string>
+    <string name="rules_reason_two_currencies">Two currencies stand beside this amount. If a shop name follows the amount, put {merchant} there. If the bank really writes two currencies, enter the amount by hand.</string>
+    <string name="rules_reason_unknown_currency">This currency is not known. If it is a currency, say which one under Currency signs, or add it under Currencies if the list there does not have it. If it is not, enter the amount by hand.</string>
+    <string name="rules_reason_no_currency">No currency was found for this amount. If none is written, choose the currency to assume under Number format. If one is chosen there, a word near the amount looks like another currency. If a shop name begins with that word, put {merchant} there. If the word means the chosen currency, add it under Currency signs as the chosen currency. Otherwise enter the amount by hand.</string>
+    <string name="rules_reason_ambiguous_name_end">It is not clear where a shop, description, account or card ends and what follows it begins. Put some words or a sign of the text between them. If there are none, enter them by hand.</string>
+    <string name="rules_reason_unknown_name">No account or card of this institution is called like what was read. If this is its name, add it to the account or card as another name. If it is not, change the words around the name in the wording.</string>
+    <string name="rules_reason_ambiguous_name">More than one account or card fits this name. Write the words before and after the name into the wording. If it still fits several, enter it by hand. Only if this rule is for one account or card alone, replace the placeholder with {any} and choose it in the rule. Between a shop and {any}, keep a word or sign of the text.</string>
+    <string name="rules_reason_archived_name">The account or card with this name is archived. Restore it, or enter the operation by hand.</string>
+    <string name="rules_reason_broken_reference">The rule uses something that was deleted or archived, or that belongs to another institution. Choose it again or clear it.</string>
+    <string name="rules_reason_not_one_account_for_card">The card does not lead to exactly one account. Choose the account in the rule.</string>
+    <string name="rules_reason_conflicting_defaults">Two different accounts apply when the notification does not say. Keep one of them.</string>
+    <string name="rules_reason_default_in_other_currency">The account to use otherwise has another currency than the amount, so it was not used. If the rule is for this currency only, choose an account in it under “If the notification does not say”. If it is for several, do not add a second account: make a rule for each currency, and tell them apart by a condition. Otherwise enter the operation by hand.</string>
+    <string name="rules_reason_same_account">Money cannot move from an account to itself. Choose another account for one side. If the notification names both, enter the operation by hand.</string>
+    <string name="rules_reason_account_in_other_currency">The account has another currency than the amount, so it was left out. Choose an account in that currency, or check the Currency signs. If the notification names the account itself, enter the operation by hand.</string>
+    <string name="rules_reason_card_not_linked">The card is not linked to the account. Link them at the card, or choose another one.</string>
+    <string name="rules_reason_not_a_transfer">This is only used for a transfer. Set the type to Transfer, or do not read it.</string>
+    <string name="rules_reason_classified_transfer">A transfer has no category, payee, budget tag or labels, so this was left out. Remove it from the rule, or change the type.</string>
+    <string name="rules_reason_category_direction">The category does not fit the type of operation. Choose a category for this type, or change the type.</string>
+    <string name="rules_reason_unverifiable_classification">This cannot be checked, as the list it comes from is not available. Try again when the lists can be read, or remove this from the rule.</string>
+    <string name="rules_reason_archived_classification">This entry of the list is archived. Choose another one.</string>
+    <string name="rules_reason_missing_classification">This entry is no longer in the list. Choose it again.</string>
+    <string name="rules_reason_text_too_long">The text read here is too long. End it with the words that follow, or enter it by hand.</string>
+    <string name="rules_reason_issue">Something is missing or does not fit.</string>
+
+    <string name="rules_unused_disabled">switched off</string>
+    <string name="rules_unused_institution_missing">its institution does not exist any more</string>
+    <string name="rules_unused_institution_archived">its institution is archived</string>
+    <string name="rules_unused_not_linked">the app is not linked to its institution</string>
+    <string name="rules_unused_invalid">it has mistakes</string>
+    <string name="rules_unused_conditions">its conditions are not met</string>
+    <string name="rules_unused_no_operation">no rule of its institution recognizes an operation</string>
+    <string name="rules_unused_excluded">an exclusion of its institution matched</string>
+
+    <string name="rules_origin_text">from the text</string>
+    <string name="rules_origin_rule">fixed by this rule</string>
+    <string name="rules_origin_sign">from the sign of the amount</string>
+    <string name="rules_origin_default">default, as the notification does not say</string>
+    <string name="rules_origin_copied_received">copied from the received amount</string>
+    <string name="rules_origin_copied_sent">copied from the sent amount</string>
+    <string name="rules_origin_card">from the card</string>
+    <string name="rules_origin_last_list">%1$s, checked against the list as it was read last</string>
+    <string name="rules_origin_by">%1$s (%2$s)</string>
+
+    <string name="rules_error_incomplete_catalog">Some financial records cannot be read, so nothing can be decided.</string>
+    <string name="rules_error_unreadable_rule">A rule that may be for this app cannot be read. Delete it in the list of rules.</string>
+    <string name="rules_error_invalid_rule">Another rule of this app has mistakes. Correct it or switch it off.</string>
+    <string name="rules_error_too_many_rules">This app has more rules than can be used.</string>
+    <string name="rules_error_text_too_long">A text of this notification is too long to be checked.</string>
+    <string name="rules_error_too_many_matches">A wording or regular expression fits too many places. Make it more specific.</string>
+    <string name="rules_error_too_much_work">Checking this notification takes too long. Use simpler or fewer wordings and expressions.</string>
+    <string name="rules_error_refused">What was read does not make a valid transaction.</string>
+
+    <string name="rules_skip_removal">This records that a notification was removed. Rules do not read it; choose another one.</string>
+    <string name="rules_skip_group_summary">This only sums up a group of notifications. Rules do not read it; choose another one.</string>
+
+    <string name="rules_pattern_unknown_placeholder">There is no placeholder or group of this name.</string>
+    <string name="rules_pattern_unclosed_brace">A { has no closing }. To mean the sign itself, write {{.</string>
+    <string name="rules_pattern_stray_brace">A } has no opening {. To mean the sign itself, write }}.</string>
+    <string name="rules_pattern_repeated_placeholder">A placeholder can be used only once.</string>
+    <string name="rules_pattern_no_placeholder">Nothing is read. Put a placeholder in the place of what changes, such as {booked}.</string>
+    <string name="rules_pattern_not_for_purpose">An addition cannot read amounts, accounts or cards.</string>
+    <string name="rules_pattern_invalid">This is not a valid regular expression.</string>
+    <string name="rules_pattern_too_long">This is too long.</string>
+    <string name="rules_pattern_too_large">This is too complex. Make it simpler.</string>
+    <string name="rules_pattern_at">%1$s (at character %2$d)</string>
+
+    <string name="rules_problem_too_many">At most %1$d.</string>
+    <string name="rules_problem_too_long">Too long. Characters allowed: %1$d.</string>
+    <string name="rules_problem_too_large">The rule is too large. Remove some entries.</string>
+    <string name="rules_problem_no_condition">Add at least one thing that has to be true.</string>
+    <string name="rules_problem_incomplete">Choose where to look and what to look for.</string>
+    <string name="rules_problem_missing">Something is missing here.</string>
+    <string name="rules_problem_blank">Write something here.</string>
+    <string name="rules_problem_untrimmed">Remove the spaces at the start or end.</string>
+    <string name="rules_problem_repeated">This is there twice.</string>
+    <string name="rules_problem_texts_not_used">This test takes no text.</string>
+    <string name="rules_problem_package">Choose the app.</string>
+    <string name="rules_problem_reference">Choose this again.</string>
+    <string name="rules_problem_not_for_purpose">This kind of rule has no use for this.</string>
+    <string name="rules_problem_found_merchant">Only a rule that adds details can look at the found shop.</string>
+    <string name="rules_problem_destination_condition">Only the account the money comes from can depend on where it goes.</string>
+    <string name="rules_problem_only_transfer">Only a transfer has this.</string>
+    <string name="rules_problem_institution">Choose the institution.</string>
+
+    <string name="rules_outcome_complete">Everything needed was read. A transaction can be filled in from this notification.</string>
+    <string name="rules_outcome_review">An operation is recognized, but something has to be checked.</string>
+    <string name="rules_outcome_excluded">This notification is ignored.</string>
+    <string name="rules_outcome_excludes">This rule ignores this notification.</string>
+    <string name="rules_outcome_unmatched">No rule recognizes this notification.</string>
+    <string name="rules_outcome_unmatched_alone">This rule does not recognize this notification.</string>
+    <string name="rules_outcome_addition_alone">A rule that adds details shows its effect only together with a rule that recognizes the operation.</string>
+    <string name="rules_outcome_own_mistakes">This rule has mistakes, marked at their fields, so it cannot be tried yet.</string>
+    <string name="rules_outcome_error">This notification cannot be checked.</string>
+
+    <string name="rules_status_complete">ready to use</string>
+    <string name="rules_status_review">needs a check</string>
+    <string name="rules_status_excluded">ignored</string>
+    <string name="rules_status_unmatched">not recognized</string>
+    <string name="rules_status_skipped">not read</string>
+    <string name="rules_status_error">cannot be checked</string>
+
+    <string name="rules_value_type">Type</string>
+    <string name="rules_value_settlement">Settlement</string>
+    <string name="rules_value_amount">Amount</string>
+    <string name="rules_value_amount_sent">Amount sent</string>
+    <string name="rules_value_amount_received">Amount received</string>
+    <string name="rules_value_original">Amount in the other currency</string>
+    <string name="rules_value_account">Account</string>
+    <string name="rules_value_from_account">From account</string>
+    <string name="rules_value_card">Card</string>
+    <string name="rules_value_from_card">From card</string>
+    <string name="rules_value_to_account">To account</string>
+    <string name="rules_value_to_card">To card</string>
+    <string name="rules_value_merchant">Shop or person</string>
+    <string name="rules_value_description">Description</string>
+    <string name="rules_value_payee">Payee</string>
+    <string name="rules_value_category">Category</string>
+    <string name="rules_value_budget_tag">Budget tag</string>
+    <string name="rules_value_labels">Labels</string>
+
+    <string name="rules_this_rule">this rule</string>
+    <string name="rules_named">rule \u201c%1$s\u201d</string>
+    <string name="rules_hint_number_format">If your bank writes numbers like 12,500.00 or 12.500,00, choose that under Number format.</string>
+
+
+    <string name="rules_read_only_body">Some financial records cannot be read. Until they can, checking any notification with rules ends in an error. Rules can still be changed, switched and deleted. Retry, or restart the phone.</string>
+    <string name="rules_new">New rule</string>
+    <string name="rules_edit">Edit</string>
+    <string name="rules_edit_named">Edit %1$s</string>
+    <string name="rules_editor_new">New rule</string>
+    <string name="rules_editor_edit">Edit rule</string>
+    <string name="rules_editor_gone">This rule does not exist any more.</string>
+    <string name="rules_editor_input_lost">What you had typed could not be restored.</string>
+    <string name="rules_too_long">That is too long for a rule, so it was not taken over.</string>
+    <string name="rules_changed_title">This rule was changed elsewhere</string>
+    <string name="rules_changed_body">Your input cannot be saved over that change.</string>
+    <string name="rules_deleted_title">This rule was deleted</string>
+    <string name="rules_deleted_body">It was deleted, or cannot be read any more.</string>
+    <string name="rules_discard_mine">Discard mine</string>
+    <string name="rules_save_as_new">Save as a new rule</string>
+
+    <string name="rules_line">%1$s: %2$s</string>
+    <string name="rules_choose">Choose</string>
+    <string name="rules_not_fixed">Not fixed</string>
+    <string name="rules_remove">Remove</string>
+    <string name="rules_remove_named">Remove %1$s</string>
+    <string name="rules_clear">Clear</string>
+    <string name="rules_clear_named">Clear %1$s</string>
+    <string name="rules_of_other_institution">Belongs to another institution: %1$s. Choose again or clear it.</string>
+    <string name="rules_fold_show">Show</string>
+    <string name="rules_fold_hide">Hide</string>
+
+    <string name="rules_section_source">Where it comes from</string>
+    <string name="rules_institution">Institution</string>
+    <string name="rules_no_institutions">No institutions yet. Add one first.</string>
+    <string name="rules_app">App</string>
+    <string name="rules_app_named">%1$s (%2$s)</string>
+    <string name="rules_no_apps">No apps yet. Link one to the institution, or wait for a notification to be recorded.</string>
+    <string name="rules_app_not_linked">This app is not linked to %1$s, so the rule would not be used.</string>
+    <string name="rules_link">Link the app</string>
+    <string name="rules_link_title">Link this app?</string>
+    <string name="rules_link_body">%1$s is linked to %2$s. This does not start collecting its notifications.</string>
+
+    <string name="rules_section_sample">Try it on a notification</string>
+    <string name="rules_sample_choose">Choose a notification</string>
+    <string name="rules_sample_other">Choose another notification</string>
+    <string name="rules_sample_hint">The rule shows what it reads from the notification you choose.</string>
+    <string name="rules_sample_tap">Tap a line to use it in the rule.</string>
+    <string name="rules_sample_use">Use this line</string>
+    <string name="rules_sample_empty">This notification has no text.</string>
+    <string name="rules_sample_deleted">The notification was deleted. Choose another one to see what the rule reads.</string>
+    <string name="rules_sample_mark">%1$s: \u201c%2$s\u201d</string>
+    <string name="rules_sample_comment">Your comment (rules do not use it)</string>
+    <string name="rules_sample_none">No recorded notifications to choose from.</string>
+    <string name="rules_field_title">Title</string>
+    <string name="rules_field_title_big">Expanded title</string>
+    <string name="rules_field_text">Text</string>
+    <string name="rules_field_big_text">Expanded text</string>
+    <string name="rules_field_text_lines">Lines</string>
+    <string name="rules_field_sub_text">Small text</string>
+    <string name="rules_field_channel">Channel</string>
+
+    <string name="rules_section_name">The rule</string>
+    <string name="rules_name">Name</string>
+    <string name="rules_enabled">Rule is on</string>
+    <string name="rules_purpose">What it does</string>
+    <string name="rules_purpose_operation_hint">Money was paid, received or moved.</string>
+    <string name="rules_purpose_exclusion_hint">For example declined payments, offers or codes.</string>
+    <string name="rules_purpose_addition_hint">For example a description for some shops.</string>
+
+    <string name="rules_section_conditions">When it applies</string>
+    <string name="rules_conditions_all">All of these are true:</string>
+    <string name="rules_conditions_none">None of these are true:</string>
+    <string name="rules_condition">Condition %1$d</string>
+    <string name="rules_exception">Exception %1$d</string>
+    <string name="rules_add_condition">Add a condition</string>
+    <string name="rules_add_exception">Add an exception</string>
+    <string name="rules_look_in">Look in</string>
+    <string name="rules_group_title">Title</string>
+    <string name="rules_group_message">Message</string>
+    <string name="rules_group_small">Small text</string>
+    <string name="rules_group_channel">Channel</string>
+    <string name="rules_group_merchant">Shop that was found</string>
+    <string name="rules_test">The text</string>
+    <string name="rules_test_contains">contains these words</string>
+    <string name="rules_test_starts_with">starts with</string>
+    <string name="rules_test_equals">is exactly</string>
+    <string name="rules_test_present">has any text</string>
+    <string name="rules_test_absent">is empty</string>
+    <string name="rules_test_pattern">matches a regular expression</string>
+    <string name="rules_words">Words</string>
+    <string name="rules_words_or">Or these words</string>
+    <string name="rules_add_words">Add alternative words</string>
+    <string name="rules_add_words_named">Add alternative words, %1$s</string>
+    <string name="rules_remove_words">Remove words</string>
+    <string name="rules_remove_words_named">Remove words %1$d of %2$s</string>
+    <string name="rules_case_sensitive">Capital and small letters matter</string>
+    <string name="rules_space_start">Starts with a space, which counts. A line break or the start of the text matches it too.</string>
+    <string name="rules_space_end">Ends with a space, which counts. A line break or the end of the text matches it too.</string>
+    <string name="rules_space_both">Starts and ends with a space, which counts. A line break or the edge of the text matches it too.</string>
+    <string name="rules_space_after_start">The space at the end counts: a space, a line break or the end of the text has to follow.</string>
+    <string name="rules_space_pattern">A space at the start or end counts.</string>
+    <string name="rules_advanced">Advanced: regular expressions</string>
+    <string name="rules_advanced_hint">Named groups read values, like (?P&lt;merchant&gt;\u2026). Names: %1$s. Use \\p{L} for any letter, also Cyrillic. Name every part that can hold text, or end where the operation ends.</string>
+
+    <string name="rules_section_operation">What it is</string>
+    <string name="rules_type">Type of operation</string>
+    <string name="rules_account_from_notification">From the notification</string>
+    <string name="rules_same_amount">For a transfer: same amount on both sides, if both accounts have its currency</string>
+
+    <string name="rules_section_details">More details (optional)</string>
+    <string name="rules_section_added">What it adds</string>
+    <string name="rules_details_none">Nothing set</string>
+    <string name="rules_currency_named">%1$s \u2013 %2$s</string>
+    <string name="rules_currency_unknown">Unknown currency</string>
+    <string name="rules_no_currencies">No currencies yet. Add an account or a currency first.</string>
+
+    <string name="rules_section_reads">What to read</string>
+    <string name="rules_reads_hint">Write the words as the notification has them, and put a placeholder where something changes. One wording can hold several placeholders. Add another pattern only for something that stands elsewhere, such as in the title. The first wording that fits is used.</string>
+    <string name="rules_tips">Tips for reading</string>
+    <string name="rules_tips_summary">How to get a clear result</string>
+    <string name="rules_tips_body">\u2022 Use more than one short word before the amount.\n\u2022 Name what follows the shop, and a balance with {any}: Pay {booked} at {merchant}. Balance {any}\n\u2022 Add {merchant} if a shop follows the amount.\n\u2022 Keep the card\u2019s stars inside the placeholder: Card {card}, not Card *{card}.\n\u2022 If a second line looks like a purchase, name it in the rule or skip it.\n\u2022 For a top-up with a balance, write the whole sentence: Topped up by {booked}. Balance {any}</string>
+    <string name="rules_read">Pattern %1$d</string>
+    <string name="rules_add_read">Add a pattern</string>
+    <string name="rules_remove_read">Remove this pattern</string>
+    <string name="rules_template">Wording</string>
+    <string name="rules_expression">Regular expression</string>
+    <string name="rules_way">Wording %1$d</string>
+    <string name="rules_add_way">Add another wording</string>
+    <string name="rules_add_way_named">Add another wording to pattern %1$d</string>
+    <string name="rules_remove_way_named">Remove wording %1$d of pattern %2$d</string>
+    <string name="rules_move_up">Move up</string>
+    <string name="rules_move_down">Move down</string>
+    <string name="rules_move_up_named">Move up: wording %1$d of pattern %2$d</string>
+    <string name="rules_move_down_named">Move down: wording %1$d of pattern %2$d</string>
+    <string name="rules_placeholders_hint">Select the part that changes, then tap what it is.</string>
+    <string name="rules_placeholders_more">More placeholders</string>
+    <string name="rules_placeholders_fewer">Fewer placeholders</string>
+    <string name="rules_placeholder">%1$s %2$s</string>
+    <string name="rules_placeholder_date">Date</string>
+    <string name="rules_placeholder_time">Time</string>
+    <string name="rules_placeholder_any">Anything</string>
+    <string name="rules_needs_transfer">%1$s needs a transfer. Change the type, or take it out.</string>
+    <string name="rules_regex">This is a regular expression</string>
+    <string name="rules_way_more">Only for this wording</string>
+    <string name="rules_way_more_none">Nothing extra</string>
+    <string name="rules_only_booked">Only if the amount is in</string>
+    <string name="rules_any_currency">Any currency</string>
+    <string name="rules_only_summary">only in %1$s</string>
+    <string name="rules_then_type">Then the type is</string>
+
+    <string name="rules_section_ignored">Lines to skip</string>
+    <string name="rules_ignored_none">None</string>
+    <string name="rules_ignored_hint">Lines that start with these words are not read, such as a line with the balance.</string>
+    <string name="rules_ignored_line">Start of line %1$d</string>
+    <string name="rules_add_ignored">Add a line to skip</string>
+
+    <string name="rules_section_defaults">If the notification does not say</string>
+    <string name="rules_defaults_none">Nothing set</string>
+    <string name="rules_defaults_hint">Used only if the notification names neither account nor card.</string>
+    <string name="rules_default">Default %1$d</string>
+    <string name="rules_default_only_to">Only when money goes to</string>
+    <string name="rules_any_account">Any account</string>
+    <string name="rules_add_default">Add a default account</string>
+
+    <string name="rules_section_signs">Currency signs</string>
+    <string name="rules_signs_hint">Say what a sign such as \u20bd or $ means. Codes of your currencies, such as USD, are known already, but not one with a digit in it.</string>
+    <string name="rules_sign">Sign %1$d</string>
+    <string name="rules_sign_written">Sign as it is written</string>
+    <string name="rules_sign_means">Means</string>
+    <string name="rules_sign_choose">Choose what this sign means.</string>
+    <string name="rules_add_sign">Add a sign</string>
+
+    <string name="rules_section_numbers">Number format</string>
+    <string name="rules_numbers_ask">Ask when a number is unclear</string>
+    <string name="rules_numbers_dot">Like 1,234.56</string>
+    <string name="rules_numbers_comma">Like 1.234,56</string>
+    <string name="rules_assumed">Currency when none is written</string>
+    <string name="rules_assumed_none">None</string>
+    <string name="rules_assumed_summary">%1$s if none is written</string>
+    <string name="rules_sign_type">A + or \u2212 before the amount decides between expense and income</string>
+    <string name="rules_sign_type_summary">+ and \u2212 decide the type</string>
+
+    <string name="rules_result_title">Result</string>
+    <string name="rules_result_show">Show result</string>
+    <string name="rules_result_alone">This rule alone</string>
+    <string name="rules_result_together">Together with your other rules</string>
+    <string name="rules_result_same">The same as above.</string>
+    <string name="rules_result_checking">Checking\u2026</string>
+    <string name="rules_result_failed">The result could not be made.</string>
+    <string name="rules_result_no_sample">Choose a notification to see what the rule reads from it.</string>
+    <string name="rules_result_no_institution">Choose the institution to see a result.</string>
+    <string name="rules_result_disabled">This rule is switched off. It is shown as if it were on.</string>
+    <string name="rules_result_not_savable">The rule cannot be saved yet. The fields in the editor say why.</string>
+    <string name="rules_result_open">Open point</string>
+    <string name="rules_result_found">Found: \u201c%1$s\u201d</string>
+    <string name="rules_result_could_be">Could be: %1$s</string>
+    <string name="rules_result_or">\u0020or\u0020</string>
+    <string name="rules_result_from">From: %1$s</string>
+    <string name="rules_result_missing">Still missing: %1$s. Let the rule read or set it, or fill it in yourself when you check the transaction.</string>
+    <string name="rules_result_unfit">To check: %1$s.</string>
+    <string name="rules_result_excluding">Ignored because of: %1$s</string>
+    <string name="rules_result_unused">Not used: %1$s, %2$s</string>
+
+    <string name="rules_status_line">Result: %1$s</string>
+    <string name="rules_status_both">This rule: %1$s. With other rules: %2$s.</string>
+    <string name="rules_status_no_sample">Choose a notification to try the rule.</string>
+    <string name="rules_status_no_result">No result yet.</string>
+
+    <plurals name="rules_sample_unreadable">
+        <item quantity="one">%1$d recorded notification cannot be read.</item>
+        <item quantity="other">%1$d recorded notifications cannot be read.</item>
+    </plurals>
+
+    <string name="rules_outcome_unfinished">This rule is not finished yet. Add at least one condition, and fill in or remove the empty fields.</string>
+    <string name="rules_status_unfinished">Not finished: add a condition and fill in the empty fields.</string>
+    <string name="rules_result_unfinished">It cannot be saved yet. It needs a name, a condition, and something in every field you added.</string>
+    <string name="rules_origin_rule_by">fixed by %1$s</string>
+    <string name="rules_reason_no_currency_original">No currency was found for the amount in the other currency. Move {original} to where its currency is written, or enter that amount by hand. Only if your bank never writes this currency, take {original} out of the wording.</string>
+    <string name="rules_status_elsewhere">Not saved: the rule changed elsewhere. See the choices at the top.</string>
+    <string name="rules_notice_other_app">The notification is from another app than the rule.</string>
+    <string name="rules_notice_not_linked">The app is not linked to the institution, so the rule is not used.</string>
+    <string name="rules_status_addition_used">This rule is used here. With other rules: %1$s.</string>
+    <string name="rules_status_addition_unused">This rule is not used here. With other rules: %1$s.</string>
+    <string name="rules_history_stopped">Not all notifications could be read.</string>
+    <string name="rules_sample_none_of_app">No recorded notifications of this app.</string>
+    <string name="rules_pattern_no_placeholder_addition">Nothing is read. Put a placeholder in the place of what changes, such as {merchant}.</string>
+    <string name="rules_pattern_no_group">Nothing is read. Name a group for what changes, such as (?P&lt;booked&gt;\u2026).</string>
+    <string name="rules_pattern_no_group_addition">Nothing is read. Name a group for what changes, such as (?P&lt;merchant&gt;\u2026).</string>
+    <string name="rules_result_not_used_value">Not used: %1$s</string>
+    <string name="rules_sample_unclear">%1$s: unclear, \u201c%2$s\u201d</string>
+    <string name="rules_line_too_long">This line is too long to be used. Write a few of its words into the rule yourself.</string>
+
+    <!-- Check of a recorded notification -->
+    <string name="rules_check">Check with rules</string>
+    <string name="rules_check_create">Create transaction with these values</string>
+    <string name="rules_check_new_rule">New rule for this app</string>
+    <string name="rules_check_by_hand">Enter by hand</string>
+    <string name="rules_check_linked">Already linked to this notification</string>
+    <string name="rules_check_changed">Something changed since the result was shown. This is the new result. Look at it, then tap again.</string>
+    <string name="rules_check_changed_only">Something changed since the result was shown. This is the new result.</string>
+    <string name="rules_check_event_deleted">The notification was deleted, so it cannot be checked.</string>
+    <string name="rules_check_event_unreadable">The notification is stored but cannot be read, so it cannot be checked.</string>
+    <string name="rules_check_event_unavailable">Notification storage is unavailable, so the notification cannot be checked right now.</string>
+    <string name="rules_check_events_unavailable">Notification storage is still unavailable.</string>
+    <string name="rules_check_edit_rule">To change the rule, open %1$s under Rules.</string>
+    <string name="rules_check_edit_rules">To change a rule, open it under Rules. Several recognize this notification.</string>
+    <string name="rules_check_number_format">If your bank writes numbers like 12,500.00 or 12.500,00, choose that in %1$s, under Number format.</string>
+    <string name="rules_check_number_format_rules">If your bank writes numbers like 12,500.00 or 12.500,00, choose that in the rule that reads the number, under Number format.</string>
+    <string name="rules_check_missing">Still missing: %1$s. Fill it in yourself when you check the transaction, or change a rule to read or set it.</string>
+    <string name="rules_check_missing_rule">Still missing: %1$s. Fill it in yourself when you check the transaction, or change %2$s to read or set it.</string>
+    <string name="rules_check_removal">This records that a notification was removed. Rules do not read it.</string>
+    <string name="rules_check_group_summary">This only sums up a group of notifications. Rules do not read it.</string>
+    <string name="rules_check_invalid_rule">A rule of this app has mistakes. Correct it or switch it off in Rules.</string>
+
+    <string name="rules_compare">Compare with history</string>
+    <string name="rules_compare_hint">See what would change for all recorded notifications of the app.</string>
+    <string name="rules_comparison_title">Comparison</string>
+    <string name="rules_comparison_basis">\u201cNow\u201d is with your rules as they are saved. \u201cWith this rule\u201d is with the rule in the editor in place of its saved version.</string>
+    <string name="rules_comparison_disabled">This rule is switched off. This shows what it would do switched on; saved like this, it does nothing.</string>
+    <string name="rules_comparison_none">Nothing is compared yet.</string>
+    <string name="rules_comparison_cancelled">Cancelled. Nothing was compared.</string>
+    <string name="rules_comparison_discarded">This rule, or your other rules, accounts or categories, changed or could not be read since, so the earlier comparison no longer holds.</string>
+    <string name="rules_comparison_lost">The earlier comparison was not kept. Run it again.</string>
+    <string name="rules_comparison_failed">The comparison could not be made.</string>
+    <string name="rules_comparison_start">Compare</string>
+    <string name="rules_comparison_again">Compare again</string>
+    <string name="rules_comparison_stopped">The recorded notifications could not all be read, so nothing is compared. Retry, or restart the phone.</string>
+    <string name="rules_comparison_no_app">Choose the app of the rule first.</string>
+    <string name="rules_comparison_no_institution">Choose the institution of the rule first.</string>
+    <string name="rules_comparison_mistakes">This rule is not complete or has a mistake, so it cannot be compared yet. Check it in the editor.</string>
+    <string name="rules_comparison_running">Comparing\u2026</string>
+    <string name="rules_comparison_progress">%1$s of %2$s notifications checked</string>
+    <plurals name="rules_comparison_read">
+        <item quantity="one">%1$s notification read so far.</item>
+        <item quantity="other">%1$s notifications read so far.</item>
+    </plurals>
+    <plurals name="rules_comparison_compared">
+        <item quantity="one">%1$s recorded notification of this app was looked at.</item>
+        <item quantity="other">%1$s recorded notifications of this app were looked at.</item>
+    </plurals>
+    <string name="rules_comparison_none_recorded">No notifications of this app are recorded, so there is nothing to compare.</string>
+    <string name="rules_comparison_none_readable">None of the notifications that could be read is from this app, so there is nothing to compare.</string>
+    <plurals name="rules_comparison_unreadable">
+        <item quantity="one">%1$s record in the whole history could not be read. Its app is unknown, and it is not compared.</item>
+        <item quantity="other">%1$s records in the whole history could not be read. Their apps are unknown, and they are not compared.</item>
+    </plurals>
+    <string name="rules_comparison_incomplete">The history could not be read completely. This may pass: retry it in the history, then compare again.</string>
+    <plurals name="rules_comparison_arrived">
+        <item quantity="one">%1$s notification of this app arrived since. It is not part of this comparison.</item>
+        <item quantity="other">%1$s notifications of this app arrived since. They are not part of this comparison.</item>
+    </plurals>
+    <string name="rules_comparison_counts">Results</string>
+    <string name="rules_comparison_both">Now: %1$s \u00b7 With this rule: %2$s</string>
+    <string name="rules_comparison_no_one">none</string>
+    <string name="rules_comparison_complete">Ready to use</string>
+    <string name="rules_comparison_review">Needs a check</string>
+    <string name="rules_comparison_excluded">Ignored</string>
+    <string name="rules_comparison_unmatched">Not recognized</string>
+    <string name="rules_comparison_skipped">Not read: removals and group summaries</string>
+    <string name="rules_comparison_error">Cannot be checked</string>
+    <string name="rules_comparison_changes">What would change</string>
+    <string name="rules_comparison_nothing">Nothing would change for these notifications.</string>
+    <string name="rules_comparison_nothing_others">Nothing would change for the others.</string>
+    <plurals name="rules_comparison_unchecked">
+        <item quantity="one">%1$s notification cannot be checked, so it is not known what would change for it.</item>
+        <item quantity="other">%1$s notifications cannot be checked, so it is not known what would change for them.</item>
+    </plurals>
+    <string name="rules_comparison_other_app">This rule is saved for another app. What that app\u2019s notifications would lose is not compared here.</string>
+    <string name="rules_comparison_new_errors">Could no longer be checked</string>
+    <string name="rules_comparison_newly_excluded">Newly ignored</string>
+    <string name="rules_comparison_lost_matches">No longer recognized</string>
+    <string name="rules_comparison_new_matches">Newly recognized</string>
+    <string name="rules_comparison_changed_values">Read differently</string>
+    <string name="rules_comparison_other">Other changes</string>
+    <string name="rules_comparison_other_hint">No longer ignored, or possible to check again, but still not recognized.</string>
+    <plurals name="rules_comparison_entries">
+        <item quantity="one">%1$s notification</item>
+        <item quantity="other">%1$s notifications</item>
+    </plurals>
+    <string name="rules_comparison_different">Different: %1$s</string>
+    <string name="rules_comparison_different_open">Different: what has to be checked</string>
+    <string name="rules_comparison_entry_deleted">This notification was deleted.</string>
+    <string name="rules_comparison_entry_unavailable">This notification cannot be shown now.</string>
+</resources>

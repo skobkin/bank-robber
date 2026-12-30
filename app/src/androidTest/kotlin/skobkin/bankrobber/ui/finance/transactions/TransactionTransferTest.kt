@@ -385,6 +385,38 @@ class TransactionTransferTest : TransactionUiTestBase() {
     }
 
     @Test
+    fun aRuleBeingWrittenBelowIsNotLostByTheMerge() {
+        seed { it.linkPackage(institution, "com.example.bank") }
+        val out = expense()
+        val into = income()
+        val event = record()
+        store(out, events = setOf(event))
+        store(into, events = setOf(event))
+        open(into)
+        tap(hasText(TITLE) and hasClickAction())
+        tap("Check with rules")
+        tap("New rule for this app")
+        tap(hasText("Excludes notifications", substring = true) and hasClickAction())
+        // Both taps first: one that follows typing can be lost under the keyboard as it comes up.
+        tap("Add a condition")
+        type("Words", "purchase")
+        type("Name", "Card offers")
+        tap("Compare with history")
+        tap(hasText(TITLE, substring = true) and hasClickAction())
+        awaitGone(hasText("What would change"))
+        tap(hasText("Expense") and hasClickAction())
+        awaitText("Paid from account")
+        combine("20000")
+        tap(choice("From"))
+        tap("Merge for review")
+        awaitText("From account")
+        gone(into)
+
+        tapIcon("Back")
+        await(field("Name") and hasText("Card offers"))
+    }
+
+    @Test
     fun aCommentSavedAboveNoLongerStopsTheWayBackAfterTheMerge() {
         val out = expense()
         val into = income()

@@ -3,7 +3,8 @@
 An Android app (8.0 / API 26 and newer) that aims to record your financial transactions for you, using
 the notifications of your banking and payment apps, and to pass them on to the finance manager you use.
 
-**It does not do that yet.** The groundwork is there, the automation is not:
+**It does not do that automatically yet.** Rules you write can read a notification, but you create
+and save every transaction yourself:
 
 | Part | State |
 | --- | --- |
@@ -11,12 +12,12 @@ the notifications of your banking and payment apps, and to pass them on to the f
 | Export of recorded notifications for offline analysis | works |
 | Institutions, accounts, cards and currencies, maintained by hand | works |
 | Transactions entered by hand and reviewed, including transfers between currencies | works |
-| Configurable rules that parse and classify notifications | planned |
+| Rules you write that read a notification and fill in a transaction, when you ask | works |
 | Transactions made automatically from notifications | planned |
 | Sending transactions to external systems, [Econumo](https://econumo.com) first | planned |
 
-Until the rules exist, the app is useful for keeping transactions by hand and for collecting real
-notification samples to base the rules on.
+The app is useful for keeping transactions by hand or with rules, and for collecting real notification
+samples to base the rules on.
 Nothing leaves the phone unless you export it: the app requests no system permissions, not even
 `INTERNET`.
 
@@ -35,12 +36,14 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
 - **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
   deletes all data. Export your notifications before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
-- **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.2.0 cannot open
-  the financial data of 0.3.0: it says that the data cannot be read and offers "Erase financial data".
-  **Do not erase it.** Installing 0.3.0 again brings everything back. Recorded notifications work in
-  0.2.0 as before. Version 0.1.0 keeps the data and ignores the financial part.
+- **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.3.0 cannot open
+  the financial data of 0.4.0, and 0.2.0 cannot open that of 0.3.0 or 0.4.0: they say that the data
+  cannot be read and offer "Erase financial data". **Do not erase it.** Installing the newer version
+  again brings everything back. Recorded notifications work in the older versions as before. Version
+  0.1.0 keeps the data and ignores the financial part.
 
-The application ID is `in.skobk.bankrobber`.
+The application ID is `in.skobk.bankrobber`. "About" on the dashboard names the libraries in the app and
+shows their licences.
 
 ### Device tests
 
@@ -73,9 +76,9 @@ Under "Institutions and accounts", add an institution (a bank, wallet or anythin
 with its currency, then the institution's notification apps. Cards, aliases and notes are optional. Of a
 card number only the last four digits can be stored.
 
-This catalog is independent of collection: linking an app does not start recording it. No
-notification is parsed or matched yet; linked apps only move their institution to the top when you
-pick an account for a transaction from their notification. The catalog **cannot be exported yet**.
+This catalog is independent of collection: linking an app does not start recording it. A linked app
+moves its institution to the top when you pick an account for a transaction from its notification, and
+rules of an institution work only for its linked apps. The catalog **cannot be exported yet**.
 See [docs/finance.md](docs/finance.md) for its rules and storage.
 
 ### Record transactions
@@ -86,6 +89,13 @@ and approve it once nothing is missing. Two transactions can be merged into a tr
 undone, or related as fee, refund or reversal. The list can be searched and filtered; with thousands
 of transactions a search or a merge may take seconds on a phone, which was not measured on one.
 **Transactions cannot be exported yet.**
+
+### Read notifications with rules
+
+Open a notification in the history, tap "Check with rules", then "New rule for this app". A rule says
+which notifications it applies to and where the amount, shop and account are. After that, "Check with
+rules" shows what it reads, and "Create transaction with these values" opens the editor. Nothing is read
+in the background or saved by itself. See [docs/rules.md](docs/rules.md). **Rules cannot be exported.**
 
 ### Export
 
@@ -111,7 +121,7 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
 
 ## Data and security
 
-- Recorded notifications with their comments, and the financial data (catalog and transactions), are
+- Recorded notifications with their comments, and the financial data (catalog, transactions and rules), are
   encrypted with AES-GCM in two separate databases, each with its own non-exportable Android Keystore
   key. Clearing or losing one does not affect the other: transactions stay when their notifications
   are deleted, without the source text.
@@ -119,15 +129,17 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
   of a transaction, the random IDs of its accounts, and which transactions rest on which notifications
   or belong together. [What that reveals](docs/finance.md#what-the-clear-columns-reveal).
 - Until you save or leave the screen, also while the app is in the background, Android holds your input
-  in plain text, so that it survives the end of the process: comments, the forms of the finances and
-  search texts, and with the transaction editor also the stored transaction behind it. The app does not
-  write it to disk.
+  in plain text, so that it survives the end of the process: comments, the forms of the finances, the
+  rule being edited and search texts, and with the transaction editor also the stored transaction
+  behind it. The app does not write it to disk.
 - **Also not encrypted**, but private to the app: the collection switch, the selected package names, and
   failure counters. They contain no notification content.
 - Data is excluded from backup and device transfer. Exported notifications are the only copy you can keep.
 - **If a key is lost, its data is unreadable for good.** The app reports it and never replaces a key
   while it still protects data; you decide when to erase the data and start over. Damaged records in
-  the catalog make it and the transactions read-only; a damaged transaction affects only itself.
+  the catalog make it and the transactions read-only; a damaged transaction affects only itself. A
+  damaged rule [stops the checks](docs/rules.md#switched-off-broken-and-unreadable-rules) it could
+  belong to until you delete it.
 - If the financial storage cannot be written for good, the app offers no erase. The only way out is
   "Clear storage" in the Android settings, which deletes the recorded notifications too.
 - This is a debug build: anyone with ADB access to the phone can read the app's data. Keep USB

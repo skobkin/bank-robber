@@ -30,14 +30,17 @@ import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.Currency
 import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.BlockedDialog
 import skobkin.bankrobber.ui.finance.FinanceContent
 import skobkin.bankrobber.ui.finance.accountLabel
 import skobkin.bankrobber.ui.finance.describeAccount
-import skobkin.bankrobber.ui.finance.violationText
 import skobkin.bankrobber.ui.finance.institutions.sortedByName
+import skobkin.bankrobber.ui.finance.rules.RuleTargetEntry
+import skobkin.bankrobber.ui.finance.rules.withRuleUse
+import skobkin.bankrobber.ui.finance.violationText
 
 @Composable
 fun CurrencyListScreen(
@@ -45,6 +48,7 @@ fun CurrencyListScreen(
     onBack: () -> Unit,
     onOpen: (CurrencyId) -> Unit,
     onAdd: () -> Unit,
+    rules: RulesState,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val ready = state as? FinanceState.Ready
@@ -83,7 +87,7 @@ fun CurrencyListScreen(
         }
     }
 
-    if (ready != null) DeletionDialog(model, ready)
+    if (ready != null) DeletionDialog(model, ready, rules)
 }
 
 @Composable
@@ -113,14 +117,19 @@ private fun CurrencyRow(currency: Currency, onOpen: () -> Unit, onDelete: () -> 
 }
 
 @Composable
-private fun DeletionDialog(model: CurrencyListViewModel, ready: FinanceState.Ready) {
+private fun DeletionDialog(model: CurrencyListViewModel, ready: FinanceState.Ready, rules: RulesState) {
     val catalog = ready.catalog
     when (val deletion = model.deletion) {
         null -> Unit
         is CurrencyDeletion.Confirm -> catalog.currencies[deletion.id]?.let {
             ConfirmDialog(
                 title = stringResource(R.string.currencies_delete_title),
-                text = stringResource(R.string.currencies_delete_body, it.name, it.code),
+                text = withRuleUse(
+                    stringResource(R.string.currencies_delete_body, it.name, it.code),
+                    rules,
+                    catalog,
+                    RuleTargetEntry.OfCurrency(it.id),
+                ),
                 confirm = stringResource(R.string.currencies_delete_confirm),
                 onConfirm = model::confirmDelete,
                 onDismiss = model::dismiss,

@@ -71,11 +71,14 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX cards_institution ON cards (institution_id)")
         db.execSQL("CREATE INDEX card_accounts_account ON card_accounts (account_id, institution_id)")
         createVersion2(db)
+        createVersion3(db)
     }
 
     /** The helper runs this in one transaction with the version number, so it happens as a whole or not at all. */
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        remembering { createVersion2(db) }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = remembering {
+        if (oldVersion < 2) createVersion2(db)
+        if (oldVersion < 3) createVersion3(db)
+    }
 
     /** Only adds to version 1: no existing row is written. `accounts` is read to build its new index. */
     protected open fun createVersion2(db: SQLiteDatabase) {
@@ -130,7 +133,15 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX transactions_to_card ON transactions (to_card_id)")
     }
 
+    /** Without foreign keys, so that a rule never keeps the catalog from changing. */
+    private fun createVersion3(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE rules (id TEXT PRIMARY KEY NOT NULL, institution_id TEXT NOT NULL, " +
+                "revision INTEGER NOT NULL, payload BLOB NOT NULL)",
+        )
+    }
+
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
     }
 }

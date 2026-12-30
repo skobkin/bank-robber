@@ -43,7 +43,12 @@ import skobkin.bankrobber.ui.finance.transactions.reviewText
 import skobkin.bankrobber.ui.finance.transactions.typeText
 
 /** Where the transactions of a notification lead. */
-class TransactionActions(val open: (String) -> Unit, val create: () -> Unit, val link: () -> Unit)
+class TransactionActions(
+    val open: (String) -> Unit,
+    val create: () -> Unit,
+    val link: () -> Unit,
+    val check: () -> Unit,
+)
 
 /** The transactions that rest on the shown notification. */
 @Composable
@@ -55,6 +60,10 @@ internal fun EventTransactions(model: EventDetailViewModel, actions: Transaction
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(stringResource(R.string.transactions_title))
+        // Also without the financial data: the check says itself what it cannot read.
+        OutlinedButton(onClick = dropUnlessStarted(block = actions.check)) {
+            Text(stringResource(R.string.rules_check))
+        }
         val problem = (finance as? FinanceState.Unavailable)?.problem
         if (problem != null) {
             Text(stringResource(problemTitle(problem)))

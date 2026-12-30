@@ -4,7 +4,8 @@ package skobkin.bankrobber.finance.transactions
 enum class Cleared { DESTINATION, PRIMARY, CATEGORY, PAYEE, BUDGET_TAG, LABELS }
 
 sealed interface TypeChange {
-    data class Applied(val result: Transaction, val cleared: Set<Cleared>) : TypeChange
+    /** [moved] if the filled side is the other one now. */
+    data class Applied(val result: Transaction, val cleared: Set<Cleared>, val moved: Boolean = false) : TypeChange
 
     /** A transfer needs to know whether the filled side of a transaction without a type paid or received. */
     data object NeedsSide : TypeChange
@@ -16,6 +17,7 @@ fun changeType(transaction: Transaction, to: TransactionType, filledSide: SideRo
     if (to == from) return TypeChange.Applied(transaction, emptySet())
     val (primary, destination) = transaction.primary to transaction.destination
     val cleared = mutableSetOf<Cleared>()
+    var moved = false
     var result = transaction.copy(type = to)
 
     if (to == TransactionType.TRANSFER) {
@@ -27,7 +29,10 @@ fun changeType(transaction: Transaction, to: TransactionType, filledSide: SideRo
             }
             else -> false
         }
-        if (received) result = result.copy(primary = Side.EMPTY, destination = primary)
+        if (received) {
+            moved = true
+            result = result.copy(primary = Side.EMPTY, destination = primary)
+        }
         if (transaction.category != null) cleared += Cleared.CATEGORY
         if (transaction.payee != null) cleared += Cleared.PAYEE
         if (transaction.budgetTag != null) cleared += Cleared.BUDGET_TAG
@@ -37,6 +42,7 @@ fun changeType(transaction: Transaction, to: TransactionType, filledSide: SideRo
         if (from == TransactionType.TRANSFER) {
             if (to == TransactionType.INCOME) {
                 if (!primary.isEmpty) cleared += Cleared.PRIMARY
+                moved = true
                 result = result.copy(primary = destination, destination = Side.EMPTY)
             } else {
                 if (!destination.isEmpty) cleared += Cleared.DESTINATION
@@ -49,5 +55,5 @@ fun changeType(transaction: Transaction, to: TransactionType, filledSide: SideRo
             result = result.copy(category = null)
         }
     }
-    return TypeChange.Applied(result, cleared)
+    return TypeChange.Applied(result, cleared, moved)
 }

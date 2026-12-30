@@ -22,3 +22,4 @@ hs_err_pid*.log
 keystore.properties
 # Exports contain plaintext notification data
 *.jsonl
+!app/src/test/resources/bank-robber-synthetic-v1.jsonl

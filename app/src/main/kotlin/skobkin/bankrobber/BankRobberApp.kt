@@ -14,6 +14,7 @@ import skobkin.bankrobber.settings.FileSettingsRepository
 import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.SqliteEventRepository
 import skobkin.bankrobber.storage.SqliteFinanceRepository
+import skobkin.bankrobber.storage.SqliteRuleRepository
 import skobkin.bankrobber.storage.SqliteTransactionRepository
 import java.io.File
 
@@ -34,11 +35,13 @@ open class BankRobberApp : Application(), CaptureHost {
         val events = SqliteEventRepository(this, scope)
         listenerMonitor = ListenerMonitor(this)
         recorder = NotificationRecorder(settings.settings, events, issues, scope)
-        // One store, so that transactions are written against the latest catalog.
+        // One store, so that transactions and rules are written against the latest catalog.
         val store = FinanceStore(this)
         val finance = SqliteFinanceRepository(store)
         val transactions = SqliteTransactionRepository(store)
-        container = AppContainer(settings, events, finance, transactions, listenerMonitor, issues, lookupSource())
+        val rules = SqliteRuleRepository(store)
+        val lookups = lookupSource()
+        container = AppContainer(settings, events, finance, transactions, rules, listenerMonitor, issues, lookups)
     }
 
     /** Overridden only by the device tests, which bring a filled source. */

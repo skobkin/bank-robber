@@ -1,5 +1,6 @@
 package skobkin.bankrobber
 
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,9 +16,20 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.rules.Condition
+import skobkin.bankrobber.finance.rules.ConditionTest
+import skobkin.bankrobber.finance.rules.Purpose
+import skobkin.bankrobber.finance.rules.Rule
+import skobkin.bankrobber.finance.rules.RuleId
+import skobkin.bankrobber.finance.rules.SourceField
 import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.model.StoredEvent
 import skobkin.bankrobber.settings.AppSettings
+import skobkin.bankrobber.storage.FinanceStore
+import skobkin.bankrobber.storage.RulesState
+import skobkin.bankrobber.storage.SqliteFinanceRepository
+import skobkin.bankrobber.storage.StorageProblem
 import java.io.OutputStream
 
 /** Real notifications, posted by the shell package, through the bound listener into storage. */
@@ -49,6 +61,7 @@ class ListenerEndToEndTest {
     fun tearDown() = runBlocking {
         shell("cmd notification disallow_listener $listener")
         container.events.deleteAll()
+        container.finance.reset()
     }
 
     @Test
@@ -94,6 +107,71 @@ class ListenerEndToEndTest {
         select(SHELL)
         post("selected", "visible")
 
+        assertEquals("visible", awaitPosted(1).single().event.text.text)
+    }
+
+    @Test
+    fun recordsWhileTheKeyOfAFinanceStoreWithRulesIsLost() = runBlocking {
+        storeRule()
+        FinanceStore.keys().delete()
+        container.finance.retry()
+
+        assertEquals(RulesState.Unavailable(StorageProblem.KEY_LOST), container.rules.state.value)
+        assertRecords()
+    }
+
+    @Test
+    fun recordsWhileAFinanceStoreWithRulesIsCorrupt() = runBlocking {
+        storeRule()
+        (container.finance as SqliteFinanceRepository).close()
+        FinanceStore.databaseFile(app).writeBytes(ByteArray(8192) { (it % 251).toByte() })
+        container.finance.retry()
+
+        assertEquals(RulesState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE), container.rules.state.value)
+        assertRecords()
+    }
+
+    @Test
+    fun recordsWhileAFinanceStoreWithRulesIsLocked() = runBlocking {
+        storeRule()
+        (container.finance as SqliteFinanceRepository).close()
+        val other = SQLiteDatabase.openDatabase(
+            FinanceStore.databaseFile(app).path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
+        )
+        other.use {
+            // Exclusive: nobody else can even read. The transaction belongs to this thread.
+            it.beginTransaction()
+            try {
+                container.finance.retry()
+                assertTrue(container.rules.state.value is RulesState.Unavailable)
+                assertRecords()
+            } finally {
+                it.endTransaction()
+            }
+        }
+    }
+
+    private suspend fun storeRule() {
+        container.finance.reset()
+        val institution = InstitutionId.random()
+        container.finance.update { it.addInstitution(institution, "Example Bank", null) }
+        val condition = Condition(setOf(SourceField.TEXT), ConditionTest.CONTAINS, listOf("visible"))
+        val rule = Rule(
+            id = RuleId.random(),
+            name = "Example rule",
+            institutionId = institution,
+            packageName = SHELL,
+            purpose = Purpose.OPERATION,
+            all = listOf(condition),
+        )
+        container.rules.save(rule, null)
+    }
+
+    /** The collector knows nothing of the finance store. */
+    private suspend fun assertRecords() {
+        post("recorded", "visible")
         assertEquals("visible", awaitPosted(1).single().event.text.text)
     }
 

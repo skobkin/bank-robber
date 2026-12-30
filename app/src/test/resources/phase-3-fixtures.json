@@ -1,0 +1,816 @@
+{
+  "purpose": "Phase 3 behavioural examples. Synthetic test data only. No production schema or bank presets. Some patterns are based on manual transcriptions. No original balances or real merchant identifiers.",
+  "conventions": [
+    "Use a fresh, deterministic UUID per case and per entity. Cases are independent except for explicit multi-event checks. Merge event overrides into the defaults. Absent text fields are null.",
+    "Expected values are partial assertions. Money is a positive decimal string and a currency code. Compare numerically. A null money value means no amount. A known currency alone is allowed. Map statuses and names to the implementation.",
+    "Use the test rules described in the brief. Each event has its own ID. comment belongs to StoredEvent only."
+  ],
+  "defaults": {
+    "type": "POSTED",
+    "isGroupSummary": false,
+    "capturedAt": 1700000001000,
+    "postTime": 1700000000000,
+    "timezoneId": "Asia/Yerevan",
+    "utcOffsetSeconds": 14400
+  },
+  "catalog": {
+    "currencies": [
+      "KZT",
+      "AMD",
+      "RUB",
+      "USD",
+      "CAD"
+    ],
+    "institutions": [
+      {
+        "id": "k",
+        "package": "example.wallet.kz",
+        "accounts": [
+          [
+            "gold",
+            "Kaspi Gold",
+            "KZT"
+          ]
+        ]
+      },
+      {
+        "id": "t",
+        "package": "example.bank.ru",
+        "accounts": [
+          [
+            "black",
+            "Black",
+            "RUB"
+          ],
+          [
+            "savings",
+            "Savings",
+            "RUB"
+          ],
+          [
+            "dram",
+            "Dram",
+            "AMD"
+          ]
+        ],
+        "cards": [
+          {
+            "id": "subscriptions",
+            "name": "Subscriptions",
+            "aliases": [
+              "subs"
+            ],
+            "lastFour": "0007",
+            "accounts": [
+              "black"
+            ]
+          },
+          {
+            "id": "mir",
+            "name": "MIR",
+            "lastFour": "0007",
+            "accounts": [
+              "black"
+            ]
+          },
+          {
+            "id": "flex",
+            "name": "Flex",
+            "aliases": [
+              "flex"
+            ],
+            "accounts": [
+              "black",
+              "dram"
+            ]
+          }
+        ]
+      }
+    ],
+    "lookup": {
+      "source": "test-source-a",
+      "owner": "team-a",
+      "externalId": "c02",
+      "kind": "CATEGORY",
+      "direction": "INCOME",
+      "name": "Rewards"
+    }
+  },
+  "cases": [
+    {
+      "id": "K01",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        },
+        "key": "k-a",
+        "postTime": 1700000000100
+      },
+      "comment": "Synthetic test only. Never use this comment for classification.",
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "12084.72",
+          "KZT"
+        ],
+        "original": [
+          "9120",
+          "AMD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE MARKET"
+      }
+    },
+    {
+      "id": "K02",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 135 $ (67 500,80 ₸)\nEXAMPLE SUB\nДоступно: 80 000,00 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "67500.8",
+          "KZT"
+        ],
+        "original": [
+          "135",
+          "USD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE SUB"
+      }
+    },
+    {
+      "id": "K03",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 5 720 AMD (7 579,42 ₸)\r\nEXAMPLE SHOP\r\nДоступно: 50 000,00 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "7579.42",
+          "KZT"
+        ],
+        "original": [
+          "5720",
+          "AMD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE SHOP"
+      }
+    },
+    {
+      "id": "K04",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 1 200,00 ₸\nMOBILE\nДоступно: 400,00 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "1200",
+          "KZT"
+        ],
+        "original": null,
+        "merchant": "MOBILE",
+        "settlement": "UNKNOWN"
+      }
+    },
+    {
+      "id": "K05",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "type": "EXPENSE",
+        "account": "gold",
+        "original": [
+          "9120",
+          "AMD"
+        ],
+        "booked": null,
+        "reason": "Booked amount missing"
+      }
+    },
+    {
+      "id": "K06",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 135 € (67 500,80 ₸)\nEXAMPLE SUB"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "booked": [
+          "67500.8",
+          "KZT"
+        ],
+        "reason": "Unmapped original currency. Preserve raw € in the preview."
+      }
+    },
+    {
+      "id": "K07",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)",
+          "bigText": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸",
+          "textLines": [
+            "Покупка: 9 120 AMD (12 084,72 ₸)",
+            "EXAMPLE MARKET",
+            "Доступно: 99 999,99 ₸"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "12084.72",
+          "KZT"
+        ],
+        "original": [
+          "9120",
+          "AMD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE MARKET"
+      }
+    },
+    {
+      "id": "K08",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸",
+          "bigText": "Покупка: 9 120 AMD (12 083,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "reason": "Conflicting booked amounts in two complete fields. Leave booked value unresolved."
+      }
+    },
+    {
+      "id": "K09",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 1,234 ₸\nSHOP"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "reason": "Ambiguous separator under the test profile",
+        "booked": null
+      }
+    },
+    {
+      "id": "K10",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 1 23,40 ₸\nДоступно: 80 000,00 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "reason": "Invalid grouping. Never take a suffix or the balance.",
+        "booked": null
+      }
+    },
+    {
+      "id": "K11",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 100 ₸\nПокупка: 200 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "reason": "Multiple operation matches. No combined amount or arbitrary winner."
+      }
+    },
+    {
+      "id": "K12",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        },
+        "key": "k-a",
+        "postTime": 1700000000300
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "12084.72",
+          "KZT"
+        ],
+        "original": [
+          "9120",
+          "AMD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE MARKET"
+      }
+    },
+    {
+      "id": "K13",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 135.50 $ (67 501.25 ₸)\nEXAMPLE SUB"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "67501.25",
+          "KZT"
+        ],
+        "original": [
+          "135.5",
+          "USD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE SUB"
+      }
+    },
+    {
+      "id": "T01",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Выписка от 22.12",
+          "text": "На счёт Black начислили 3 618,40 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "INCOME",
+        "booked": [
+          "3618.4",
+          "RUB"
+        ],
+        "account": "black",
+        "category": "c02",
+        "card": null
+      }
+    },
+    {
+      "id": "T02",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта subs. Оплата 249.90 RUB"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "black",
+        "card": "subscriptions",
+        "booked": [
+          "249.9",
+          "RUB"
+        ]
+      }
+    },
+    {
+      "id": "T03",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта MIR. Оплата 250 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "black",
+        "card": "mir",
+        "booked": [
+          "250",
+          "RUB"
+        ]
+      }
+    },
+    {
+      "id": "T04",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Оплата 250 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "black",
+        "accountOrigin": "default",
+        "booked": [
+          "250",
+          "RUB"
+        ]
+      }
+    },
+    {
+      "id": "T05",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта mystery. Оплата 250 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "account": null,
+        "reason": "Explicit unknown card blocks the default"
+      }
+    },
+    {
+      "id": "T06",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Перевод",
+          "text": "Перевод между счетами на Black 10 000 RUB"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "TRANSFER",
+        "account": "savings",
+        "accountOrigin": "default",
+        "booked": [
+          "10000",
+          "RUB"
+        ],
+        "toAccount": "black",
+        "received": [
+          "10000",
+          "RUB"
+        ]
+      }
+    },
+    {
+      "id": "T07",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Перевод",
+          "text": "Перевод между счетами на Black 10 000 RUB"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "type": "TRANSFER",
+        "account": null,
+        "toAccount": "black",
+        "received": [
+          "10000",
+          "RUB"
+        ],
+        "reason": "No source default in this variant"
+      },
+      "variant": "disableTransferDefault"
+    },
+    {
+      "id": "T08",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Перевод",
+          "text": "Перевод Black → Dram: 2 400 RUB → 10 000 AMD"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "TRANSFER",
+        "account": "black",
+        "booked": [
+          "2400",
+          "RUB"
+        ],
+        "toAccount": "dram",
+        "received": [
+          "10000",
+          "AMD"
+        ]
+      }
+    },
+    {
+      "id": "T09",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта flex. Оплата 1 000 AMD"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "dram",
+        "card": "flex",
+        "booked": [
+          "1000",
+          "AMD"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта flex. Оплата 1 000"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "account": null,
+        "card": "flex",
+        "reason": "Two possible accounts. No booked currency."
+      }
+    },
+    {
+      "id": "T11",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта *0007. Оплата 200 RUB"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "card": null,
+        "reason": "Same last four on two active cards"
+      }
+    },
+    {
+      "id": "T12",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Карта subs. Оплата 249.90 RUB"
+        },
+        "postTime": 1700000120000
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "black",
+        "card": "subscriptions",
+        "booked": [
+          "249.9",
+          "RUB"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Комиссия 12,34 RUB"
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "black",
+        "booked": [
+          "12.34",
+          "RUB"
+        ],
+        "relation": null
+      }
+    },
+    {
+      "id": "T14",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Выписка от 22.12",
+          "text": "На счёт Black начислили 3 618,40 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "type": "INCOME",
+        "account": "black",
+        "category": null,
+        "reason": "Configured category cannot be verified"
+      },
+      "variant": "lookupUnavailable"
+    },
+    {
+      "id": "N01",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 1 000 ₸\nСкидка до 500 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "EXCLUDED",
+        "reason": "Configured promotion exclusion"
+      }
+    },
+    {
+      "id": "N02",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Оплата 250 ₽ отклонена"
+        }
+      },
+      "expect": {
+        "outcome": "EXCLUDED",
+        "reason": "Configured decline exclusion"
+      }
+    },
+    {
+      "id": "N03",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Подтверждение",
+          "text": "Подтвердите оплату 1 000 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "EXCLUDED",
+        "reason": "Configured confirmation exclusion"
+      }
+    },
+    {
+      "id": "N04",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        },
+        "type": "REMOVED"
+      },
+      "expect": {
+        "outcome": "SKIPPED"
+      }
+    },
+    {
+      "id": "N05",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        },
+        "isGroupSummary": true
+      },
+      "expect": {
+        "outcome": "SKIPPED"
+      }
+    },
+    {
+      "id": "N06",
+      "event": {
+        "packageName": "example.other",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸"
+        },
+        "appLabel": "Kaspi.kz"
+      },
+      "expect": {
+        "outcome": "UNMATCHED"
+      }
+    },
+    {
+      "id": "N07",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": null
+        }
+      },
+      "comment": "Покупка: 9 120 AMD (12 084,72 ₸)\nEXAMPLE MARKET\nДоступно: 99 999,99 ₸",
+      "expect": {
+        "outcome": "UNMATCHED"
+      }
+    },
+    {
+      "id": "N08",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": "Доступно: 50 000,00 ₸"
+        }
+      },
+      "expect": {
+        "outcome": "UNMATCHED"
+      }
+    },
+    {
+      "id": "N09",
+      "event": {
+        "packageName": "example.bank.ru",
+        "text": {
+          "title": "Платёж",
+          "text": "Оплата 250 ₽"
+        }
+      },
+      "expect": {
+        "outcome": "REVIEW",
+        "reason": "Two equally applicable templates disagree on direction",
+        "type": null
+      },
+      "variant": "addConflictingIncomeRule"
+    },
+    {
+      "id": "N10",
+      "event": {
+        "packageName": "example.wallet.kz",
+        "text": {
+          "title": "Kaspi Gold",
+          "text": null,
+          "textLines": [
+            "Покупка: 9 120 AMD (12 084,72 ₸)",
+            "EXAMPLE MARKET",
+            "Доступно: 99 999,99 ₸"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "COMPLETE",
+        "type": "EXPENSE",
+        "account": "gold",
+        "booked": [
+          "12084.72",
+          "KZT"
+        ],
+        "original": [
+          "9120",
+          "AMD"
+        ],
+        "settlement": "PENDING",
+        "merchant": "EXAMPLE MARKET"
+      }
+    }
+  ]
+}

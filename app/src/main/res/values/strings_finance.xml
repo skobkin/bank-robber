@@ -32,8 +32,8 @@
 
     <string name="finance_erase">Erase financial data</string>
     <string name="finance_erase_title">Erase all financial data?</string>
-    <string name="finance_erase_body">All institutions, accounts, cards, currencies and transactions, with their links to notifications, are deleted permanently. Recorded notifications are not affected.</string>
-    <string name="finance_erase_intact_body">Financial data that cannot be read right now may still be intact. Erasing destroys all institutions, accounts, cards, currencies and transactions, with their links to notifications, permanently, readable or not. Try Retry and restarting the phone first. Recorded notifications are not affected.</string>
+    <string name="finance_erase_body">All institutions, accounts, cards, currencies, notification rules and transactions, with their links to notifications, are deleted permanently. Recorded notifications are not affected.</string>
+    <string name="finance_erase_intact_body">Financial data that cannot be read right now may still be intact. Erasing destroys all institutions, accounts, cards, currencies, notification rules and transactions, with their links to notifications, permanently, readable or not. Try Retry and restarting the phone first. Recorded notifications are not affected.</string>
     <string name="finance_erase_ack">I understand that the financial data will be destroyed</string>
     <string name="finance_erase_confirm">Erase</string>
 

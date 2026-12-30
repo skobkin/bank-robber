@@ -27,6 +27,7 @@ import skobkin.bankrobber.finance.Account
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.AliasEditor
 import skobkin.bankrobber.ui.finance.FormScreen
@@ -36,10 +37,12 @@ import skobkin.bankrobber.ui.finance.NotesField
 import skobkin.bankrobber.ui.finance.distinction
 import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.fieldError
+import skobkin.bankrobber.ui.finance.rules.RuleTargetEntry
+import skobkin.bankrobber.ui.finance.rules.withRuleUse
 import skobkin.bankrobber.ui.finance.violationText
 
 @Composable
-fun CardFormScreen(model: CardFormViewModel, onBack: () -> Unit, onDone: () -> Unit) {
+fun CardFormScreen(model: CardFormViewModel, onBack: () -> Unit, onDone: () -> Unit, rules: RulesState) {
     val state by model.state.collectAsStateWithLifecycle()
     val ready = state as? FinanceState.Ready
     LeaveEffect(model) { onDone() }
@@ -54,10 +57,16 @@ fun CardFormScreen(model: CardFormViewModel, onBack: () -> Unit, onDone: () -> U
         CardFields(model, current)
     }
 
-    if (ready != null && model.deleteAsked && model.card(ready.catalog) != null) {
+    val card = ready?.let { model.card(it.catalog) }
+    if (ready != null && model.deleteAsked && card != null) {
         ConfirmDialog(
             title = stringResource(R.string.institutions_delete_card_title),
-            text = stringResource(R.string.institutions_delete_card_body),
+            text = withRuleUse(
+                stringResource(R.string.institutions_delete_card_body),
+                rules,
+                ready.catalog,
+                RuleTargetEntry.OfCard(card.id),
+            ),
             confirm = stringResource(R.string.institutions_delete),
             onConfirm = model::delete,
             onDismiss = { model.askDelete(false) },

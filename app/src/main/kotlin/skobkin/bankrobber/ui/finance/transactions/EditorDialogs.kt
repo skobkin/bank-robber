@@ -47,6 +47,7 @@ import skobkin.bankrobber.finance.transactions.Cleared
 import skobkin.bankrobber.finance.transactions.Pick
 import skobkin.bankrobber.finance.transactions.Rebase
 import skobkin.bankrobber.finance.transactions.RebaseField
+import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.Side
 import skobkin.bankrobber.finance.transactions.SideRole
 import skobkin.bankrobber.finance.transactions.Transaction
@@ -173,7 +174,8 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
         is Ask.PickTime -> TimeDialog(model, values)
         Ask.Missing -> {
             val transfer = preview.type == TransactionType.TRANSFER
-            val names = gapTexts(gaps(preview, catalog, ready.readOnly), transfer)
+            val names = gapTexts(gaps(preview, catalog, ready.readOnly), transfer) +
+                model.editing?.run { openPoints().map { pointText(it) } }.orEmpty()
             AlertDialog(
                 onDismissRequest = model::dismiss,
                 title = { Text(stringResource(R.string.transaction_needed_title)) },
@@ -185,6 +187,28 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                 confirmButton = {
                     TextButton(onClick = model::dismiss) { Text(stringResource(R.string.transaction_missing_close)) }
                 },
+            )
+        }
+        is Ask.Unstored -> {
+            val points = model.editing?.run { listedPoints().map { pointText(it) } }.orEmpty()
+            val confirm = when (ask.saveAs) {
+                SaveAs.DRAFT -> R.string.transaction_save_draft
+                SaveAs.KEEP -> R.string.transaction_save
+                else -> R.string.transaction_save_for_review
+            }
+            AlertDialog(
+                onDismissRequest = model::dismiss,
+                title = { Text(stringResource(R.string.transaction_unstored_title)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(stringResource(R.string.transaction_unstored_body))
+                        for (point in points) Text("\u2022 $point")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = model::saveWithoutPoints, enabled = enabled) { Text(stringResource(confirm)) }
+                },
+                dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
             )
         }
         Ask.Stale -> AlertDialog(

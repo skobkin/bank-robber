@@ -2,6 +2,7 @@ package skobkin.bankrobber.ui.finance.institutions
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.apps.AppIcon
@@ -50,6 +52,8 @@ import skobkin.bankrobber.ui.finance.distinction
 import skobkin.bankrobber.ui.finance.distinctionText
 import skobkin.bankrobber.ui.finance.linkedAppCollection
 import skobkin.bankrobber.ui.finance.linkedAppNote
+import skobkin.bankrobber.ui.finance.rules.RuleTargetEntry
+import skobkin.bankrobber.ui.finance.rules.withRuleUse
 
 private const val SHORT_NOTES_LINES = 4
 
@@ -63,6 +67,9 @@ fun InstitutionDetailScreen(
     onAddCard: () -> Unit,
     onOpenCard: (CardId) -> Unit,
     onApps: () -> Unit,
+    onRules: () -> Unit,
+    onNewRule: () -> Unit,
+    rules: RulesState,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val settings by model.settings.collectAsStateWithLifecycle()
@@ -89,7 +96,7 @@ fun InstitutionDetailScreen(
             ) {
                 InstitutionBody(
                     model, current, shown, settings, icons,
-                    onAddAccount, onOpenAccount, onAddCard, onOpenCard, onApps,
+                    onAddAccount, onOpenAccount, onAddCard, onOpenCard, onApps, onRules, onNewRule,
                 )
             }
         }
@@ -106,7 +113,7 @@ fun InstitutionDetailScreen(
             enabled = model.canChange(ready),
         )
     }
-    if (model.deleteAsked) DeleteInstitution(model, ready, institution)
+    if (model.deleteAsked) DeleteInstitution(model, ready, institution, rules)
 }
 
 @Composable
@@ -114,6 +121,7 @@ private fun DeleteInstitution(
     model: InstitutionDetailViewModel,
     ready: FinanceState.Ready,
     institution: Institution,
+    rules: RulesState,
 ) {
     val catalog: FinanceCatalog = ready.catalog
     if (model.hasDependents(catalog)) {
@@ -127,7 +135,12 @@ private fun DeleteInstitution(
     } else {
         ConfirmDialog(
             title = stringResource(R.string.institutions_delete_institution_title),
-            text = stringResource(R.string.institutions_delete_institution_body),
+            text = withRuleUse(
+                stringResource(R.string.institutions_delete_institution_body),
+                rules,
+                catalog,
+                RuleTargetEntry.OfInstitution(institution.id),
+            ),
             confirm = stringResource(R.string.institutions_delete),
             onConfirm = model::delete,
             onDismiss = { model.askDelete(false) },
@@ -148,6 +161,8 @@ private fun InstitutionBody(
     onAddCard: () -> Unit,
     onOpenCard: (CardId) -> Unit,
     onApps: () -> Unit,
+    onRules: () -> Unit,
+    onNewRule: () -> Unit,
 ) {
     val catalog = ready.catalog
     val canChange = model.canChange(ready)
@@ -206,6 +221,13 @@ private fun InstitutionBody(
     }
     OutlinedButton(onClick = onApps, enabled = canChange, modifier = inset) {
         Text(stringResource(R.string.institutions_choose_apps))
+    }
+    FlowRow(inset, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onRules) { Text(stringResource(R.string.rules_show)) }
+        // A rule of an archived institution is not used.
+        OutlinedButton(onClick = onNewRule, enabled = !institution.archived) {
+            Text(stringResource(R.string.rules_new))
+        }
     }
 
     HorizontalDivider()

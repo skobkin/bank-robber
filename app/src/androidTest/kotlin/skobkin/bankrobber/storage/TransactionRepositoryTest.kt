@@ -1061,7 +1061,7 @@ class TransactionRepositoryTest {
         app.add(expense("1"))
         val kept = app.add(expense("2"))
         app.store.close()
-        zeroFirstTransactionHeader(file)
+        zeroFirstRecordHeader(file, "transactions")
 
         val entries = open().transactions.page(TransactionQuery(account = rubles), null, 10).entries
 
@@ -1742,7 +1742,7 @@ class TransactionRepositoryTest {
         val zeroed = app.addAt(noon + 10_000)
         val healthy = List(4) { app.addAt(noon + it * 1_000L) }.reversed()
         app.store.close()
-        zeroFirstTransactionHeader(file)
+        zeroFirstRecordHeader(file, "transactions")
         app = open()
 
         for (query in listOf(

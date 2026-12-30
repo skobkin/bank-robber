@@ -18,10 +18,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.EntityKind
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.RulesState
 import skobkin.bankrobber.ui.ConfirmDialog
 import skobkin.bankrobber.ui.finance.AliasEditor
 import skobkin.bankrobber.ui.finance.BlockedDialog
@@ -31,6 +33,8 @@ import skobkin.bankrobber.ui.finance.NameField
 import skobkin.bankrobber.ui.finance.NotesField
 import skobkin.bankrobber.ui.finance.describeCard
 import skobkin.bankrobber.ui.finance.refusal
+import skobkin.bankrobber.ui.finance.rules.RuleTargetEntry
+import skobkin.bankrobber.ui.finance.rules.withRuleUse
 import skobkin.bankrobber.ui.finance.violationText
 
 /**
@@ -43,6 +47,7 @@ fun AccountFormScreen(
     onBack: () -> Unit,
     onNewCurrency: () -> Unit,
     onDone: () -> Unit,
+    rules: RulesState,
     currencyPicker: @Composable (
         selected: CurrencyChoice?,
         onPick: (CurrencyChoice) -> Unit,
@@ -82,7 +87,8 @@ fun AccountFormScreen(
             { picking = false },
         )
     }
-    if (model.deleteAsked && model.account(ready.catalog) != null) DeleteAccount(model, ready)
+    val account = model.account(ready.catalog)
+    if (model.deleteAsked && account != null) DeleteAccount(model, ready, account.id, rules)
 }
 
 @Composable
@@ -178,7 +184,7 @@ private fun CurrencyField(label: String?, error: String?, enabled: Boolean, onCl
 }
 
 @Composable
-private fun DeleteAccount(model: AccountFormViewModel, ready: FinanceState.Ready) {
+private fun DeleteAccount(model: AccountFormViewModel, ready: FinanceState.Ready, id: AccountId, rules: RulesState) {
     val cards = model.linkedCards(ready.catalog)
     if (cards.isNotEmpty()) {
         BlockedDialog(
@@ -190,7 +196,12 @@ private fun DeleteAccount(model: AccountFormViewModel, ready: FinanceState.Ready
     } else {
         ConfirmDialog(
             title = stringResource(R.string.institutions_delete_account_title),
-            text = stringResource(R.string.institutions_delete_account_body),
+            text = withRuleUse(
+                stringResource(R.string.institutions_delete_account_body),
+                rules,
+                ready.catalog,
+                RuleTargetEntry.OfAccount(id),
+            ),
             confirm = stringResource(R.string.institutions_delete),
             onConfirm = model::delete,
             onDismiss = { model.askDelete(false) },

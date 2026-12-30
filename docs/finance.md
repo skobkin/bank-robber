@@ -1,9 +1,9 @@
 # Catalog and transactions
 
-The financial data of the app: a catalog of institutions, accounts, cards and currencies, and the
-transactions entered against it. Both are maintained by hand. Nothing in the app fills them from
-notifications on its own yet, and the collector works the same whether they are empty, complete or
-broken.
+The financial data of the app: a catalog of institutions, accounts, cards and currencies, the
+transactions entered against it, and the [notification rules](rules.md). All are maintained by hand. A
+rule can fill in a new transaction from a notification when you ask; nothing is filled in or saved on
+its own, and the collector works the same whether the data is empty, complete or broken.
 
 ## Terms
 
@@ -33,7 +33,8 @@ Institution ── 0..n package names
 - An account or card stays at the institution it was created in. A card only links to accounts of its
   own institution.
 - A card link means "this card may use this account". The app does not deduce an account from a
-  currency or from a card.
+  currency or from a card. Only a [notification rule](rules.md#accounts-and-cards) deduces one from a
+  card, if exactly one linked account fits the currency of the amount.
 - Aliases are kept exactly as typed. Only pasted line breaks become spaces, or are dropped at the
   ends of the field, because it has one line. Blank aliases and exact duplicates within one entity
   are rejected. The same alias on two entities is allowed, and nothing resolves that ambiguity.
@@ -88,7 +89,8 @@ made to an account that is archived itself or through its institution.
 | Currency | When no account or transaction uses it. |
 
 A refused deletion says what blocks it. Nothing is deleted as a side effect except the links named
-above, and the confirmation mentions those.
+above, and the confirmation mentions those. Notification rules never block a deletion: the confirmation
+says how many refer to the entry, and they are then marked as broken.
 
 What transactions use also keeps its meaning: the currency of a used account and the code of a used
 currency cannot change. Names, symbols, precision and archiving stay free. Transactions that cannot be
@@ -184,8 +186,9 @@ what to do, and cancelling changes nothing.
 A time is stored as the instant, the offset from UTC and, if known, the time zone. The day of a
 transaction is the day by that offset, so it does not move when the phone travels. A new transaction
 starts with the current time and zone. One made from a notification starts with the time the
-notification was posted, or captured if it has none; nothing else is taken from its text. The time
-can be changed, within the recorded zone, or cleared.
+notification was posted, or captured if it has none, never a time from its text. Only a
+[rule](rules.md) takes other values from the text. The time can be changed, within the recorded zone,
+or cleared.
 
 Lists are newest first: by day, then instant. Transactions without a time come first, as a group of their
 own, and a date filter leaves them out.
@@ -259,11 +262,11 @@ it also works for a notification that was deleted or cannot be read.
 
 ## Storage
 
-Catalog and transactions are stored in `finance.db` in the no-backup directory and encrypted with
-their own Keystore key, `finance-v1`. They share neither file nor key with the events, so clearing the
-history cannot affect them and resetting them cannot affect the history. The database opens when a
-screen of the finances, of the transactions or of a single notification first needs it; a process
-started only for the listener never touches it.
+Catalog, transactions and notification rules are stored in `finance.db` in the no-backup directory
+and encrypted with their own Keystore key, `finance-v1`. They share neither file nor key with the
+events, so clearing the history cannot affect them and resetting them cannot affect the history. The
+database opens when a screen of the finances, of the transactions or of a single notification first
+needs it; a process started only for the listener never touches it.
 
 | Table | In the clear | Encrypted |
 | --- | --- | --- |
@@ -275,6 +278,7 @@ started only for the listener never touches it.
 | `transactions` | `id`, `revision`, `review`, `day`, `occurred_at`, the IDs of the accounts, currencies and cards of both sides, `original_currency_id` | the whole transaction |
 | `transaction_events` | `transaction_id`, `event_id` | |
 | `transaction_relations` | `from_id`, `to_id`, `kind` | |
+| `rules` | `id`, `institution_id`, `revision` | the whole rule, with its name, app, patterns and whether it is on |
 
 - **Binding.** Payloads use AES-GCM with the entity type and ID as associated data, so a payload moved
   to another row or table does not decrypt. The payload repeats the references, and of a transaction
@@ -319,22 +323,34 @@ started only for the listener never touches it.
   turns out to be on the disk counts as saved.
 - **Saved state.** So that it survives the end of the process, the app hands unsaved input to Android's
   saved state: that of the catalog forms, that of the transaction editor with the stored transaction it
-  started from, and search texts. Android holds it in plain text until it is saved or the screen is
+  started from, that of the rule editor (the rule with its words, and the ID of the sample), and search
+  texts. Android holds it in plain text until it is saved or the screen is
   left, also while the app is in the background. The app does not write it to disk.
+- **Rules.** A rule refers to the catalog by IDs without foreign keys, so it never keeps anything
+  from being deleted. It is saved only while its institution exists, at most 100 for one app of an
+  institution, and at most 32 KB, which is not asked again when reading. A rule that cannot be
+  decrypted, is not of the known form or names another institution than its row is unreadable: it is
+  kept, affects neither the catalog nor the transactions, and can only be deleted by hand. It counts
+  against the institution its row names, or against every one if the row cannot tell. Deleting a rule
+  is permanent and leaves notifications and transactions as they are. A damaged
+  index of the rules can make all of them unavailable, or leave single ones that still count but cannot
+  be changed or deleted; there is no repair.
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
-  transactions included; opening decrypts one of them to see that the key works. A save then creates
-  a missing key, and replaces once a key that cannot be looked up or used. If records exist
-  and the key is missing or does not work, the app reports it and offers to try again or, after a
-  confirmation, to erase the financial data and start over. Erasing leaves the events alone.
+  transactions and rules included; opening decrypts a transaction and the rules to see that the key
+  works. A save then creates a missing key, and replaces once a key that cannot be looked up or
+  used. If records exist and the key is missing or does not work, the app reports it and offers to try
+  again or, after a confirmation, to erase the financial data, rules included, and start over. Erasing
+  leaves the events alone.
 - **Database that cannot be opened.** A corrupt or unusable file is reported like one that cannot
   be read, and can be erased after a confirmation. A full disk, an I/O error, a read-only file or a
   lock is reported as storage that cannot be written, which offers no erase. If it stays that way, the
   only way out is "Clear storage" in the Android settings, which deletes the recorded notifications
   too.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
-  between them, and rewrites no existing row. An older version of the app cannot open the file.
-  Building the new index reads all accounts, so a file with a physically damaged page there cannot be
-  upgraded: it stays unchanged, and only 0.2.0 can read it.
+  between them, and version 3 the table for rules; neither rewrites an existing row. An older version
+  of the app cannot open the file. Building the new index of version 2 reads all accounts, so a
+  version 1 file with a physically damaged page there cannot be upgraded: it stays unchanged, and only
+  0.2.0 can read it.
 
 Transactions are treated differently from catalog records here: a stored transaction is only readable
 while it passes the rules for transactions unchanged. Without a migration those rules and limits may
@@ -343,7 +359,8 @@ therefore only be loosened.
 ### What the clear columns reveal
 
 Someone who has the file but not the key learns how many catalog entries there are and which random
-IDs belong together, and about the transactions:
+IDs belong together, how many rules each institution has and how often each was saved, and about the
+transactions:
 
 - how many there are, when each took place (for one without a time, when it was made), how often each
   was saved and how far the review has come;

@@ -176,6 +176,7 @@ private fun Fields(model: TransactionEditorViewModel, editing: Editing, ready: F
     val transfer = values.type == TransactionType.TRANSFER
 
     FormError(refusedForm(model.refused))
+    OpenPoints(model, editing, enabled)
     Column {
         Text(stringResource(R.string.transaction_field_type), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -345,7 +346,8 @@ private fun AmountInput(
         if (reading is AmountReading.Unresolved) {
             // With a large font and the keyboard open the answers would stay below the save buttons.
             val answers = remember { BringIntoViewRequester() }
-            LaunchedEffect(field.text) { answers.bringIntoView() }
+            // Not for a proposed amount: the open points above it are to be read first.
+            LaunchedEffect(field.text) { if (field != editing.start.amount(slot)) answers.bringIntoView() }
             Column(Modifier.bringIntoViewRequester(answers)) {
                 Text(question, color = MaterialTheme.colorScheme.error)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

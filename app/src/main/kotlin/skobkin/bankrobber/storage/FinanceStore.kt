@@ -25,7 +25,8 @@ import java.io.File
 import javax.crypto.AEADBadTagException
 
 /**
- * The [FinanceDatabase], its key and the committed catalog, shared by the repositories that use them.
+ * The [FinanceDatabase], its key, the committed catalog and rules, shared by the repositories that use
+ * them.
  *
  * One mutex guards all of it, so that every change starts from the last committed catalog. [open],
  * [retry], [reset] and [close] take it themselves. Everything else that touches the database, the key
@@ -46,6 +47,13 @@ internal class FinanceStore(
 
     private val mutableState = MutableStateFlow<FinanceState>(FinanceState.Loading)
     val state: StateFlow<FinanceState> = mutableState.asStateFlow()
+
+    private val mutableRules = MutableStateFlow<RulesState>(RulesState.Loading)
+    val rules: StateFlow<RulesState> = mutableRules.asStateFlow()
+
+    /** Why [rules] is [RulesState.Unavailable]. */
+    var rulesFailure: Exception? = null
+        private set
 
     private val mutableChanges = MutableStateFlow(0L)
 
@@ -101,6 +109,11 @@ internal class FinanceStore(
         mutableState.value = FinanceState.Ready(catalog)
     }
 
+    /** Only for rules that have been committed. */
+    fun publish(rules: RulesState.Ready) {
+        mutableRules.value = rules
+    }
+
     /**
      * Runs a change. A commit that failed may have reached the disk, so after a failure only the disk
      * knows the state, and everything is read again. A change that a rule forbids was never begun.
@@ -137,6 +150,8 @@ internal class FinanceStore(
         } catch (e: Exception) {
             cipher = null
             failure = e
+            rulesFailure = e
+            mutableRules.value = RulesState.Unavailable(problemOf(e))
             FinanceState.Unavailable(problemOf(e))
         }
         if (mutableState.value != before) changed()
@@ -169,7 +184,28 @@ internal class FinanceStore(
         // Before any record is judged: without the key none of them says anything about itself.
         if (hasRecords(db)) existingCipher()
         probeKeyOnTransactions(db)
-        return readCatalog(db)
+        val catalog = readCatalog(db)
+        loadRules(db)
+        return catalog
+    }
+
+    /**
+     * All rules are read with the catalog, which also tries the key where they are the only records. A
+     * table that cannot be read takes only the rules with it; a failure of the key takes everything.
+     */
+    private suspend fun loadRules(db: SQLiteDatabase) {
+        mutableRules.value = try {
+            readRules(db).also { rulesFailure = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: KeyLostException) {
+            throw e
+        } catch (e: KeystoreUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            rulesFailure = e
+            RulesState.Unavailable(problemOf(e))
+        }
     }
 
     /**
@@ -286,10 +322,11 @@ internal class FinanceStore(
         fun keys(): KeySource = KeystoreKeySource("finance-v1")
 
         private const val TRANSACTIONS = "transactions"
+        private const val RULES = "rules"
         private const val PROBES = 8
 
         /** Every table with encrypted records. While one has a row, the key is needed and never replaced. */
-        private val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS
+        private val ENCRYPTED_TABLES = Table.entries.map { it.sqlName } + TRANSACTIONS + RULES
         private const val ATTEMPTS = 3
         private const val RETRY_BACKOFF_MILLIS = 100L
     }

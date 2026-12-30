@@ -1,5 +1,6 @@
 package skobkin.bankrobber.ui.finance
 
+import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Rect
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -36,6 +38,7 @@ import skobkin.bankrobber.finance.IsoCurrencies
 import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.SqliteFinanceRepository
 
 /** Drives the real activity of the device test build, starting from an empty finance storage. */
 @OptIn(ExperimentalTestApi::class)
@@ -187,5 +190,20 @@ abstract class FinanceUiTest {
         const val TIMEOUT = 15_000L
         private const val STILL = 100L
         private const val COVERED_TRIES = 3
+    }
+
+    /** Changes the last byte of the payload of [id], so that it no longer authenticates. */
+    protected fun damage(file: File, table: String, id: String) = runBlocking {
+        val finance = container.finance as SqliteFinanceRepository
+        finance.close()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
+                check(it.moveToFirst())
+                it.getBlob(0)
+            }
+            payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
+            db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
+        }
+        finance.retry()
     }
 }

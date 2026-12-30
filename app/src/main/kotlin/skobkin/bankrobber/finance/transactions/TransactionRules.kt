@@ -1,10 +1,12 @@
 package skobkin.bankrobber.finance.transactions
 
+import kotlinx.serialization.Serializable
 import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.showsNothing
 
+@Serializable
 enum class SideRole { PRIMARY, DESTINATION }
 
 /** One of the three places of an amount. */
@@ -156,19 +158,18 @@ private fun checkReferences(transaction: Transaction) {
         transaction.budgetTag to LookupKind.BUDGET_TAG,
     ) + transaction.labels.map { it to LookupKind.LABEL }
     for ((ref, kind) in placed) {
-        if (ref == null) continue
-        val texts = listOfNotNull(ref.source, ref.owner, ref.externalId, ref.name)
-        if (ref.kind != kind || ref.source.isEmpty() || ref.externalId.isEmpty() ||
-            texts.any { it.length > TransactionLimits.REFERENCE }
-        ) {
-            refuse(TransactionViolation.InvalidReference)
-        }
+        if (ref != null && !ref.isValidAs(kind)) refuse(TransactionViolation.InvalidReference)
     }
     val labels = transaction.labels
     if (labels.indices.any { i -> (0 until i).any { labels[i].isSameItem(labels[it]) } }) {
         refuse(TransactionViolation.InvalidReference)
     }
 }
+
+/** Of the [kind], with an identity and no text that is too long. */
+internal fun LookupRef.isValidAs(kind: LookupKind): Boolean = this.kind == kind && source.isNotEmpty() &&
+    externalId.isNotEmpty() &&
+    listOfNotNull(source, owner, externalId, name).all { it.length <= TransactionLimits.REFERENCE }
 
 /** A gap or contradiction that stands in the way of approval. */
 sealed interface Issue {

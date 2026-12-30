@@ -31,10 +31,12 @@ private const val TRANSACTION_ID = "routeTransaction"
 internal const val DETAIL_ROUTE = "transaction/{$TRANSACTION_ID}"
 private const val EVENT_ID = "routeEvent"
 private const val TO_TRANSFER = "routeToTransfer"
+private const val PROPOSAL = "routeProposal"
 
 /** The editor: of a stored transaction, or of a new one, which may start from a notification. */
 internal const val EDITOR_ROUTE =
-    "transaction-editor?$TRANSACTION_ID={$TRANSACTION_ID}&$EVENT_ID={$EVENT_ID}&$TO_TRANSFER={$TO_TRANSFER}"
+    "transaction-editor?$TRANSACTION_ID={$TRANSACTION_ID}&$EVENT_ID={$EVENT_ID}&$TO_TRANSFER={$TO_TRANSFER}" +
+        "&$PROPOSAL={$PROPOSAL}"
 
 private const val ATTACH = "attach-notification/{$TRANSACTION_ID}"
 private const val LINK = "link-transaction/{$EVENT_ID}"
@@ -54,9 +56,13 @@ private fun linkModel(container: AppContainer, target: LinkTarget): LinkViewMode
     },
 )
 
-/** The editor of a new transaction. */
-internal fun newTransactionRoute(eventId: String? = null) =
-    "transaction-editor" + if (eventId == null) "" else "?$EVENT_ID=$eventId"
+/** The editor of a new transaction; [token] is that of a proposal for [eventId]. */
+internal fun newTransactionRoute(eventId: String? = null, token: String? = null) =
+    "transaction-editor" + if (eventId == null) {
+        ""
+    } else {
+        "?$EVENT_ID=$eventId" + if (token == null) "" else "&$PROPOSAL=$token"
+    }
 
 /** The transaction list and the screens of one transaction. */
 fun NavGraphBuilder.transactionGraph(
@@ -170,7 +176,7 @@ fun NavGraphBuilder.transactionGraph(
     }
     composable(
         EDITOR_ROUTE,
-        arguments = listOf(TRANSACTION_ID, EVENT_ID).map { navArgument(it) { nullable = true } } +
+        arguments = listOf(TRANSACTION_ID, EVENT_ID, PROPOSAL).map { navArgument(it) { nullable = true } } +
             navArgument(TO_TRANSFER) {
                 type = NavType.BoolType
                 defaultValue = false
@@ -178,7 +184,7 @@ fun NavGraphBuilder.transactionGraph(
     ) { entry ->
         val target = entry.arguments?.getString(TRANSACTION_ID)?.let {
             EditorTarget.Existing(TransactionId(it), toTransfer = entry.arguments?.getBoolean(TO_TRANSFER) == true)
-        } ?: EditorTarget.New(entry.arguments?.getString(EVENT_ID))
+        } ?: EditorTarget.New(entry.arguments?.getString(EVENT_ID), entry.arguments?.getString(PROPOSAL))
         val locale = currentLocale()
         val model: TransactionEditorViewModel = viewModel(
             factory = viewModelFactory {
@@ -190,6 +196,7 @@ fun NavGraphBuilder.transactionGraph(
                         createSavedStateHandle(),
                         target,
                         decimalSeparator(locale),
+                        proposals = container.proposals,
                     )
                 }
             },

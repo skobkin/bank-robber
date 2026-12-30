@@ -1,6 +1,8 @@
 package skobkin.bankrobber.finance.transactions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import skobkin.bankrobber.finance.AccountDetails
 import skobkin.bankrobber.finance.AccountId
@@ -48,6 +50,7 @@ class TypeChangeTest {
         assertEquals(emptySet<Cleared>(), change.cleared)
         assertEquals(Side.EMPTY, change.result.primary)
         assertEquals(paying, change.result.destination)
+        assertTrue(change.moved)
     }
 
     @Test
@@ -68,11 +71,13 @@ class TypeChangeTest {
         val expense = applied(transfer, TransactionType.EXPENSE)
         assertEquals(setOf(Cleared.DESTINATION), expense.cleared)
         assertEquals(paying, expense.result.primary)
+        assertFalse(expense.moved)
 
         val income = applied(transfer, TransactionType.INCOME)
         assertEquals(setOf(Cleared.PRIMARY), income.cleared)
         assertEquals(receiving, income.result.primary)
         assertEquals(Side.EMPTY, income.result.destination)
+        assertTrue(income.moved)
 
         val oneSided = transaction(TransactionType.TRANSFER, destination = receiving)
         assertEquals(emptySet<Cleared>(), applied(oneSided, TransactionType.INCOME).cleared)

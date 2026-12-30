@@ -17,8 +17,8 @@ android {
         applicationId = "in.skobk.bankrobber"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "skobkin.bankrobber.LookupTestRunner"
     }
 
@@ -50,6 +50,7 @@ android {
     }
 }
 
+// A library shipped in the app must be named on the About screen (ui/about/Libraries.kt).
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -61,6 +62,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.re2j)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

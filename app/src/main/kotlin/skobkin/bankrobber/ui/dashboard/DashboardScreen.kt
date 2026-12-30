@@ -64,6 +64,8 @@ fun DashboardScreen(
     onExport: () -> Unit,
     onFinance: () -> Unit,
     onTransactions: () -> Unit,
+    onRules: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val container = model.container
     val context = LocalContext.current
@@ -203,6 +205,8 @@ fun DashboardScreen(
             Button(onClick = onTransactions, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.nav_transactions))
             }
+            Button(onClick = onRules, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_rules)) }
+            TextButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.about_title)) }
         }
     }
 

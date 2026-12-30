@@ -6,13 +6,13 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * Zeroes the header size of the first transaction's record: SQLite then reads all its columns as NULL,
- * without an error. Nobody may have [file] open, and its transactions have to fit on one page.
+ * Zeroes the header size of the first record of [table]: SQLite then reads all its columns as NULL,
+ * without an error. Nobody may have [file] open, and the records of [table] have to fit on one page.
  */
-internal fun zeroFirstTransactionHeader(file: File) {
+internal fun zeroFirstRecordHeader(file: File, table: String) {
     val (size, root) = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
         DatabaseUtils.longForQuery(db, "PRAGMA page_size", null) to
-            DatabaseUtils.longForQuery(db, "SELECT rootpage FROM sqlite_master WHERE name = 'transactions'", null)
+            DatabaseUtils.longForQuery(db, "SELECT rootpage FROM sqlite_master WHERE name = '$table'", null)
     }
     RandomAccessFile(file, "rw").use {
         val page = (root - 1) * size

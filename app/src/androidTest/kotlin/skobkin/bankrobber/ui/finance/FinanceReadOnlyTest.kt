@@ -1,6 +1,5 @@
 package skobkin.bankrobber.ui.finance
 
-import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -16,7 +15,6 @@ import skobkin.bankrobber.finance.AccountId
 import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.InstitutionId
-import skobkin.bankrobber.storage.SqliteFinanceRepository
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
@@ -102,18 +100,4 @@ class FinanceReadOnlyTest : FinanceUiTest() {
         rule.onNode(anyError).assertDoesNotExist()
     }
 
-    /** Changes the last byte of the payload of [id], so that it no longer authenticates. */
-    private fun damage(file: File, table: String, id: String) = runBlocking {
-        val finance = container.finance as SqliteFinanceRepository
-        finance.close()
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            val payload = db.rawQuery("SELECT payload FROM $table WHERE id = ?", arrayOf(id)).use {
-                check(it.moveToFirst())
-                it.getBlob(0)
-            }
-            payload[payload.lastIndex] = (payload.last().toInt() xor 1).toByte()
-            db.execSQL("UPDATE $table SET payload = ? WHERE id = ?", arrayOf<Any>(payload, id))
-        }
-        finance.retry()
-    }
 }

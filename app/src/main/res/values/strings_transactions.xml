@@ -246,7 +246,7 @@
     <string name="transaction_amount_no_currency_yet">The currency is missing.</string>
     <string name="transaction_amount_read_no_currency">Read as %1$s. The currency is missing.</string>
     <string name="transaction_amount_read">Read as %1$s</string>
-    <string name="transaction_amount_question">The pasted text can mean two amounts. Which one is it?</string>
+    <string name="transaction_amount_question">This number can mean two amounts. Which one is it?</string>
     <string name="transaction_amount_not_a_number">This is not a number.</string>
     <string name="transaction_amount_sign">Write the amount without a sign. The type says which way the money went.</string>
     <string name="transaction_amount_separators">Use one decimal separator. Only spaces group thousands.</string>
@@ -385,4 +385,39 @@
     <string name="merge_unreadable_chosen">The transaction you chose cannot be read, so nothing can be merged.</string>
     <string name="merge_refused">These two transactions no longer fit together. Nothing was merged.</string>
     <string name="merge_failed">The transactions were not merged.</string>
+
+    <!-- A new transaction from the check of a notification -->
+    <string name="transaction_proposal_lost">The values proposed from the notification were lost. Only its time and the link to it are filled in. Check the notification with rules again, or fill in the rest yourself.</string>
+    <string name="transaction_points_title">Please check</string>
+    <string name="transaction_points_body">The rules could not settle these. Change the value, or tick the point once you have checked it. Approving needs all of them done.</string>
+    <string name="transaction_point_conflict">This is said twice, with different results.</string>
+    <string name="transaction_point_several_operations">The notification seems to describe more than one operation.</string>
+    <string name="transaction_point_money_from_several_rules">The amounts come from different rules.</string>
+    <string name="transaction_point_two_institutions">Rules of two institutions recognize this notification.</string>
+    <string name="transaction_point_excluded_by_other_institution">One institution ignores this notification and another reads it.</string>
+    <string name="transaction_point_unclear_number">The number in the notification is not clear.</string>
+    <string name="transaction_point_invalid_number">The number in the notification could not be read as an amount above zero.</string>
+    <string name="transaction_point_two_currencies">Two currencies stand beside the amount, so it was not filled in.</string>
+    <string name="transaction_point_sign">A + or \u2212 stands before the amount, so it was not filled in.</string>
+    <string name="transaction_point_unknown_currency">The currency in the notification is not known.</string>
+    <string name="transaction_point_no_currency">It is not clear in which currency the amount is, so it was not filled in.</string>
+    <string name="transaction_point_name_end">It is not clear where the name ends.</string>
+    <string name="transaction_point_unknown_name">The name in the notification matches no account or card.</string>
+    <string name="transaction_point_ambiguous_name">The name in the notification fits more than one account or card.</string>
+    <string name="transaction_point_archived_name">The account or card named in the notification is archived.</string>
+    <string name="transaction_point_broken_reference">The rule uses something that was deleted or archived, or that belongs to another institution.</string>
+    <string name="transaction_point_not_one_account_for_card">The card does not lead to exactly one account.</string>
+    <string name="transaction_point_conflicting_defaults">Two different accounts could apply.</string>
+    <string name="transaction_point_default_in_other_currency">The account from the rule has another currency than the amount, so it was not filled in.</string>
+    <string name="transaction_point_account_in_other_currency">The account has another currency than the amount, so it was not filled in.</string>
+    <string name="transaction_point_same_account">The same account was found for both sides, so it was not filled in.</string>
+    <string name="transaction_point_card_not_linked">The card is not linked to the account.</string>
+    <string name="transaction_point_not_a_transfer">This is only used for a transfer.</string>
+    <string name="transaction_point_classified_transfer">This is not used for a transfer, so it was left out.</string>
+    <string name="transaction_point_unverifiable_classification">The list this comes from is not available, so it could not be checked.</string>
+    <string name="transaction_point_archived_classification">This entry of the list is archived.</string>
+    <string name="transaction_point_missing_classification">This entry is no longer in the list.</string>
+    <string name="transaction_point_text_too_long">The text read from the notification is too long.</string>
+    <string name="transaction_unstored_title">Save without these points?</string>
+    <string name="transaction_unstored_body">They are not stored with the transaction:</string>
 </resources>
