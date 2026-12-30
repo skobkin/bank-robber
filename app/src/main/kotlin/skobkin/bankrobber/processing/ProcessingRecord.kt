@@ -46,6 +46,30 @@ internal class Step(val record: ProcessingRecord, val rows: Map<String, Judged?>
 internal fun linkedSources(institutions: Collection<Institution>): Set<Source> =
     ProcessingSettings(default = ProcessingMode.PREPARE).sources(institutions)
 
+/*
+ * [complete] is false if the catalog has records that cannot be read. An institution that is not among the
+ * [institutions] may then only be unreadable, so its open spans stay while the settings have it on.
+ */
+
+private fun ProcessingRecord.unread(
+    settings: ProcessingSettings,
+    institutions: Collection<Institution>,
+    complete: Boolean,
+): Set<Source> {
+    if (complete) return emptySet()
+    val read = institutions.mapTo(mutableSetOf()) { it.id }
+    return eligibility.openSources.filterTo(mutableSetOf()) {
+        it.institutionId !in read && settings.prepares(it.institutionId)
+    }
+}
+
+/** Whether the open spans are not those of what is on under [settings]. */
+private fun ProcessingRecord.differs(
+    settings: ProcessingSettings,
+    institutions: Collection<Institution>,
+    complete: Boolean,
+): Boolean = settings.sources(institutions) + unread(settings, institutions, complete) != eligibility.openSources
+
 /**
  * The record after a change of settings or links. Sources that turn on or off get an open boundary at
  * [before], or else at the cursor or the first start. With none of those there is nothing to name, so
@@ -54,18 +78,72 @@ internal fun linkedSources(institutions: Collection<Institution>): Set<Source> =
 internal fun ProcessingRecord.switched(
     settings: ProcessingSettings,
     institutions: Collection<Institution>,
+    complete: Boolean,
     before: EventPosition?,
 ): ProcessingRecord {
-    if (settings.sources(institutions) != eligibility.openSources) {
+    if (differs(settings, institutions, complete)) {
         val at = before ?: cursor ?: eligibility.readFrom(null)
-        if (at != null) return copy(eligibility = eligibility.begin(settings, institutions, at))
+        if (at != null) {
+            val unread = unread(settings, institutions, complete)
+            return copy(eligibility = eligibility.begin(settings, institutions, at, unread))
+        }
     }
     return if (settings == eligibility.settings) this else copy(eligibility = eligibility.copy(settings = settings))
 }
 
 /** A switch is not completed, or the spans are not those of what is on. */
-internal fun ProcessingRecord.switchPending(institutions: Collection<Institution>): Boolean =
-    eligibility.open || eligibility.settings.sources(institutions) != eligibility.openSources
+internal fun ProcessingRecord.switchPending(institutions: Collection<Institution>, complete: Boolean): Boolean =
+    eligibility.open || differs(eligibility.settings, institutions, complete)
+
+/**
+ * Makes up for what is not as a switch leaves it, with [now] read under the lock, or null if it cannot
+ * be. What is open ends at [now]. Spans that still differ from what is on changed at a time nobody knows,
+ * so they are switched from the cursor, or else the first start, up to [now]. With neither, they start at
+ * [now] and what came before may have been missed.
+ */
+internal fun ProcessingRecord.reconciled(
+    institutions: Collection<Institution>,
+    complete: Boolean,
+    now: EventPosition?,
+): ProcessingRecord {
+    val record = if (now != null && eligibility.open) copy(eligibility = eligibility.complete(now)) else this
+    val settings = record.eligibility.settings
+    if (!record.differs(settings, institutions, complete)) return record
+    val known = record.cursor ?: record.eligibility.readFrom(null)
+    val before = known ?: now ?: return record
+    val unread = record.unread(settings, institutions, complete)
+    val begun = record.eligibility.begin(settings, institutions, before, unread)
+    return record.copy(
+        eligibility = if (now != null) begun.complete(now) else begun,
+        missed = if (known == null) record.missed.upTo(before) else record.missed,
+    )
+}
+
+/**
+ * [reconciled] with the links as they were [from], then the change to [settings] and the links [to].
+ * [last] stands for [now] if that cannot be read.
+ */
+internal fun ProcessingRecord.changedTo(
+    settings: ProcessingSettings,
+    from: Collection<Institution>,
+    complete: Boolean,
+    to: Collection<Institution>,
+    now: EventPosition?,
+    last: EventPosition?,
+): ProcessingRecord {
+    val repaired = reconciled(from, complete, now)
+    // What could not be repaired for want of any position must not pass as switched at the last one.
+    val nameless = repaired.cursor == null && repaired.eligibility.readFrom(null) == null &&
+        repaired.switchPending(from, complete)
+    return repaired.switched(settings, to, complete, if (nameless) null else now ?: last)
+}
+
+private fun Missed?.upTo(position: EventPosition): Missed = when {
+    this == null -> Missed(position)
+    // A search of the lifetime before has nothing left to find there.
+    until.lifetime != position.lifetime -> Missed(position, search?.let { EventPosition(position.lifetime, 0) })
+    else -> copy(until = if (position.seq > until.seq) position else until)
+}
 
 /** One batch of events in insertion order; [end] is where the next one starts. */
 internal fun ProcessingRecord.walked(seen: List<Seen>, end: EventPosition, existing: (String) -> Existing): Step {
@@ -78,7 +156,7 @@ internal fun ProcessingRecord.walked(seen: List<Seen>, end: EventPosition, exist
             val row = one.eventId?.let(existing)
             if (!eligibility.covers(one.position) || row == Existing.DECIDED) continue
             unread += Gap(one.position, one.eventId)
-            if (row == Existing.NONE) rows[one.eventId] = unreadable(one.position, byWalk = true)
+            if (row == Existing.NONE) rows[one.eventId] = unreadable(one.position, byWalk = missed == null)
             continue
         }
         val at = eligibility.atRecording(event.packageName, one.position)
@@ -89,7 +167,7 @@ internal fun ProcessingRecord.walked(seen: List<Seen>, end: EventPosition, exist
         val decision = Decision(
             at.eligible,
             at.uncertain,
-            byWalk = true,
+            byWalk = missed == null,
             position = one.position,
             earlier = recorded.earlier,
             marked = recorded.marked,
@@ -134,12 +212,14 @@ internal fun ProcessingRecord.searched(
 }
 
 /**
- * Another attempt at the unreadable event at [position]; [seen] is null if it was deleted. A readable
- * one is judged by its own position and counts as marked, because its place among the open keys is not
- * known. Without a gap its eligibility was lost with the settings, so it is uncertain.
+ * Another attempt at the unreadable event at [position], known as [eventId] if it has a row; [seen] is null
+ * if it was deleted. A readable one is judged by its own position and counts as marked, because its place
+ * among the open keys is not known. Without a gap its eligibility was lost with the settings, so it is
+ * uncertain.
  */
 internal fun ProcessingRecord.repaired(
     position: EventPosition,
+    eventId: String?,
     seen: Seen?,
     linked: Set<Source>,
     existing: (String) -> Existing,
@@ -148,14 +228,15 @@ internal fun ProcessingRecord.repaired(
     fun closed(rows: Map<String, Judged?> = emptyMap()) =
         Step(copy(gaps = gaps.filterNot { it.position == position }).pruned(), rows)
 
-    if (seen == null) return closed()
-    val id = seen.eventId
+    val id = seen?.eventId ?: eventId
     val row = id?.let(existing)
+    if (seen == null) return closed(if (row == Existing.UNREAD) mapOf(id to null) else emptyMap())
     if (row == Existing.DECIDED) return closed()
+    val proves = gap && missed == null
     val event = seen.event
     if (event == null || id == null) {
         val named = gaps.map { if (it.position == position) Gap(position, id) else it }
-        val rows = if (row == Existing.NONE) mapOf(id to unreadable(position, byWalk = gap)) else emptyMap()
+        val rows = if (row == Existing.NONE) mapOf(id to unreadable(position, byWalk = proves)) else emptyMap()
         return Step(copy(gaps = named), rows)
     }
     val recorded = eligibility.atRecording(event.packageName, position)
@@ -167,17 +248,19 @@ internal fun ProcessingRecord.repaired(
     if (gap && at.eligible.isEmpty() && at.uncertain.isEmpty()) {
         return closed(if (row == Existing.UNREAD) mapOf(id to null) else emptyMap())
     }
-    val decision = Decision(at.eligible, at.uncertain, byWalk = gap, position = position, marked = true)
+    val decision = Decision(at.eligible, at.uncertain, byWalk = proves, position = position, marked = true)
     return closed(mapOf(id to judged(event, decision)))
 }
 
 /**
  * The record that replaces a damaged one: Off. With a proven [boundary] what follows it up to [until]
- * is uncertain for every linked app; without one it is only noted as possibly missed. The open keys are
- * lost, so a post up to [time] may update an earlier one.
+ * is uncertain for every linked app; without one it is only noted as possibly missed, as it also is when
+ * the apps of some institution cannot be read. The open keys are lost, so a post up to [time] may update
+ * an earlier one.
  */
 internal fun resetRecord(
     institutions: Collection<Institution>,
+    complete: Boolean,
     boundary: EventPosition?,
     until: EventPosition,
     time: Long,
@@ -191,7 +274,7 @@ internal fun resetRecord(
         .complete(boundary)
         .begin(ProcessingSettings(), institutions, boundary)
         .complete(until)
-    return ProcessingRecord(eligibility, updates, cursor = boundary)
+    return ProcessingRecord(eligibility, updates, cursor = boundary, missed = if (complete) null else Missed(until))
 }
 
 private fun ProcessingRecord.pruned() =

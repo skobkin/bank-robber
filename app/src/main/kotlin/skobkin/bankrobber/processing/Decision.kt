@@ -17,7 +17,10 @@ data class Decision(
     val eligible: Set<InstitutionId> = emptySet(),
     /** Those of which that is not certain. */
     val uncertain: Set<InstitutionId> = emptySet(),
-    /** Made by the walk, not by the owner or a search. */
+    /**
+     * Made by the walk, not by the owner or a search, while nothing was noted as missed: then everything
+     * up to [position] was looked at, which is what a reset goes by.
+     */
     val byWalk: Boolean = false,
     val position: EventPosition? = null,
     val result: String? = null,

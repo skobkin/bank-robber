@@ -20,6 +20,8 @@ sealed interface ProcessingState {
         val switching: Boolean = false,
         /** Some notifications may not have been processed. */
         val missed: Boolean = false,
+        /** Unreadable events that have no ID, so no decision row and no count stands for them. */
+        val unreadableWithoutId: Int = 0,
         val counts: Map<DecisionState, Int> = emptyMap(),
     ) : ProcessingState
 }

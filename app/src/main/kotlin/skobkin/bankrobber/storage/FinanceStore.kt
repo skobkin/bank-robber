@@ -133,6 +133,7 @@ internal class FinanceStore(
                     stored.record.eligibility.settings,
                     switching = stored.record.eligibility.open,
                     missed = stored.record.missed != null,
+                    unreadableWithoutId = stored.record.gaps.count { it.eventId == null },
                     counts = decisionCounts(db),
                 )
             }
@@ -287,6 +288,8 @@ internal class FinanceStore(
         } catch (e: KeystoreUnavailableException) {
             throw e
         } catch (e: Exception) {
+            // Not known is not the same as none: a change of the catalog still has to look for it.
+            processingRecorded = true
             mutableProcessing.value = ProcessingState.Unavailable(problemOf(e))
         }
     }

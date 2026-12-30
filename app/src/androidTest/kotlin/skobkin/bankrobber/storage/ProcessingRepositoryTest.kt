@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventPosition
@@ -33,6 +35,7 @@ import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
 import java.io.File
 import java.util.UUID
+import javax.crypto.SecretKey
 
 @RunWith(AndroidJUnit4::class)
 class ProcessingRepositoryTest {
@@ -349,7 +352,7 @@ class ProcessingRepositoryTest {
     }
 
     @Test
-    fun aLinkThatNoPositionCouldBeNamedForStartsLater() = test {
+    fun aLinkThatNoPositionCouldBeNamedForStartsLaterAndTheOwnerIsTold() = test {
         val first = stocked()
         first.finance.update { it.unlinkPackage(bank, BANK_APP) }
         first.switch(on())
@@ -358,11 +361,408 @@ class ProcessingRepositoryTest {
         open.events.cold = true
         open.finance.update { it.linkPackage(bank, BANK_APP) }
         open.events.down = false
+        val between = open.record()
         assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
         assertTrue(open.processing.completeSwitch())
+        assertTrue(open.ready.missed)
         val next = open.record()
         open.drain()
         assertEquals(mapOf(next to DecisionState.WAITING), rows())
+        open.processing.lookForMissed()
+        open.drain()
+        assertEquals(mapOf(between to DecisionState.UNCERTAIN, next to DecisionState.WAITING), rows())
+    }
+
+    // Changes that were not switched
+
+    /** Bank and wallet on, one event walked, and [change] stored while the record could not be read. */
+    private suspend fun unswitched(change: (FinanceCatalog) -> FinanceCatalog): Pair<Open, String> {
+        val open = stocked()
+        open.switch(on(listOf(bank, wallet)))
+        val walked = open.record()
+        open.drain()
+        hideRecord()
+        open.finance.update(change)
+        showRecord()
+        return open to walked
+    }
+
+    private fun hideRecord() = database { it.execSQL("ALTER TABLE processing RENAME TO hidden") }
+
+    private fun showRecord() = database { it.execSQL("ALTER TABLE hidden RENAME TO processing") }
+
+    @Test
+    fun aLinkRemovedWithoutASwitchLeavesWhatFollowedTheCursorUncertain() = test {
+        val (open, walked) = unswitched { it.unlinkPackage(bank, BANK_APP) }
+        val after = open.record()
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        open.drain()
+        assertEquals(mapOf(walked to DecisionState.WAITING, after to DecisionState.UNCERTAIN), rows())
+        assertEquals(false, open.ready.missed)
+    }
+
+    @Test
+    fun aLinkAddedWithoutASwitchLosesNothing() = test {
+        val (open, walked) = unswitched { it.linkPackage(bank, "com.example.second") }
+        val after = open.record(event("com.example.second"))
+        open.drain()
+        assertEquals(mapOf(walked to DecisionState.WAITING, after to DecisionState.UNCERTAIN), rows())
+    }
+
+    @Test
+    fun aChangeOfSettingsRepairsFirst() = test {
+        val (open, walked) = unswitched { it.unlinkPackage(bank, BANK_APP) }
+        val after = open.record()
+        open.switch(on(listOf(bank, wallet)).copy(default = ProcessingMode.PREPARE))
+        open.drain()
+        assertEquals(mapOf(walked to DecisionState.WAITING, after to DecisionState.UNCERTAIN), rows())
+    }
+
+    @Test
+    fun aChangeOfTheCatalogRepairsFirst() = test {
+        val (open, walked) = unswitched { it.unlinkPackage(bank, BANK_APP) }
+        val after = open.record()
+        open.finance.update { it.linkPackage(wallet, "com.example.second") }
+        open.drain()
+        assertEquals(mapOf(walked to DecisionState.WAITING, after to DecisionState.UNCERTAIN), rows())
+    }
+
+    @Test
+    fun aRecordThatCouldNotBeReadAtFirstIsStillSwitched() = test {
+        val first = stocked()
+        first.switch(on())
+        val walked = first.record()
+        first.drain()
+        close(first)
+        opened -= first
+        hideRecord()
+        val open = open()
+        open.processing.open()
+        assertTrue(open.processing.state.value is ProcessingState.Unavailable)
+        showRecord()
+        open.finance.update { it.unlinkPackage(bank, BANK_APP) }
+        open.record()
+        open.drain()
+        assertEquals(mapOf(walked to DecisionState.WAITING), rows())
+    }
+
+    @Test
+    fun aBankThatCannotBeReadStaysOnUntilItIsSwitchedOff() = test {
+        val open = stocked()
+        open.switch(on(listOf(bank, wallet)))
+        database { it.execSQL("UPDATE institutions SET payload = x'0102' WHERE id = ?", arrayOf(bank.value)) }
+        open.finance.retry()
+        open.switch(on(listOf(bank, wallet)).copy(default = ProcessingMode.PREPARE))
+        assertTrue(open.processing.completeSwitch())
+        val kept = open.record()
+        open.drain()
+        open.switch(on(listOf(wallet)))
+        open.record()
+        open.drain()
+        assertEquals(mapOf(kept to DecisionState.WAITING), rows())
+        open.switch(on(listOf(wallet)).copy(paused = true))
+        assertTrue(open.ready.settings.paused)
+    }
+
+    // Damaged cells
+
+    private fun spoil(table: String, column: String, value: String, where: String = "1") =
+        database { it.execSQL("UPDATE $table SET $column = $value WHERE $where") }
+
+    @Test
+    fun aDecisionWithACellOfTheWrongTypeIsUnreadableAndTheWalkGoesOn() = test {
+        val open = stocked()
+        open.switch(on())
+        val first = open.record()
+        val second = open.record()
+        val third = open.record()
+        decide(first)
+        decide(second)
+        spoil("event_decisions", "revision", "x'00'", "event_id = '$first'")
+        spoil("event_decisions", "payload", "7", "event_id = '$second'")
+        open.drain()
+        assertEquals(DecisionLookup.Unreadable, open.processing.decision(first))
+        assertEquals(DecisionLookup.Unreadable, open.processing.decision(second))
+        assertEquals(
+            mapOf(first to DecisionState.DONE, second to DecisionState.DONE, third to DecisionState.WAITING),
+            rows(),
+        )
+    }
+
+    @Test
+    fun aResetPassesOverARowWithACellOfTheWrongType() = test {
+        val open = stocked()
+        open.switch(on())
+        val older = open.record()
+        open.drain()
+        val newest = open.record()
+        open.drain()
+        val unread = open.record()
+        spoil("event_decisions", "revision", "x'00'", "event_id = '$newest'")
+        spoil("processing", "revision", "x'00'")
+        val again = restart(open)
+        assertEquals(ProcessingState.Damaged, again.processing.state.value)
+        again.processing.resetToOff()
+        again.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[unread])
+        assertEquals(DecisionState.WAITING, rows()[older])
+    }
+
+    @Test
+    fun aRecordWithAnIntegerForAPayloadIsDamaged() = test {
+        val open = stocked()
+        open.switch(on())
+        spoil("processing", "payload", "7")
+        val again = restart(open)
+        assertEquals(ProcessingState.Damaged, again.processing.state.value)
+        again.processing.resetToOff()
+        assertEquals(ProcessingSettings(), again.ready.settings)
+    }
+
+    @Test
+    fun aSpoiledProblemRowDoesNotKeepTheOthersFromBeingTriedAgain() = test {
+        val open = stocked()
+        open.switch(on())
+        val spoiled = open.record()
+        val other = open.record()
+        val repairs = listOf(damageEvent(spoiled), damageEvent(other))
+        open.drain()
+        repairs.forEach { it() }
+        spoil("event_decisions", "revision", "x'00'", "event_id = '$spoiled'")
+        assertTrue(open.processing.retryUnreadable())
+        assertEquals(mapOf(spoiled to DecisionState.PROBLEM, other to DecisionState.WAITING), rows())
+    }
+
+    // The position before a switch
+
+    /**
+     * Runs [switch] with the history cleared twice and the newer one walked between the position it
+     * reads first and its commit, as far as the lock allows that.
+     */
+    private suspend fun Open.switchOverClearedHistory(switch: ProcessingSettings) = coroutineScope {
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        events.afterPosition = {
+            events.afterPosition = {}
+            reached.complete(Unit)
+            withTimeoutOrNull(5_000) { release.await() }
+        }
+        events.deleteAll()
+        val switching = async(Dispatchers.Default) { switch(switch) }
+        reached.await()
+        events.deleteAll()
+        val walking = async(Dispatchers.Default) { processing.walk() }
+        withTimeoutOrNull(1_000) { walking.await() }
+        release.complete(Unit)
+        awaitAll(switching, walking)
+    }
+
+    @Test
+    fun aHistoryClearedWhileSwitchingOffLeavesNothingWaiting() = test {
+        val open = stocked()
+        open.switch(on())
+        open.record()
+        open.drain()
+        database { it.execSQL("DELETE FROM event_decisions") }
+        open.switchOverClearedHistory(ProcessingSettings())
+        repeat(3) { open.record() }
+        open.drain()
+        assertTrue(rows().values.none { it == DecisionState.WAITING })
+    }
+
+    @Test
+    fun aHistoryClearedWhileSwitchingOnStillGivesLaterEventsRows() = test {
+        val open = stocked()
+        open.switch(on(listOf(wallet)))
+        open.record(event(WALLET_APP))
+        open.drain()
+        open.switchOverClearedHistory(on(listOf(bank, wallet)))
+        val later = open.record()
+        open.drain()
+        assertEquals(DecisionState.WAITING, rows()[later])
+    }
+
+    @Test
+    fun aWalkDropsTheAnswerAboutAHistoryThatASwitchHasSinceMovedPast() = test {
+        val open = stocked()
+        open.switch(on())
+        open.record()
+        open.drain()
+        open.events.deleteAll()
+        val answered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        open.events.afterRead = {
+            open.events.afterRead = {}
+            answered.complete(Unit)
+            release.await()
+        }
+        coroutineScope {
+            val walking = async(Dispatchers.Default) { open.processing.walk() }
+            answered.await()
+            open.events.deleteAll()
+            open.switch(on(listOf(bank, wallet)))
+            val stored = recordRows()
+            release.complete(Unit)
+            assertEquals(Walk.MORE, walking.await())
+            assertEquals("notes nothing older", stored, recordRows())
+        }
+    }
+
+    // What is shown
+
+    @Test
+    fun unreadableEventsWithoutAnIdAreCounted() = test {
+        val open = stocked()
+        open.switch(on())
+        val id = open.record()
+        val repair = damageEvent(id, loseId = true)
+        open.drain()
+        assertEquals(1, open.ready.unreadableWithoutId)
+        repair()
+        assertTrue(open.processing.retryUnreadable())
+        assertEquals(0, open.ready.unreadableWithoutId)
+    }
+
+    @Test
+    fun rowsWalkedWhileSomeAreMissedDoNotProveAnything() = test {
+        val open = stocked()
+        open.switch(on())
+        damageRecord()
+        val again = restart(open)
+        again.processing.resetToOff()
+        again.switch(on())
+        val id = again.record()
+        again.drain()
+        assertEquals(false, again.found(id).decision.byWalk)
+        damageRecord()
+        val later = restart(again)
+        later.processing.resetToOff()
+        assertTrue(later.ready.missed)
+    }
+
+    @Test
+    fun aResetWithABankThatCannotBeReadSaysThatSomeMayBeMissed() = test {
+        val open = stocked()
+        open.switch(on(listOf(bank, wallet)))
+        open.record()
+        open.drain()
+        database { it.execSQL("UPDATE institutions SET payload = x'0102' WHERE id = ?", arrayOf(bank.value)) }
+        damageRecord()
+        val again = restart(open)
+        again.processing.resetToOff()
+        assertTrue(again.ready.missed)
+    }
+
+    @Test
+    fun aDeletedEventTakesItsPlaceholderAlongAlsoWithAHistoryMadeAnew() = test {
+        val open = stocked()
+        open.switch(on())
+        val deleted = open.record()
+        val cleared = open.record()
+        damageEvent(deleted)
+        damageEvent(cleared)
+        open.drain()
+        open.events.delete(deleted)
+        assertTrue(open.processing.retryUnreadable())
+        assertEquals(mapOf(cleared to DecisionState.PROBLEM), rows())
+        open.events.deleteAll()
+        open.record()
+        open.drain()
+        assertTrue(open.processing.retryUnreadable())
+        assertNull(rows()[cleared])
+    }
+
+    @Test
+    fun aKeyThatFailsDuringACatalogChangeMakesFinanceUnavailable() = test {
+        val source = BreakingKeys()
+        val open = open(source)
+        open.finance.update { it.addInstitution(bank, "Demo Bank", null).linkPackage(bank, BANK_APP) }
+        open.switch(on())
+        source.broken = true
+        assertTrue(runCatching { open.finance.update { it.unlinkPackage(bank, BANK_APP) } }.isFailure)
+        assertTrue(open.finance.state.value is FinanceState.Unavailable)
+    }
+
+    /** A software key that stops working, also in a cipher that is cached. */
+    private class BreakingKeys : KeySource {
+        @Volatile var broken = false
+
+        private val key = object : SecretKey {
+            override fun getAlgorithm() = "AES"
+
+            override fun getFormat() = "RAW"
+
+            // Not a length AES has.
+            override fun getEncoded() = ByteArray(if (broken) 7 else 32)
+        }
+
+        override fun find(): SecretKey = key
+
+        override fun create(): SecretKey = key
+
+        override fun delete() = Unit
+    }
+
+    @Test
+    fun aResetGivesTheLockBackAndWritesOnlyOnce() = test {
+        val open = stocked()
+        open.switch(on())
+        damageRecord()
+        val again = restart(open)
+        repeat(120) { decide(UUID.randomUUID().toString()) }
+        coroutineScope {
+            var other: Deferred<Unit>? = null
+            again.events.afterPosition = {
+                again.events.afterPosition = {}
+                other = async(Dispatchers.Default) {
+                    again.finance.update { it.linkPackage(bank, "com.example.second") }
+                }
+                assertNull(withTimeoutOrNull(500) { other!!.await() })
+            }
+            // Whether the catalog change was through, seen at each commit: the reset commits last.
+            val linked = mutableListOf<Boolean>()
+            beforeCommit = {
+                val catalog = (again.finance.state.value as FinanceState.Ready).catalog
+                linked += "com.example.second" in catalog.institutions.getValue(bank).packages
+            }
+            again.processing.resetToOff()
+            other!!.await()
+            beforeCommit = {}
+            assertEquals("the catalog change did not wait for the reset", listOf(false, true), linked)
+        }
+        val before = commits
+        damageRecord()
+        coroutineScope { List(2) { async(Dispatchers.Default) { again.processing.resetToOff() } }.awaitAll() }
+        assertEquals(before + 1, commits)
+    }
+
+    // Kills while a switch is open
+
+    private suspend fun killedWhileSwitching(change: suspend (Open) -> Unit) {
+        val first = stocked()
+        first.switch(on())
+        val before = first.record()
+        faults[commits + 1] = Fault.DIES_AFTERWARDS
+        assertTrue(runCatching { change(first) }.exceptionOrNull() is Killed)
+        val between = first.record()
+        val open = restart(first)
+        open.drain()
+        assertEquals(mapOf(before to DecisionState.WAITING, between to DecisionState.UNCERTAIN), rows())
+    }
+
+    @Test
+    fun aKillWhileSwitchingOffLeavesWhatFollowedUncertain() = test {
+        killedWhileSwitching { it.switch(ProcessingSettings()) }
+    }
+
+    @Test
+    fun aKillWhilePausingLeavesWhatFollowedUncertain() = test {
+        killedWhileSwitching { it.switch(on().copy(paused = true)) }
+    }
+
+    @Test
+    fun aKillWhileArchivingLeavesWhatFollowedUncertain() = test {
+        killedWhileSwitching { open -> open.finance.update { it.setInstitutionArchived(bank, true) } }
     }
 
     @Test
@@ -432,12 +832,13 @@ class ProcessingRepositoryTest {
         open.switch(ProcessingSettings())
         assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
         open.events.down = false
-        repeat(2) { open.record() }
         // What was recorded between the Off and the recovery is not certain.
+        val during = List(2) { open.record() }
         open.drain()
-        val rows = rows()
-        assertEquals(List(3) { DecisionState.WAITING }, backlog.map { rows[it] })
-        assertTrue(rows.filterKeys { it !in backlog }.values.all { it == DecisionState.UNCERTAIN })
+        assertEquals(
+            backlog.associateWith { DecisionState.WAITING } + during.associateWith { DecisionState.UNCERTAIN },
+            rows(),
+        )
         val later = open.record()
         open.drain()
         assertNull(rows()[later])
@@ -1004,7 +1405,8 @@ class ProcessingRepositoryTest {
             awaitAll(on, off)
             open.events.afterPosition = {}
             open.drain()
-            assertEquals(mapOf(between to DecisionState.UNCERTAIN), rows())
+            // Recorded before the Off was stored, so the bank was on.
+            assertEquals(mapOf(between to DecisionState.WAITING), rows())
         }
     }
 

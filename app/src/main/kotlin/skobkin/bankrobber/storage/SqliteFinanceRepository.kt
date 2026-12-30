@@ -4,11 +4,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.finance.Account
@@ -23,9 +22,8 @@ import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.RuleViolation
 import skobkin.bankrobber.finance.Violation
-import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.LosslessJson
-import skobkin.bankrobber.processing.switched
+import skobkin.bankrobber.processing.changedTo
 import java.io.File
 import javax.crypto.AEADBadTagException
 
@@ -53,41 +51,51 @@ class SqliteFinanceRepository internal constructor(
 
     override suspend fun open() = store.open()
 
-    // Not cancellable as a whole: a cancel between its steps must not drop an accepted change.
-    override suspend fun update(transform: (FinanceCatalog) -> FinanceCatalog) = withContext(NonCancellable) {
-        store.open()
-        // A change of links or of the archive switches banks on and off. The position before it is read
-        // ahead of the lock, and only when there is a record of processing to switch in.
-        val before = events?.takeIf { store.processingRecorded }?.let { it.position() ?: it.lastKnown() }
-        store.locked {
-            val current = store.ready()
-            if (current.readOnly) throw ReadOnlyCatalogException()
-            val catalog = transform(current.catalog)
-            if (catalog != current.catalog) {
-                completeEarlierSwitch()
-                val switched = store.reloadingOnFailure {
-                    writing { requireUnused(store.database(), current.catalog, catalog) }
-                    save(current.catalog, catalog, before)
-                }
-                store.publish(catalog)
-                store.changed()
-                if (switched != null && events != null) store.completeSwitch(commit, events, switched)
+    override suspend fun update(transform: (FinanceCatalog) -> FinanceCatalog) = store.locked {
+        val current = store.ready()
+        if (current.readOnly) throw ReadOnlyCatalogException()
+        val catalog = transform(current.catalog)
+        if (catalog != current.catalog) {
+            val switched = store.reloadingOnFailure {
+                writing { requireUnused(store.database(), current.catalog, catalog) }
+                save(current.catalog, catalog)
             }
+            store.publish(catalog)
+            store.changed()
+            if (switched != null && events != null) store.completeSwitch(commit, events, switched)
         }
     }
 
-    private suspend fun completeEarlierSwitch() {
-        if (events == null || !store.processingRecorded) return
-        val stored = store.readProcessing(store.database())
-        if (stored is StoredProcessing.Stored) store.completeSwitch(commit, events, stored)
-    }
-
-    /** What the change to [catalog] switches, null if nothing. A damaged record is left alone. */
-    private suspend fun switchFor(db: SQLiteDatabase, catalog: FinanceCatalog, before: EventPosition?): Switch? {
+    /**
+     * What the change of the catalog switches in the processing record, null if nothing. A change of links
+     * or of the archive switches banks on and off; a switch that was not made is made up for first. A record
+     * that is damaged, or that the database does not give, is left alone: it does not keep the catalog
+     * from changing.
+     */
+    private suspend fun switchFor(db: SQLiteDatabase, old: FinanceCatalog, new: FinanceCatalog): Switch? {
         if (!store.processingRecorded) return null
-        val stored = store.readProcessing(db) as? StoredProcessing.Stored ?: return null
-        val settings = stored.record.eligibility.settings
-        val next = stored.record.switched(settings, catalog.institutions.values, before)
+        val found = try {
+            store.readProcessing(db)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: KeyLostException) {
+            throw e
+        } catch (e: KeystoreUnavailableException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val stored = found as? StoredProcessing.Stored ?: return null
+        val next = stored.record.changedTo(
+            stored.record.eligibility.settings,
+            old.institutions.values,
+            // A catalog with records missing is not changed.
+            true,
+            new.institutions.values,
+            // Read here, directly before the commit.
+            events?.position(),
+            events?.lastKnown(),
+        )
         if (next == stored.record) return null
         val switched = StoredProcessing.Stored(stored.revision + 1, next)
         return Switch(switched, store.sealedRecord(db, switched.revision, next))
@@ -152,11 +160,7 @@ class SqliteFinanceRepository internal constructor(
     }
 
     /** Returns the processing record if the change switched something in it. */
-    private suspend fun save(
-        old: FinanceCatalog,
-        new: FinanceCatalog,
-        before: EventPosition?,
-    ): StoredProcessing.Stored? {
+    private suspend fun save(old: FinanceCatalog, new: FinanceCatalog): StoredProcessing.Stored? {
         val db = store.database()
         // In the order in which they have to be written: what is referred to comes first.
         val currencies = changes(
@@ -188,7 +192,7 @@ class SqliteFinanceRepository internal constructor(
         }
         val changes = currencies + institutions + accounts + cards
         if (changes.isNotEmpty()) store.seal(db) { encrypt(it, changes) }
-        val switch = switchFor(db, new, before)
+        val switch = switchFor(db, old, new)
         commit(db) {
             write(db, old, new, changes)
             switch?.let { db.putRecord(it.values) }

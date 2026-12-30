@@ -15,6 +15,9 @@ data class ProcessingSettings(
     val institutions: Map<InstitutionId, ProcessingMode> = emptyMap(),
     val paused: Boolean = false,
 ) {
+    /** Whether [id] is on, whatever is linked to it. */
+    fun prepares(id: InstitutionId): Boolean = !paused && (institutions[id] ?: default) == ProcessingMode.PREPARE
+
     /** What is on: the linked apps of the active institutions that prepare. */
     fun sources(catalog: Collection<Institution>): Set<Source> = if (paused) {
         emptySet()
@@ -92,15 +95,17 @@ data class Eligibility(
 
     /**
      * Applies new settings or links: every source that turns on or off gets an open boundary. Over an
-     * open one of the same source, the earlier [before] is kept.
+     * open one of the same source, the earlier [before] is kept. [unread] are sources that stay on
+     * although their institution is not among [institutions].
      */
     fun begin(
         settings: ProcessingSettings,
         institutions: Collection<Institution>,
         before: EventPosition,
+        unread: Set<Source> = emptySet(),
     ): Eligibility {
         val state = noted(before.lifetime)
-        val on = settings.sources(institutions)
+        val on = settings.sources(institutions) + unread
         val current = spans.filter { it.end == null }.mapTo(mutableSetOf()) { it.source }
         val ended = spans.map {
             if (it.end != null || it.source in on) {

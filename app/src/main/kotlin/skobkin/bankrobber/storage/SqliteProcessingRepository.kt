@@ -6,7 +6,6 @@ import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import skobkin.bankrobber.model.EventPosition
@@ -18,23 +17,27 @@ import skobkin.bankrobber.processing.ProcessingRecord
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.processing.Seen
 import skobkin.bankrobber.processing.Step
+import skobkin.bankrobber.processing.changedTo
 import skobkin.bankrobber.processing.enteredLifetime
 import skobkin.bankrobber.processing.linkedSources
+import skobkin.bankrobber.processing.reconciled
 import skobkin.bankrobber.processing.repaired
 import skobkin.bankrobber.processing.resetRecord
 import skobkin.bankrobber.processing.searched
 import skobkin.bankrobber.processing.switchPending
-import skobkin.bankrobber.processing.switched
 import skobkin.bankrobber.processing.walked
 import java.io.File
+
+/** The most rows that a reset decrypts in one hold of the lock. */
+private const val CHUNK = 50
 
 /** The first version of the database that has the tables of processing. */
 private const val PROCESSING_VERSION = 4
 
 /**
  * The record of background processing and the decisions about events, on the database of the
- * [FinanceStore]. Positions are read from [events] under the lock of the store or before it is taken,
- * never the other way round.
+ * [FinanceStore]. A position that a commit depends on is read from [events] under the lock of the store,
+ * directly before it.
  */
 class SqliteProcessingRepository internal constructor(
     private val store: FinanceStore,
@@ -46,46 +49,42 @@ class SqliteProcessingRepository internal constructor(
 
     override suspend fun open() = store.open()
 
-    // Not cancellable as a whole, as a change of the catalog is not.
-    override suspend fun change(transform: (ProcessingSettings) -> ProcessingSettings) = withContext(NonCancellable) {
+    override suspend fun change(transform: (ProcessingSettings) -> ProcessingSettings) = locked { db ->
+        val catalog = store.ready()
+        val institutions = catalog.catalog.institutions.values
+        val stored = when (val found = read(db)) {
+            is StoredProcessing.Damaged -> throw DamagedProcessingException()
+            StoredProcessing.None -> StoredProcessing.Stored(found.revision, ProcessingRecord())
+            is StoredProcessing.Stored -> found
+        }
+        // Read here, directly before the commit: no other switch or walk can come between the two.
         val position = events.position()
-        val before = position ?: events.lastKnown()
-        locked { db ->
-            val institutions = store.ready().catalog.institutions.values
-            val found = when (val stored = read(db)) {
-                is StoredProcessing.Damaged -> throw DamagedProcessingException()
-                StoredProcessing.None -> StoredProcessing.Stored(stored.revision, ProcessingRecord())
-                is StoredProcessing.Stored -> stored
-            }
-            val stored = store.completeSwitch(commit, events, found)
-            val record = stored.record
-            val old = record.eligibility.settings
-            val settings = transform(old)
-            val turnsOn = (settings.sources(institutions) - old.sources(institutions)).isNotEmpty()
-            if (turnsOn && (position == null || record.eligibility.open)) throw EventsUnavailableException()
-            val next = record.switched(settings, institutions, before)
-            if (next != record) {
-                store.completeSwitch(commit, events, store.writeProcessing(commit, stored, next))
-            }
+        val old = stored.record.eligibility.settings
+        val settings = transform(old)
+        // An open switch is completed with this position too, so without one nothing may be turned on.
+        val turnsOn = (settings.sources(institutions) - old.sources(institutions)).isNotEmpty()
+        if (turnsOn && position == null) throw EventsUnavailableException()
+        val next = stored.record.changedTo(
+            settings,
+            institutions,
+            !catalog.readOnly,
+            institutions,
+            position,
+            events.lastKnown(),
+        )
+        if (next != stored.record) {
+            store.completeSwitch(commit, events, store.writeProcessing(commit, stored, next))
         }
     }
 
     override suspend fun completeSwitch(): Boolean = orElse(false) {
         locked { db ->
-            val found = read(db) as? StoredProcessing.Stored ?: return@locked true
-            var stored = store.completeSwitch(commit, events, found)
+            val stored = read(db) as? StoredProcessing.Stored ?: return@locked true
             val catalog = store.ready()
             val institutions = catalog.catalog.institutions.values
-            // A link that no position could be named for has no span yet.
-            if (!stored.record.eligibility.open && pending(stored.record, catalog)) {
-                val position = events.position()
-                if (position != null) {
-                    val begun = stored.record.switched(stored.record.eligibility.settings, institutions, position)
-                    val next = begun.copy(eligibility = begun.eligibility.complete(position))
-                    stored = store.writeProcessing(commit, stored, next)
-                }
-            }
-            !pending(stored.record, catalog)
+            val next = stored.record.reconciled(institutions, !catalog.readOnly, events.position())
+            if (next != stored.record) store.writeProcessing(commit, stored, next)
+            !pending(next, catalog)
         }
     }
 
@@ -98,13 +97,28 @@ class SqliteProcessingRepository internal constructor(
 
     override suspend fun retryUnreadable(): Boolean = orElse(false) { repair() }
 
-    override suspend fun resetToOff() = locked { db ->
-        val stored = read(db) as? StoredProcessing.Damaged ?: return@locked
-        val position = events.position() ?: throw EventsUnavailableException()
-        val institutions = store.ready().catalog.institutions.values
-        val record = resetRecord(institutions, provenBoundary(db, position.lifetime), position, now())
-        store.writeProcessing(commit, stored, record)
-        Unit
+    override suspend fun resetToOff() {
+        var lifetime = ""
+        val rows = locked { db ->
+            if (read(db) !is StoredProcessing.Damaged) return@locked null
+            lifetime = (events.position() ?: throw EventsUnavailableException()).lifetime
+            decisionIds(db)
+        } ?: return
+        val boundary = provenBoundary(rows, lifetime)
+        locked { db ->
+            val stored = read(db) as? StoredProcessing.Damaged ?: return@locked
+            val position = events.position() ?: throw EventsUnavailableException()
+            val catalog = store.ready()
+            val record = resetRecord(
+                catalog.catalog.institutions.values,
+                !catalog.readOnly,
+                // A history made anew meanwhile has nothing that the boundary would be about.
+                boundary?.takeIf { it.lifetime == position.lifetime },
+                position,
+                now(),
+            )
+            store.writeProcessing(commit, stored, record)
+        }
     }
 
     override suspend fun lookForMissed() = changeRecord { record ->
@@ -118,11 +132,13 @@ class SqliteProcessingRepository internal constructor(
     private suspend fun follow(limit: Int): Walk? {
         var cursor: EventPosition? = null
         var from: EventPosition? = null
+        var lifetimes = emptyList<String>()
         val early = locked { db ->
             val record = recordOf(db) ?: return@locked Walk.NOTHING
             if (pending(record, store.ready())) return@locked Walk.SWITCH_OPEN
             cursor = record.cursor
             from = record.eligibility.readFrom(record.cursor)
+            lifetimes = record.eligibility.lifetimes
             null
         }
         if (early != null) return early
@@ -137,6 +153,8 @@ class SqliteProcessingRepository internal constructor(
             if (record.cursor != cursor || record.eligibility.readFrom(record.cursor) != start) return@locked Walk.MORE
             when (read) {
                 is EventRead.OtherLifetime -> {
+                    // A switch noted a lifetime meanwhile: the one of this answer may be older than that.
+                    if (record.eligibility.lifetimes != lifetimes) return@locked Walk.MORE
                     write(stored, Step(record.enteredLifetime(read.lifetime)))
                     Walk.MORE
                 }
@@ -182,19 +200,24 @@ class SqliteProcessingRepository internal constructor(
         }
     }
 
-    /** The unreadable events: those of the gaps, and those whose gap went with damaged settings. */
+    /** The unreadable events: those of the gaps, and those whose gap went, with damaged settings or a lifetime. */
     private suspend fun repair(): Boolean {
-        val positions = locked { db ->
-            val gaps = recordOf(db)?.gaps?.map { it.position } ?: return@locked emptyList()
-            val rows = decisionIds(db, DecisionState.PROBLEM).mapNotNull { placeholder(store.readDecision(db, it)) }
-            (gaps + rows.mapNotNull { it.position }).distinct()
-        }
-        val found = positions.map { position ->
-            when (val read = events.after(position.copy(seq = position.seq - 1), 1)) {
-                EventRead.Unavailable -> return false
-                is EventRead.OtherLifetime -> position to null
-                is EventRead.Batch -> position to seen(read).firstOrNull { it.position == position }
+        val candidates = locked { db ->
+            val gaps = recordOf(db)?.gaps ?: return@locked emptyMap()
+            val positions = mutableMapOf<EventPosition, String?>()
+            for (id in decisionIds(db, DecisionState.PROBLEM)) {
+                placeholder(store.readDecision(db, id))?.position?.let { positions[it] = id }
             }
+            for (gap in gaps) positions[gap.position] = gap.eventId ?: positions[gap.position]
+            positions
+        }
+        val found = candidates.map { (position, id) ->
+            val seen = when (val read = events.after(position.copy(seq = position.seq - 1), 1)) {
+                EventRead.Unavailable -> return false
+                is EventRead.OtherLifetime -> null
+                is EventRead.Batch -> seen(read).firstOrNull { it.position == position }
+            }
+            Triple(position, id, seen)
         }
         if (found.isEmpty()) return true
         locked { db ->
@@ -202,12 +225,12 @@ class SqliteProcessingRepository internal constructor(
             val linked = linkedSources(store.ready().catalog.institutions.values)
             var record = stored.record
             val rows = mutableMapOf<String, Judged?>()
-            for ((position, one) in found) {
-                val id = one?.eventId
+            for ((position, known, one) in found) {
+                val id = one?.eventId ?: known
                 val row = id?.let { existingOf(store.readDecision(db, it)) }
                 // Another attempt may have dealt with it meanwhile.
                 if (record.gaps.none { it.position == position } && row != Existing.UNREAD) continue
-                val step = record.repaired(position, one, linked) { checkNotNull(row) }
+                val step = record.repaired(position, known, one, linked) { checkNotNull(row) }
                 record = step.record
                 rows += step.rows
             }
@@ -216,11 +239,20 @@ class SqliteProcessingRepository internal constructor(
         return true
     }
 
-    /** The place of the newest row that the walk made in this lifetime: all up to it was looked at. */
-    private suspend fun provenBoundary(db: SQLiteDatabase, lifetime: String): EventPosition? {
-        for (eventId in decisionIds(db)) {
-            val decision = (store.readDecision(db, eventId) as? DecisionLookup.Found)?.decision ?: continue
-            if (decision.byWalk && decision.position?.lifetime == lifetime) return decision.position
+    /**
+     * The place of the newest row that the walk made in this lifetime: all up to it was looked at. The lock
+     * is given back between chunks of the rows, which are [newest] first.
+     */
+    private suspend fun provenBoundary(newest: List<String>, lifetime: String): EventPosition? {
+        for (chunk in newest.chunked(CHUNK)) {
+            val found = locked { db ->
+                chunk.firstNotNullOfOrNull { eventId ->
+                    (store.readDecision(db, eventId) as? DecisionLookup.Found)?.decision
+                        ?.takeIf { it.byWalk && it.position?.lifetime == lifetime }
+                        ?.position
+                }
+            }
+            if (found != null) return found
         }
         return null
     }
@@ -246,10 +278,8 @@ class SqliteProcessingRepository internal constructor(
     private suspend fun recordOf(db: SQLiteDatabase): ProcessingRecord? =
         (read(db) as? StoredProcessing.Stored)?.record
 
-    /** What is switched on differs from the spans. With records missing, the catalog cannot tell that. */
     private fun pending(record: ProcessingRecord, catalog: FinanceState.Ready): Boolean =
-        record.eligibility.open ||
-            (!catalog.readOnly && record.switchPending(catalog.catalog.institutions.values))
+        record.switchPending(catalog.catalog.institutions.values, !catalog.readOnly)
 
     private fun seen(batch: EventRead.Batch): List<Seen> = batch.rows.map { row ->
         val position = EventPosition(batch.end.lifetime, row.seq)

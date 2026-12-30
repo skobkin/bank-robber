@@ -52,47 +52,47 @@ class ProcessingRecordTest {
 
     /** A on from behind 10, with the cursor there. */
     private fun started() =
-        ProcessingRecord().switched(on(), banks, at(10)).let {
+        ProcessingRecord().switched(on(), banks, true, at(10)).let {
             it.copy(eligibility = it.eligibility.complete(at(10)), cursor = at(10))
         }
 
     @Test
     fun aSwitchThatChangesNothingLeavesTheRecordAsItIs() {
         val record = started()
-        assertEquals(record, record.switched(on(), banks, at(20)))
-        assertEquals(ProcessingRecord(), ProcessingRecord().switched(ProcessingSettings(), banks, at(20)))
+        assertEquals(record, record.switched(on(), banks, true, at(20)))
+        assertEquals(ProcessingRecord(), ProcessingRecord().switched(ProcessingSettings(), banks, true, at(20)))
     }
 
     @Test
     fun settingsThatTurnNothingOnOrOffAreStillKept() {
         val paused = ProcessingSettings(paused = true)
-        val record = ProcessingRecord().switched(paused, banks, null)
+        val record = ProcessingRecord().switched(paused, banks, true, null)
         assertEquals(paused, record.eligibility.settings)
         assertTrue(record.eligibility.spans.isEmpty())
     }
 
     @Test
     fun withoutAPositionTheCursorOrElseTheFirstStartStandsForIt() {
-        val off = started().switched(ProcessingSettings(), banks, null)
+        val off = started().switched(ProcessingSettings(), banks, true, null)
         assertEquals(at(10), off.eligibility.spans.single().end?.before)
-        val beforeTheWalk = started().copy(cursor = null).switched(ProcessingSettings(), banks, null)
+        val beforeTheWalk = started().copy(cursor = null).switched(ProcessingSettings(), banks, true, null)
         assertEquals(at(10), beforeTheWalk.eligibility.spans.single().end?.before)
     }
 
     @Test
     fun aSwitchThatCannotNameAnyPositionMakesNoSpan() {
-        val record = ProcessingRecord().switched(on(), banks, null)
+        val record = ProcessingRecord().switched(on(), banks, true, null)
         assertEquals(on(), record.eligibility.settings)
         assertTrue(record.eligibility.spans.isEmpty())
-        assertTrue(record.switchPending(banks))
+        assertTrue(record.switchPending(banks, true))
     }
 
     @Test
     fun aSwitchIsPendingWhileItIsOpenOrTheSpansDifferFromWhatIsOn() {
-        assertFalse(ProcessingRecord().switchPending(banks))
-        assertFalse(started().switchPending(banks))
-        assertTrue(ProcessingRecord().switched(on(), banks, at(10)).switchPending(banks))
-        assertTrue(started().switchPending(listOf(banks[0].copy(packages = emptySet()), banks[1])))
+        assertFalse(ProcessingRecord().switchPending(banks, true))
+        assertFalse(started().switchPending(banks, true))
+        assertTrue(ProcessingRecord().switched(on(), banks, true, at(10)).switchPending(banks, true))
+        assertTrue(started().switchPending(listOf(banks[0].copy(packages = emptySet()), banks[1]), true))
     }
 
     @Test
@@ -112,7 +112,7 @@ class ProcessingRecordTest {
 
     @Test
     fun anEventOfAnUnclearSwitchIsUncertain() {
-        val record = ProcessingRecord().switched(on(), banks, at(10))
+        val record = ProcessingRecord().switched(on(), banks, true, at(10))
             .let { it.copy(eligibility = it.eligibility.complete(at(12)), cursor = at(10)) }
         val row = record.walked(listOf(seen(event(11), 11)), at(11), none).rows.getValue(id(11))!!
         assertEquals(DecisionState.UNCERTAIN, row.state)
@@ -168,9 +168,9 @@ class ProcessingRecordTest {
     @Test
     fun aRepairedEventIsJudgedByItsOwnPositionAndCountsAsMarked() {
         val gap = started().walked(listOf(unread(11)), at(11), none).record
-        val off = gap.switched(ProcessingSettings(), banks, at(20))
+        val off = gap.switched(ProcessingSettings(), banks, true, at(20))
             .let { it.copy(eligibility = it.eligibility.complete(at(20))) }
-        val step = off.repaired(at(11), seen(event(11), 11), emptySet()) { Existing.UNREAD }
+        val step = off.repaired(at(11), id(11), seen(event(11), 11), emptySet()) { Existing.UNREAD }
         val row = step.rows.getValue(id(11))!!
         assertEquals(DecisionState.WAITING, row.state)
         assertEquals(setOf(a), row.decision.eligible)
@@ -181,21 +181,21 @@ class ProcessingRecordTest {
     @Test
     fun aRepairedEventOfNoBankLosesItsPlaceholder() {
         val gap = started().walked(listOf(unread(11)), at(11), none).record
-        val step = gap.repaired(at(11), seen(event(11, other), 11), emptySet()) { Existing.UNREAD }
+        val step = gap.repaired(at(11), id(11), seen(event(11, other), 11), emptySet()) { Existing.UNREAD }
         assertEquals(mapOf<String, Judged?>(id(11) to null), step.rows)
     }
 
     @Test
     fun aRepairedEventWhoseGapWasLostIsUncertain() {
-        val step = started().repaired(at(11), seen(event(11), 11), linkedSources(banks)) { Existing.UNREAD }
+        val step = started().repaired(at(11), id(11), seen(event(11), 11), linkedSources(banks)) { Existing.UNREAD }
         assertEquals(DecisionState.UNCERTAIN, step.rows.getValue(id(11))!!.state)
     }
 
     @Test
     fun aGapOfADeletedOrStillUnreadableEventIsHandled() {
         val gap = started().walked(listOf(unread(11, null)), at(11), none).record
-        assertTrue(gap.repaired(at(11), null, emptySet(), none).record.gaps.isEmpty())
-        val named = gap.repaired(at(11), unread(11), emptySet(), none)
+        assertTrue(gap.repaired(at(11), null, null, emptySet(), none).record.gaps.isEmpty())
+        val named = gap.repaired(at(11), null, unread(11), emptySet(), none)
         assertEquals(listOf(Gap(at(11), id(11))), named.record.gaps)
         assertEquals(DecisionState.PROBLEM, named.rows.getValue(id(11))!!.state)
     }
@@ -203,7 +203,7 @@ class ProcessingRecordTest {
     @Test
     fun aDecidedEventOnlyLosesItsGap() {
         val gap = started().walked(listOf(unread(11)), at(11), none).record
-        val step = gap.repaired(at(11), seen(event(11), 11), emptySet()) { Existing.DECIDED }
+        val step = gap.repaired(at(11), id(11), seen(event(11), 11), emptySet()) { Existing.DECIDED }
         assertTrue(step.rows.isEmpty())
         assertTrue(step.record.gaps.isEmpty())
     }
@@ -211,11 +211,11 @@ class ProcessingRecordTest {
     @Test
     fun aSpanIsKeptAsLongAsAGapLiesInIt() {
         val gap = started().walked(listOf(unread(11)), at(11), none).record
-        val off = gap.switched(ProcessingSettings(), banks, at(12))
+        val off = gap.switched(ProcessingSettings(), banks, true, at(12))
             .let { it.copy(eligibility = it.eligibility.complete(at(12))) }
         val passed = off.walked(listOf(seen(event(13), 13)), at(13), none).record
         assertEquals(1, passed.eligibility.spans.size)
-        val repaired = passed.repaired(at(11), seen(event(11), 11), emptySet()) { Existing.UNREAD }.record
+        val repaired = passed.repaired(at(11), id(11), seen(event(11), 11), emptySet()) { Existing.UNREAD }.record
         assertTrue(repaired.eligibility.spans.isEmpty())
     }
 
@@ -231,7 +231,7 @@ class ProcessingRecordTest {
 
     @Test
     fun aResetMakesWhatFollowsTheBoundaryUncertainForAllLinkedApps() {
-        val record = resetRecord(banks, at(100), at(103), 500)
+        val record = resetRecord(banks, true, at(100), at(103), 500)
         assertEquals(ProcessingSettings(), record.eligibility.settings)
         assertFalse(record.eligibility.open)
         assertNull(record.missed)
@@ -245,7 +245,7 @@ class ProcessingRecordTest {
 
     @Test
     fun aResetWithoutAProvenBoundaryOnlySaysThatSomeMayBeMissed() {
-        val record = resetRecord(banks, null, at(103), 500)
+        val record = resetRecord(banks, true, null, at(103), 500)
         assertEquals(Missed(at(103)), record.missed)
         assertTrue(record.eligibility.spans.isEmpty())
         assertNull(record.eligibility.readFrom(record.cursor))
@@ -253,7 +253,7 @@ class ProcessingRecordTest {
 
     @Test
     fun theSearchListsEventsWithoutARowOfLinkedAppsUpToTheReset() {
-        val record = resetRecord(banks, null, at(12), 500).let { it.copy(missed = Missed(at(12), at(0))) }
+        val record = resetRecord(banks, true, null, at(12), 500).let { it.copy(missed = Missed(at(12), at(0))) }
         val step = record.searched(
             listOf(
                 seen(event(8), 8),
@@ -277,7 +277,7 @@ class ProcessingRecordTest {
 
     @Test
     fun theSearchKeepsItsPlaceUntilItIsThrough() {
-        val record = resetRecord(banks, null, at(100), 500).let { it.copy(missed = Missed(at(100), at(0))) }
+        val record = resetRecord(banks, true, null, at(100), 500).let { it.copy(missed = Missed(at(100), at(0))) }
         val step = record.searched(listOf(seen(event(8), 8)), at(8), more = true, linkedSources(banks), none)
         assertEquals(Missed(at(100), at(8)), step.record.missed)
         assertNull(step.record.searched(emptyList(), at(8), false, linkedSources(banks), none).record.missed)
@@ -293,5 +293,93 @@ class ProcessingRecordTest {
         assertEquals("Gap", record.gaps.single().toString())
         assertEquals("Missed", record.missed.toString())
         assertEquals("Decision", Decision(earlier = listOf(id(1))).toString())
+    }
+
+    /** Bank A on from behind 10, the cursor at 10, and the app unlinked without a switch. */
+    private val unlinked = listOf(banks[0].copy(packages = emptySet()), banks[1])
+
+    @Test
+    fun aChangeThatWasNotSwitchedGoesBackToTheCursor() {
+        val record = started().reconciled(unlinked, true, at(13))
+        assertFalse(record.switchPending(unlinked, true))
+        assertEquals(AtRecording(emptySet(), setOf(a)), record.eligibility.atRecording(app, at(11)))
+        assertEquals(AtRecording(emptySet(), setOf(a)), record.eligibility.atRecording(app, at(13)))
+        assertNull(record.missed)
+        val linked = listOf(banks[0].copy(packages = setOf(app, "com.example.second")), banks[1])
+        val added = started().reconciled(linked, true, at(13))
+        assertEquals(setOf(a), added.eligibility.atRecording("com.example.second", at(11)).uncertain)
+        assertEquals(setOf(a), added.eligibility.atRecording(app, at(11)).eligible)
+    }
+
+    @Test
+    fun withoutAPositionTheRepairStaysOpen() {
+        val record = started().reconciled(unlinked, true, null)
+        assertTrue(record.eligibility.open)
+        assertEquals(at(10), record.eligibility.spans.single().end?.before)
+        assertEquals(record, record.reconciled(unlinked, true, null))
+        assertFalse(record.reconciled(unlinked, true, at(13)).eligibility.open)
+    }
+
+    @Test
+    fun withNothingToGoBackToTheRepairStartsNowAndSaysSo() {
+        val pending = ProcessingRecord().switched(on(), banks, true, null)
+        val record = pending.reconciled(banks, true, at(13))
+        assertEquals(Missed(at(13)), record.missed)
+        assertEquals(setOf(a), record.eligibility.atRecording(app, at(14)).eligible)
+        assertTrue(record.eligibility.atRecording(app, at(13)).eligible.isEmpty())
+        assertEquals(pending, pending.reconciled(banks, true, null))
+        val older = pending.copy(missed = Missed(at(20), at(5))).reconciled(banks, true, at(13))
+        assertEquals(Missed(at(20), at(5)), older.missed)
+        val anew = pending.copy(missed = Missed(at(20), at(5))).reconciled(banks, true, at(3, "two"))
+        assertEquals(Missed(at(3, "two"), at(0, "two")), anew.missed)
+    }
+
+    @Test
+    fun aChangeRepairsFirstAndThenSwitchesAtThePositionReadNow() {
+        val record = started().changedTo(ProcessingSettings(), unlinked, true, unlinked, at(13), null)
+        assertEquals(setOf(a), record.eligibility.atRecording(app, at(11)).uncertain)
+        val nameless = ProcessingRecord().switched(on(), banks, true, null)
+        val off = nameless.changedTo(on().copy(default = ProcessingMode.PREPARE), banks, true, banks, null, at(9))
+        assertTrue("no span without a repair", off.eligibility.spans.isEmpty())
+    }
+
+    @Test
+    fun aBankThatCannotBeReadStaysAsTheSettingsSay() {
+        val rest = listOf(banks[1])
+        val record = started()
+        assertFalse(record.switchPending(rest, complete = false))
+        assertEquals(record, record.reconciled(rest, false, at(20)))
+        assertEquals(setOf(Source(a, app)), record.switched(on(listOf(a, b)), rest, false, at(20)).eligibility.openSources
+            .filter { it.institutionId == a }.toSet())
+        for (off in listOf(ProcessingSettings(), on().copy(paused = true))) {
+            assertTrue(record.switched(off, rest, false, at(20)).eligibility.openSources.isEmpty())
+        }
+        assertTrue("a complete catalog says it is gone", record.switchPending(rest, complete = true))
+    }
+
+    @Test
+    fun rowsMadeWhileSomeAreMissedProveNothing() {
+        val record = started().copy(missed = Missed(at(10)))
+        val rows = record.walked(listOf(seen(event(11), 11), unread(12)), at(12), none).rows
+        assertEquals(listOf(false, false), rows.values.map { it!!.decision.byWalk })
+        val gap = record.walked(listOf(unread(11)), at(11), none).record
+        val step = gap.repaired(at(11), id(11), seen(event(11), 11), emptySet()) { Existing.UNREAD }
+        assertFalse(step.rows.getValue(id(11))!!.decision.byWalk)
+    }
+
+    @Test
+    fun aResetThatCannotReadEveryBankAlsoSaysThatSomeMayBeMissed() {
+        val record = resetRecord(banks, false, at(100), at(103), 500)
+        assertEquals(Missed(at(103)), record.missed)
+        assertEquals(setOf(a), record.eligibility.atRecording(app, at(101)).uncertain)
+    }
+
+    @Test
+    fun aDeletedEventTakesItsPlaceholderWithItAndNeverADecision() {
+        val gap = started().walked(listOf(unread(11)), at(11), none).record
+        val step = gap.repaired(at(11), id(11), null, emptySet()) { Existing.UNREAD }
+        assertEquals(mapOf<String, Judged?>(id(11) to null), step.rows)
+        assertTrue(step.record.gaps.isEmpty())
+        assertTrue(gap.repaired(at(11), id(11), null, emptySet()) { Existing.DECIDED }.rows.isEmpty())
     }
 }
