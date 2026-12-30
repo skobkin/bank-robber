@@ -36,6 +36,7 @@ import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionText
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.occurrenceOf
+import skobkin.bankrobber.finance.transactions.transaction
 import skobkin.bankrobber.model.StoredEvent
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.ui.finance.FakeFinanceRepository
@@ -722,6 +723,64 @@ class EditorHandoffTest {
 
         assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
         assertEquals(1, transactions.stored.size)
+    }
+
+    /** Another transaction of the notification, stored behind the back of the check. */
+    private fun another() {
+        val entry = transaction()
+        transactions.add(entry)
+        transactions.events[entry.id] = setOf(input.event.id)
+    }
+
+    private fun TransactionEditorViewModel.saveAsAnother() = saveAsAnother(checkNotNull(taken))
+
+    @Test
+    fun `saving as another after approve approves`() {
+        handOff("K01")
+        another()
+        val model = editor()
+        model.save(SaveAs.APPROVED)
+        assertEquals(Ask.Taken(SaveAs.APPROVED), model.ask)
+
+        model.saveAsAnother()
+
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertEquals(Review.APPROVED, transactions.stored.last().transaction.review)
+    }
+
+    @Test
+    fun `accepted points are not asked about again`() {
+        handOff("T05")
+        another()
+        val model = editor()
+        model.save(SaveAs.DRAFT)
+        model.saveWithoutPoints()
+        assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
+
+        model.saveAsAnother()
+
+        assertEquals(Outcome.SAVED, model.outcome)
+        assertEquals(2, transactions.stored.size)
+    }
+
+    @Test
+    fun `what a check showed is dropped with its proposal`() {
+        handOff("K01")
+        another()
+        val rules = FakeRuleRepository().also { it.add(*input.rules.toTypedArray()) }
+        val source = object : LookupSource {
+            override val state = MutableStateFlow(input.lookups)
+        }
+        val check = RuleCheckViewModel(
+            input.event.id, finance, rules, events, transactions, source, proposals, Dispatchers.Unconfined,
+        )
+        check.refresh()
+        check.create()
+
+        // Back on the check before an editor took anything.
+        check.refresh()
+
+        assertEquals(emptySet<String>(), proposals.takeShown(input.event.id))
     }
 
     @Test

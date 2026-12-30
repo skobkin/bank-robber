@@ -332,6 +332,9 @@
         <item quantity="one">Nothing was saved yet. Your input is still here. Save it only if it is a different transaction.</item>
         <item quantity="other">Nothing was saved yet. Your input is still here. Save it only if it is different from all of these.</item>
     </plurals>
+    <string name="transaction_taken_gone">The transaction that was linked to this notification is gone. Nothing was saved. Save again.</string>
+    <string name="transaction_taken_repeated">The linked transactions have changed since you were asked.</string>
+    <string name="transaction_taken_not_loaded">This transaction could not be loaded now</string>
     <string name="transaction_taken_open">Open the saved one</string>
     <string name="transaction_taken_open_named">Open: %1$s</string>
     <string name="transaction_taken_save">Save as another</string>

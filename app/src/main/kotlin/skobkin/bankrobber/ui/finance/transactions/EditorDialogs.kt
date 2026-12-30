@@ -28,6 +28,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -67,6 +69,8 @@ import skobkin.bankrobber.ui.finance.currencies.CurrencyPickerDialog
 import skobkin.bankrobber.ui.finance.currencies.SystemBarIcons
 import skobkin.bankrobber.ui.finance.describeAccount
 import skobkin.bankrobber.ui.finance.describeCard
+import skobkin.bankrobber.ui.formatTime
+import skobkin.bankrobber.ui.history.appName
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -214,7 +218,15 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
                 dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
             )
         }
-        is Ask.Taken -> TakenDialog(model, catalog, enabled)
+        is Ask.Taken -> {
+            val question = model.taken
+            // Its own for each question, so that nothing aimed at one reaches the next.
+            if (question == null) {
+                CloseUnshown(model)
+            } else {
+                key(question) { TakenDialog(model, question, catalog, enabled) }
+            }
+        }
         Ask.Stale -> AlertDialog(
             onDismissRequest = model::dismiss,
             title = { Text(stringResource(R.string.transaction_stale_title)) },
@@ -252,8 +264,12 @@ internal fun EditorDialogs(model: TransactionEditorViewModel, ready: FinanceStat
 
 /** The notification has a transaction already: nothing was saved. */
 @Composable
-private fun TakenDialog(model: TransactionEditorViewModel, catalog: FinanceCatalog, enabled: Boolean) {
-    val taken = model.taken ?: return CloseUnshown(model)
+private fun TakenDialog(
+    model: TransactionEditorViewModel,
+    taken: TakenEvent,
+    catalog: FinanceCatalog,
+    enabled: Boolean,
+) {
     if (taken.opening != null) {
         ConfirmDialog(
             title = stringResource(R.string.finance_discard_title),
@@ -272,6 +288,11 @@ private fun TakenDialog(model: TransactionEditorViewModel, catalog: FinanceCatal
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                // With one notification it is clear which is meant.
+                if ((model.editing?.events?.size ?: 0) > 1) {
+                    NotificationName(model.evidence.firstOrNull { it.eventId == taken.eventId }?.lookup)
+                }
+                if (taken.repeated) Text(stringResource(R.string.transaction_taken_repeated))
                 Text(pluralStringResource(R.plurals.transaction_taken_body, taken.entries.size))
                 for (entry in taken.entries) {
                     val name = when (entry) {
@@ -283,7 +304,13 @@ private fun TakenDialog(model: TransactionEditorViewModel, catalog: FinanceCatal
                                 stringResource(reviewText(transaction.review)),
                             ).joinToString(", ")
                         }
-                        is TransactionEntry.Unreadable -> stringResource(R.string.transactions_unreadable_row)
+                        is TransactionEntry.Unreadable -> stringResource(
+                            if (taken.loaded) {
+                                R.string.transactions_unreadable_row
+                            } else {
+                                R.string.transaction_taken_not_loaded
+                            },
+                        )
                     }
                     // One with a damaged ID cannot be opened.
                     val open = if (isUuid(entry.id)) ({ model.openSaved(entry.id) }) else null
@@ -294,12 +321,27 @@ private fun TakenDialog(model: TransactionEditorViewModel, catalog: FinanceCatal
                         if (open != null) Answer(stringResource(R.string.transaction_taken_open), enabled, open)
                     }
                 }
-                Answer(stringResource(R.string.transaction_taken_save), enabled, model::saveAsAnother)
+                Answer(stringResource(R.string.transaction_taken_save), enabled, { model.saveAsAnother(taken) })
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** A notification as the source text of the editor names it. */
+@Composable
+private fun NotificationName(lookup: EventLookup?) {
+    if (lookup !is EventLookup.Found) {
+        Text(stringResource(missingEvidenceText(lookup ?: EventLookup.Unavailable)))
+        return
+    }
+    val event = lookup.event.event
+    Column {
+        Text(event.appName(), style = MaterialTheme.typography.labelLarge)
+        Text(formatTime(event.capturedAt), style = MaterialTheme.typography.labelSmall)
+        Text(sourceText(event.text), maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** A dialog that cannot be shown must not stay open: saving waits for it. */

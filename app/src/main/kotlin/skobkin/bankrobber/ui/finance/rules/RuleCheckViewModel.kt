@@ -93,6 +93,9 @@ class RuleCheckViewModel(
     /** Of the last proposal that was offered. */
     private var offered: String? = null
 
+    /** Of the links that were last handed over. */
+    private var shownLinks: String? = null
+
     /** An editor was asked for, and no further tap counts until the screen is looked at again. */
     private var handedOff = false
 
@@ -164,14 +167,21 @@ class RuleCheckViewModel(
         (check as? CheckState.Ready)?.let { showLinks(it.checked) }
     }
 
-    private fun showLinks(checked: Checked) = proposals.show(eventId, checked.linked.mapTo(HashSet()) { it.id })
+    private fun showLinks(checked: Checked) {
+        shownLinks = proposals.show(eventId, checked.linked.mapTo(HashSet()) { it.id })
+    }
 
     fun clearNotice() {
         notice = null
     }
 
-    private fun drop() {
+    private fun withdraw() {
         offered?.let(proposals::clear)
+        shownLinks?.let(proposals::clear)
+    }
+
+    private fun drop() {
+        withdraw()
         token = null
         handedOff = false
     }
@@ -216,7 +226,5 @@ class RuleCheckViewModel(
         return Checked(event, stored, ready.catalog, complete, lookupState, linked, evaluation)
     }
 
-    override fun onCleared() {
-        offered?.let(proposals::clear)
-    }
+    override fun onCleared() = withdraw()
 }

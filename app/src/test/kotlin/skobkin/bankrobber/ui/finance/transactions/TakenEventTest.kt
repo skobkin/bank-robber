@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionText
@@ -55,6 +56,9 @@ class TakenEventTest {
     private val TransactionEditorViewModel.ask get() = checkNotNull(editing).ask
     private val TransactionEditorViewModel.notes get() = checkNotNull(editing).form.values.notes
 
+    /** The answer to the question that is open now. */
+    private fun TransactionEditorViewModel.answer() = saveAsAnother(checkNotNull(taken))
+
     private val confirmed get() = repository.saves.map { edit -> edit.evidence.map { it.confirmedLinks } }
 
     @Test
@@ -93,7 +97,7 @@ class TakenEventTest {
         val model = typed()
         model.save(SaveAs.DRAFT)
 
-        model.saveAsAnother()
+        model.answer()
 
         assertEquals(Outcome.SAVED, model.outcome)
         assertEquals(listOf(listOf(emptySet()), listOf(setOf(other.value))), confirmed)
@@ -107,12 +111,12 @@ class TakenEventTest {
         model.save(SaveAs.DRAFT)
         val second = linked()
 
-        model.saveAsAnother()
+        model.answer()
 
         assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
         assertEquals(setOf(first.value, second.value), model.taken?.links)
         assertEquals(2, repository.stored.size)
-        model.saveAsAnother()
+        model.answer()
         assertEquals(Outcome.SAVED, model.outcome)
         assertEquals(3, repository.stored.size)
     }
@@ -187,7 +191,7 @@ class TakenEventTest {
             sound,
             entries.filterIsInstance<TransactionEntry.Readable>().single().stored.transaction.id,
         )
-        model.saveAsAnother()
+        model.answer()
         assertEquals(Outcome.SAVED, model.outcome)
     }
 
@@ -200,6 +204,138 @@ class TakenEventTest {
         model.save(SaveAs.DRAFT)
 
         assertEquals(listOf(other.value), model.taken?.entries?.map { (it as TransactionEntry.Unreadable).id })
+        assertEquals(false, model.taken?.loaded)
+    }
+
+    @Test
+    fun `a link that leads to nothing is listed as unreadable`() {
+        repository.orphans[SOURCE] = setOf("link 7")
+        val model = typed()
+
+        model.save(SaveAs.DRAFT)
+
+        assertEquals(true, model.taken?.loaded)
+        assertEquals(listOf("link 7"), model.taken?.entries?.map { (it as TransactionEntry.Unreadable).id })
+        model.answer()
+        assertEquals(Outcome.SAVED, model.outcome)
+    }
+
+    @Test
+    fun `a link that is gone when the list is read is not listed`() {
+        val kept = linked()
+        val gone = linked()
+        val model = typed()
+        repository.beforeList = { repository.events.remove(gone) }
+
+        model.save(SaveAs.DRAFT)
+
+        assertEquals(setOf(kept.value), model.taken?.links)
+        assertEquals(1, model.taken?.entries?.size)
+        model.answer()
+        assertEquals(Outcome.SAVED, model.outcome)
+    }
+
+    @Test
+    fun `when every link is gone nothing is asked and nothing saved unasked`() {
+        val gone = linked()
+        val model = typed()
+        repository.beforeList = { repository.events.remove(gone) }
+
+        model.save(SaveAs.DRAFT)
+
+        assertNull(model.ask)
+        assertEquals(R.string.transaction_taken_gone, model.notice)
+        assertEquals("Mine", model.notes)
+        assertEquals(1, repository.stored.size)
+        model.save(SaveAs.DRAFT)
+        assertEquals(Outcome.SAVED, model.outcome)
+    }
+
+    @Test
+    fun `an answer to an earlier question answers nothing`() {
+        linked()
+        val model = typed()
+        model.save(SaveAs.DRAFT)
+        val first = checkNotNull(model.taken)
+        linked()
+        model.saveAsAnother(first)
+        val second = model.taken
+
+        model.saveAsAnother(first)
+
+        assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
+        assertTrue(second === model.taken)
+        assertEquals(2, repository.saves.size)
+    }
+
+    @Test
+    fun `a question that is asked again because the links changed says so`() {
+        linked()
+        val model = typed()
+        model.save(SaveAs.DRAFT)
+        assertEquals(false, model.taken?.repeated)
+        model.dismiss()
+        model.save(SaveAs.DRAFT)
+        assertEquals(false, model.taken?.repeated)
+        linked()
+
+        model.answer()
+
+        assertEquals(true, model.taken?.repeated)
+    }
+
+    @Test
+    fun `a link deleted while the question is open leaves nothing to confirm`() {
+        val other = linked()
+        val model = typed()
+        model.save(SaveAs.DRAFT)
+        repository.stored.removeAll { it.transaction.id == other }
+
+        model.answer()
+
+        assertEquals(Outcome.SAVED, model.outcome)
+    }
+
+    @Test
+    fun `a link replaced while the question is open is asked about`() {
+        val other = linked()
+        val model = typed()
+        model.save(SaveAs.DRAFT)
+        repository.stored.removeAll { it.transaction.id == other }
+        val replacement = linked()
+
+        model.answer()
+
+        assertEquals(setOf(replacement.value), model.taken?.links)
+        assertNull(model.outcome)
+    }
+
+    @Test
+    fun `the confirmation of one notification does not count for another`() {
+        val second = UUID(0, 8).toString()
+        val deleted = transaction()
+        repository.add(deleted)
+        repository.events[deleted.id] = setOf(SOURCE, second)
+        val model = TransactionEditorViewModel(
+            finance, repository, FakeEventLookups(), saved, EditorTarget.Existing(deleted.id), '.',
+        ).also { it.load() }
+        model.text(TransactionText.NOTES, "Mine")
+        repository.stored.clear()
+        model.save(SaveAs.KEEP)
+        model.saveAsNew()
+        // One transaction rests on both: the two questions show the same links.
+        val other = linked()
+        repository.events[other] = setOf(SOURCE, second)
+        model.save(SaveAs.DRAFT)
+        val first = checkNotNull(model.taken).eventId
+
+        model.answer()
+
+        assertEquals(Ask.Taken(SaveAs.DRAFT), model.ask)
+        assertEquals(setOf(first, checkNotNull(model.taken).eventId), setOf(SOURCE, second))
+        assertEquals(false, model.taken?.repeated)
+        model.answer()
+        assertEquals(Outcome.SAVED, model.outcome)
     }
 
     @Test
@@ -259,8 +395,8 @@ class TakenEventTest {
         assertEquals(1, repository.saves.size)
 
         repository.gate = CompletableDeferred()
-        model.saveAsAnother()
-        model.saveAsAnother()
+        model.answer()
+        model.answer()
         model.save(SaveAs.DRAFT)
         repository.gate?.complete(Unit)
 

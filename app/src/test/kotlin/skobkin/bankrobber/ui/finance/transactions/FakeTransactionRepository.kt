@@ -209,7 +209,14 @@ class FakeTransactionRepository : TransactionRepository {
 
     var listFailure: Exception? = null
 
+    /** Links of an event to nothing: the check of saving counts them, no list has them. */
+    val orphans = mutableMapOf<String, Set<String>>()
+
+    /** Runs as the next list is read, as a change in the meantime. */
+    var beforeList: () -> Unit = {}
+
     override suspend fun ofEvent(eventId: String): List<TransactionEntry> {
+        beforeList().also { beforeList = {} }
         (listFailure ?: failure)?.let { throw it }
         return sorted().filter { eventId in events[it.transaction.id].orEmpty() }.map {
             val id = it.transaction.id
@@ -242,7 +249,7 @@ class FakeTransactionRepository : TransactionRepository {
         if (old == null) {
             for ((eventId, confirmed) in edit.evidence) {
                 val links = stored.map { it.transaction.id }.filter { eventId in events[it].orEmpty() }
-                    .mapTo(HashSet()) { it.value }
+                    .mapTo(HashSet()) { it.value } + orphans[eventId].orEmpty()
                 if (links.isNotEmpty() && links != confirmed) throw EventTakenException(eventId, links)
             }
         }

@@ -17,6 +17,7 @@ import skobkin.bankrobber.finance.CardDetails
 import skobkin.bankrobber.finance.CardId
 import skobkin.bankrobber.finance.CurrencyId
 import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.finance.transactions.AccountChange
 import skobkin.bankrobber.finance.transactions.AccountOption
 import skobkin.bankrobber.finance.transactions.AmountField
@@ -94,6 +95,10 @@ class TakenEvent(
     val links: Set<String>,
     /** One for each of [links], as unreadable where nothing can be shown of it. */
     val entries: List<TransactionEntry>,
+    /** False where the list of them could not be loaded. */
+    val loaded: Boolean,
+    /** An earlier question about the notification named other transactions. */
+    val repeated: Boolean,
     /** The one to be opened, while it is asked whether the input may be discarded for that. */
     val opening: String? = null,
 ) {
@@ -195,6 +200,9 @@ class TransactionEditorViewModel(
     private val accepted = HashMap<String, Set<String>>().apply {
         (target as? EditorTarget.New)?.eventId?.let { put(it, proposals.takeShown(it)) }
     }
+
+    /** For each notification the transactions that were named when it was last asked about. */
+    private val asked = HashMap<String, Set<String>>()
 
     init {
         if (newId == null) newId = TransactionId.random().value
@@ -766,21 +774,24 @@ class TransactionEditorViewModel(
 
     fun save(saveAs: SaveAs) = save(saveAs, unstoredAccepted = false)
 
-    /** The answer to [Ask.Taken] that covers the transactions named in it, and no others. */
-    fun saveAsAnother() {
-        if (changeable() == null) return
-        val asked = editing?.ask as? Ask.Taken ?: return
-        val shown = taken ?: return
-        accepted[shown.eventId] = shown.links
+    /**
+     * The answer to [Ask.Taken] that covers the transactions named in [question], and no others. One to an
+     * earlier question, as of a second tap, is none.
+     */
+    fun saveAsAnother(question: TakenEvent) {
+        if (changeable() == null || question !== taken) return
+        val open = editing?.ask as? Ask.Taken ?: return
+        accepted[question.eventId] = question.links
         ask(null)
         // The points were answered for before the store was asked.
-        save(asked.saveAs, unstoredAccepted = true)
+        save(open.saveAs, unstoredAccepted = true)
     }
 
     fun openSaved(id: String) {
         val shown = taken ?: return
         if (changeable()?.ask !is Ask.Taken || id !in shown.links) return
-        if (isDirty()) taken = TakenEvent(shown.eventId, shown.links, shown.entries, opening = id) else leaveFor(id)
+        if (!isDirty()) return leaveFor(id)
+        taken = TakenEvent(shown.eventId, shown.links, shown.entries, shown.loaded, shown.repeated, opening = id)
     }
 
     fun discardAndOpen() {
@@ -799,10 +810,20 @@ class TransactionEditorViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyList()
+            null
         }
-        val others = (found.links - listed.mapTo(HashSet()) { it.id }).map { TransactionEntry.Unreadable(it, null) }
-        taken = TakenEvent(found.eventId, found.links, listed + others)
+        var others = found.links - listed.orEmpty().mapTo(HashSet()) { it.id }
+        // Of a list that was read, a UUID that is not in it is gone. A stand-in is of a link to nothing.
+        if (listed != null) others = others.filterNot(::isUuid).toSet()
+        val entries = listed.orEmpty() + others.map { TransactionEntry.Unreadable(it, null) }
+        if (entries.isEmpty()) {
+            notice = R.string.transaction_taken_gone
+            return
+        }
+        val links = entries.mapTo(HashSet()) { it.id }
+        val before = asked.put(found.eventId, links)
+        val repeated = before != null && before != links
+        taken = TakenEvent(found.eventId, links, entries, loaded = listed != null, repeated = repeated)
         update { it.copy(ask = Ask.Taken(saveAs)) }
     }
 
@@ -833,7 +854,7 @@ class TransactionEditorViewModel(
                 transactions.save(TransactionEdit(mine, current.revision, saveAs, evidence = added))
                 finish(Outcome.SAVED)
             } catch (e: EventTakenException) {
-                notSent()
+                // What was sent stays: the store looks for the own ID first, so nothing is stored under it.
                 askTaken(e, saveAs)
             } catch (_: StaleTransactionException) {
                 notSent()

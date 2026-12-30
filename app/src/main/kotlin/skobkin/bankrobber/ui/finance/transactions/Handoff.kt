@@ -39,18 +39,24 @@ data class Proposal(
 class Proposals {
     private var held: Pair<String, Proposal>? = null
 
-    private var shown: Pair<String, Set<String>>? = null
+    private class Shown(val token: String, val eventId: String, val links: Set<String>)
 
-    /** The transactions of [eventId] that were on the screen which asks for the editor of another one. */
-    fun show(eventId: String, links: Set<String>) {
-        shown = eventId to links
+    private var shown: Shown? = null
+
+    /**
+     * The transactions of [eventId] that were on the screen which asks for the editor of another one. The
+     * token is for [clear].
+     */
+    fun show(eventId: String, links: Set<String>): String {
+        val token = UUID.randomUUID().toString()
+        shown = Shown(token, eventId, links)
+        return token
     }
 
     fun takeShown(eventId: String): Set<String> {
-        val (of, links) = shown ?: return emptySet()
-        if (of != eventId) return emptySet()
+        val held = shown?.takeIf { it.eventId == eventId } ?: return emptySet()
         shown = null
-        return links
+        return held.links
     }
 
     fun offer(proposal: Proposal): String {
@@ -69,6 +75,7 @@ class Proposals {
     /** Only what was offered under [token]: another screen may have offered something since. */
     fun clear(token: String) {
         if (held?.first == token) held = null
+        if (shown?.token == token) shown = null
     }
 }
 
