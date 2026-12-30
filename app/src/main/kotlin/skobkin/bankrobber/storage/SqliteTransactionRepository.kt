@@ -328,14 +328,23 @@ class SqliteTransactionRepository internal constructor(
 
     /** The transactions that may be what [proposal] would make, also drafts, ignored and unreadable ones. */
     internal suspend fun counterpartsOf(db: SQLiteDatabase, proposal: Transaction): Counterparts {
+        val (sql, arguments) = counterpartQuery(proposal) ?: return Counterparts()
+        val headers = headers(db, sql, arguments)
+        if (headers.size > COUNTERPART_ROWS) return Counterparts(more = true)
+        val entries = entries(db, headers).filter {
+            it !is TransactionEntry.Readable || isCounterpart(proposal, it.stored.transaction)
+        }
+        return Counterparts(entries)
+    }
+
+    /** The rows to look at for [proposal], or null if there can be none. */
+    internal fun counterpartQuery(proposal: Transaction): Pair<String, Array<String>>? {
         val occurrence = proposal.occurrence
         val sides = listOf("" to proposal.primary, "to_" to proposal.destination)
         val currencies = sides.mapNotNull { (prefix, side) ->
             side.money.currencyId?.takeIf { side.money.amount != null }?.let { "${prefix}currency_id" to it.value }
         }
-        if (proposal.type != TransactionType.TRANSFER || occurrence == null || currencies.isEmpty()) {
-            return Counterparts()
-        }
+        if (proposal.type != TransactionType.TRANSFER || occurrence == null || currencies.isEmpty()) return null
         val accounts = sides.mapNotNull { (prefix, side) ->
             side.accountId?.let { "${prefix}account_id" to it.value }
         }
@@ -346,14 +355,10 @@ class SqliteTransactionRepository internal constructor(
         val conditions = listOf("day BETWEEN ${days.first} AND ${days.last}", "occurred_at BETWEEN $from AND $to") +
             accounts.map { (column, _) -> "($column IS NULL OR $column = ?)" } +
             currencies.joinToString(" OR ", "(", ")") { (column, _) -> "$column = ?" }
-        val sql = "SELECT $HEADER_COLUMNS FROM $TRANSACTIONS WHERE ${conditions.joinToString(" AND ")} " +
+        // Left to itself SQLite takes a currency index and reads every transaction in that currency.
+        val sql = "SELECT $HEADER_COLUMNS FROM $TRANSACTIONS INDEXED BY transactions_day WHERE ${conditions.joinToString(" AND ")} " +
             "LIMIT ${COUNTERPART_ROWS + 1}"
-        val headers = headers(db, sql, (accounts + currencies).map { it.second }.toTypedArray())
-        if (headers.size > COUNTERPART_ROWS) return Counterparts(more = true)
-        val entries = entries(db, headers).filter {
-            it !is TransactionEntry.Readable || isCounterpart(proposal, it.stored.transaction)
-        }
-        return Counterparts(entries)
+        return sql to (accounts + currencies).map { it.second }.toTypedArray()
     }
 
     private fun requireUntaken(db: SQLiteDatabase, evidence: NewEvidence) {

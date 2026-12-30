@@ -849,6 +849,19 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertEquals(Committed.Handled, after.commit())
     }
 
+    @Test
+    fun theSearchForACounterpartReadsTheDaysAroundItOnly() = test {
+        val open = stocked()
+        val proposal = open.proposal(open.record(1))
+        val (query, arguments) = checkNotNull(open.transactions.counterpartQuery(proposal))
+        val plan = database { db ->
+            db.rawQuery("EXPLAIN QUERY PLAN $query", arguments).use {
+                buildList { while (it.moveToNext()) add(it.getString(3)) }
+            }
+        }
+        assertTrue("$plan", plan.any { "transactions_day" in it })
+    }
+
     // The owner's actions
 
     @Test
