@@ -674,6 +674,29 @@ class FinanceStoreTest {
         assertEquals(seen.distinct().sorted(), seen)
     }
 
+    /** The catalog is the same after it, so only the signal can tell that the rules are there again. */
+    @Test
+    fun rulesThatCanBeReadAgainRaiseTheChangeSignal() = test {
+        val store = store()
+        store.open()
+        database { it.execSQL("ALTER TABLE rules RENAME TO rules_away") }
+        store.retry()
+        val catalog = store.state.value
+        assertEquals(RulesState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE), store.rules.value)
+        database { it.execSQL("ALTER TABLE rules_away RENAME TO rules") }
+        val before = store.changes.value
+
+        store.locked { store.recheck() }
+
+        assertEquals(catalog, store.state.value)
+        assertTrue(store.rules.value is RulesState.Ready)
+        assertTrue(store.changes.value > before)
+
+        val after = store.changes.value
+        store.locked { store.recheck() }
+        assertEquals("nothing new", after, store.changes.value)
+    }
+
     @Test
     fun aPathThatIsNotAFileIsReportedAsUnreadable() = test {
         assertTrue(file.mkdir())

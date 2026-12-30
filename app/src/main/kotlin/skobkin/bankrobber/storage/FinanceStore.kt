@@ -249,14 +249,14 @@ internal class FinanceStore(
 
     /** As [reload], after a key that failed: nothing was written, so without news nobody has to load again. */
     suspend fun recheck() {
-        val before = mutableState.value
+        val before = mutableState.value to mutableRules.value
         helper.close()
         cipher = null
         load(before)
     }
 
     /** Never throws. */
-    private suspend fun load(before: FinanceState? = null) {
+    private suspend fun load(before: Pair<FinanceState, RulesState>? = null) {
         mutableState.value = try {
             read(openDatabase()).also { failure = null }
         } catch (e: CancellationException) {
@@ -269,7 +269,7 @@ internal class FinanceStore(
             mutableProcessing.value = ProcessingState.Unavailable(problemOf(e))
             FinanceState.Unavailable(problemOf(e))
         }
-        if (mutableState.value != before) changed()
+        if (mutableState.value to mutableRules.value != before) changed()
     }
 
     /** Opening may write, for an upgrade, so it can fail for lack of space as a change does. */
