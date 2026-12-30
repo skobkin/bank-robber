@@ -1,6 +1,8 @@
 package skobkin.bankrobber.ui.finance.transactions
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
@@ -16,15 +18,23 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import skobkin.bankrobber.finance.isUuid
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionLimits
 import skobkin.bankrobber.storage.Cursor
+import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.TransactionEntry
+import skobkin.bankrobber.storage.TransactionLookup
 import skobkin.bankrobber.storage.TransactionQuery
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
 import skobkin.bankrobber.ui.finance.lineInput
+import skobkin.bankrobber.ui.finance.processing.ItemDetails
+import skobkin.bankrobber.ui.finance.processing.Origin
+import skobkin.bankrobber.ui.finance.processing.ReviewItem
+import skobkin.bankrobber.ui.finance.processing.ReviewSources
 
 private const val FILTER = "transactionFilter"
 internal const val PAGE = 50
@@ -66,6 +76,8 @@ class TransactionListViewModel(
     private val transactions: TransactionRepository,
     private val saved: SavedStateHandle,
     defaultFilter: ListFilter? = null,
+    /** Set for the list that also shows the items to decide, and where its transactions came from. */
+    private val review: ReviewSources? = null,
 ) : FinanceViewModel(finance) {
     /** Null until it is known whether something waits for review. */
     var filter: ListFilter? by mutableStateOf(saved.get<String>(FILTER)?.let(ListFilter::valueOf) ?: defaultFilter)
@@ -76,6 +88,25 @@ class TransactionListViewModel(
 
     var list: TransactionList? by mutableStateOf(null)
         private set
+
+    /** What waits for a decision; null until it was read. */
+    var items: List<ReviewItem>? by mutableStateOf(null)
+        private set
+
+    var itemsFailed: Boolean by mutableStateOf(false)
+        private set
+
+    /** Of the item rows that were in view. */
+    val details = mutableStateMapOf<String, ItemDetails>()
+
+    /** Of the transaction rows that were in view; null for one that was not prepared. */
+    val origins = mutableStateMapOf<String, Origin?>()
+
+    /** The last seen changes, so that the rows in view ask for their details again. */
+    var version: Long by mutableLongStateOf(0)
+        private set
+
+    private val itemLoads = Mutex()
 
     /** The last load failed, whichever call of it did. */
     var failed by mutableStateOf(false)
@@ -97,6 +128,15 @@ class TransactionListViewModel(
     private var failedAt: Long? = null
 
     init {
+        if (review != null) {
+            viewModelScope.launch {
+                // Only changes read the items again, never the search or a chip.
+                transactions.changes.collect {
+                    version = it
+                    loadItems()
+                }
+            }
+        }
         viewModelScope.launch {
             transactions.changes.collect { signal ->
                 // Waited for, so that what arrives during a long search is read once after it.
@@ -122,7 +162,49 @@ class TransactionListViewModel(
         restart(if (next.text != before.text && next.text.isNotBlank()) SEARCH_PAUSE else 0)
     }
 
+    fun describe(eventId: String) {
+        val sources = review ?: return
+        viewModelScope.launch {
+            try {
+                details[eventId] = sources.describe(eventId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                details[eventId] = ItemDetails(EventLookup.Unavailable, null)
+            }
+        }
+    }
+
+    fun origin(transactionId: String) {
+        val sources = review ?: return
+        if (!isUuid(transactionId)) return
+        viewModelScope.launch {
+            try {
+                val found = transactions.find(TransactionId(transactionId)) as? TransactionLookup.Found
+                origins[transactionId] = found?.let { sources.origin(it.stored.transaction, it.events) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The row says nothing of its origin then; the transaction itself is shown.
+                origins.remove(transactionId)
+            }
+        }
+    }
+
+    private suspend fun loadItems(): List<ReviewItem>? = itemLoads.withLock {
+        try {
+            items = review?.items()
+            itemsFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            itemsFailed = true
+        }
+        items
+    }
+
     fun refresh() {
+        if (review != null) viewModelScope.launch { loadItems() }
         if (retry?.isActive == true) return
         retry = scans.launch { loads.withLock { reload() } }
     }
@@ -180,9 +262,10 @@ class TransactionListViewModel(
         }
         try {
             val counts = transactions.counts()
-            val current = filter
-                ?: (if ((counts[Review.NEEDS_REVIEW] ?: 0) > 0) ListFilter.NEEDS_REVIEW else ListFilter.ALL)
-                    .also(::remember)
+            val current = filter ?: run {
+                val waiting = (counts[Review.NEEDS_REVIEW] ?: 0) + ((items ?: loadItems())?.size ?: 0)
+                (if (waiting > 0) ListFilter.NEEDS_REVIEW else ListFilter.ALL).also(::remember)
+            }
             val query = search.query(current.review)
             val before = list?.takeIf { it.filter == current && it.query == query }
             val asItComes = before?.entries.isNullOrEmpty()

@@ -50,6 +50,7 @@ import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.FinanceContent
 import skobkin.bankrobber.ui.finance.institutions.LeaveEffect
 import skobkin.bankrobber.ui.finance.institutions.SectionTitle
+import skobkin.bankrobber.ui.finance.processing.OriginDetails
 import skobkin.bankrobber.ui.formatTime
 import skobkin.bankrobber.ui.history.appName
 import skobkin.bankrobber.ui.history.displayTitle
@@ -150,6 +151,13 @@ private fun FoundTransaction(
             for (name in gapTexts(gaps, transfer)) {
                 Text("\u2022 $name", color = MaterialTheme.colorScheme.error)
             }
+        }
+    }
+
+    detail.origin?.let { origin ->
+        Column {
+            SectionTitle(stringResource(R.string.review_prepared))
+            OriginDetails(origin, transaction)
         }
     }
 

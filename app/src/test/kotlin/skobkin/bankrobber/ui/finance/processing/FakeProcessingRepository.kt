@@ -45,7 +45,11 @@ class FakeProcessingRepository : ProcessingRepository {
 
     override suspend fun decision(eventId: String) = rows[eventId] ?: DecisionLookup.Missing
 
+    var pagesRead = 0
+        private set
+
     override suspend fun page(state: DecisionState, after: Long?, limit: Int): DecisionPage {
+        pagesRead++
         val all = rows.entries.reversed()
             .filter { (it.value as? DecisionLookup.Found)?.state.let { found -> found == null || found == state } }
         val from = after?.toInt() ?: 0

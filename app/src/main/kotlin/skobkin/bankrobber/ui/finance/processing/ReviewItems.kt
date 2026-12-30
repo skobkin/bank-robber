@@ -8,14 +8,22 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import skobkin.bankrobber.finance.rules.Value
+import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.Review
+import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.storage.DecisionEntry
 import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.EventRepository
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionRepository
+import skobkin.bankrobber.ui.finance.rules.evaluateSaved
 import skobkin.bankrobber.storage.ProcessingRepository
+import skobkin.bankrobber.storage.RuleRepository
+import skobkin.bankrobber.storage.RulesState
 
 /** One thing to decide: a notification, or the updates of one. [eventIds] has the newest first. */
 data class ReviewItem(val eventIds: List<String>, val reasons: List<String>, val unreadable: Boolean = false) {
@@ -96,4 +104,54 @@ internal fun toReview(
             }
         },
     )
+}
+
+/** What a row of an item shows; [read] is what the rules make of the notification now, if anything. */
+data class ItemDetails(val event: EventLookup, val read: Transaction?) {
+    override fun toString(): String = "ItemDetails"
+}
+
+/** Where a transaction that was prepared by the processor came from. */
+data class Origin(val defaults: List<Value>, val source: EventLookup) {
+    override fun toString(): String = "Origin"
+}
+
+/** What the transaction screens ask of background processing. All of it only reads. */
+class ReviewSources(
+    private val processing: ProcessingRepository,
+    private val events: EventRepository,
+    private val finance: FinanceRepository,
+    private val rules: RuleRepository,
+    private val lookups: LookupSource,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    suspend fun items(): List<ReviewItem> = reviewItems(processing, dispatcher)
+
+    suspend fun describe(eventId: String): ItemDetails {
+        val found = events.find(eventId)
+        rules.open()
+        val catalog = finance.state.value as? FinanceState.Ready
+        val stored = rules.state.value as? RulesState.Ready
+        val read = if (found is EventLookup.Found && catalog != null && stored != null) {
+            evaluateSaved(found.event.event, stored, catalog, lookups.state.value, dispatcher).proposal
+        } else {
+            null
+        }
+        return ItemDetails(found, read)
+    }
+
+    /**
+     * Null if no decision about one of [linked] says that it made [transaction]. The saved values are not
+     * looked at again.
+     */
+    suspend fun origin(transaction: Transaction, linked: Set<String>): Origin? {
+        val ids = (transaction.mergedFrom + transaction.id).map { it.value }
+        for (eventId in linked) {
+            val decision = (processing.decision(eventId) as? DecisionLookup.Found)?.decision ?: continue
+            if (decision.transactionId !in ids) continue
+            val defaults = decision.defaults.mapNotNull { name -> Value.entries.find { it.name == name } }
+            return Origin(defaults, events.find(eventId))
+        }
+        return null
+    }
 }

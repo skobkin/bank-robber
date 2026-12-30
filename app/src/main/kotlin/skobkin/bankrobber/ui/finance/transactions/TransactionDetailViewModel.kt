@@ -28,6 +28,8 @@ import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.storage.UnreadableTransactionException
 import skobkin.bankrobber.ui.finance.institutions.EntityViewModel
 import skobkin.bankrobber.ui.finance.institutions.Outcome
+import skobkin.bankrobber.ui.finance.processing.Origin
+import skobkin.bankrobber.ui.finance.processing.ReviewSources
 
 /** A linked notification, or why there is none to show. */
 data class Evidence(val eventId: String, val lookup: EventLookup) {
@@ -56,6 +58,8 @@ sealed interface TransactionDetail {
         val evidence: List<Evidence>,
         val relations: List<Related>,
         val unreadableRelations: Int,
+        /** Set if background processing prepared it. */
+        val origin: Origin? = null,
     ) : TransactionDetail
 }
 
@@ -64,6 +68,7 @@ class TransactionDetailViewModel(
     private val transactions: TransactionRepository,
     private val events: EventRepository,
     private val id: TransactionId,
+    private val review: ReviewSources? = null,
 ) : EntityViewModel(finance) {
     var detail: TransactionDetail by mutableStateOf(TransactionDetail.Loading)
         private set
@@ -141,6 +146,7 @@ class TransactionDetailViewModel(
                     events.evidenceOf(found.events),
                     found.relations.mapNotNull { related(it) }.sortedBy { it.relation.kind },
                     found.unreadableRelations,
+                    origin(found),
                 )
                 TransactionLookup.Missing -> TransactionDetail.Gone
                 TransactionLookup.Unreadable -> TransactionDetail.Unreadable
@@ -151,6 +157,15 @@ class TransactionDetailViewModel(
             failedAt = transactions.changes.value
             TransactionDetail.Failed
         }
+    }
+
+    /** A decision that cannot be asked about takes nothing from the transaction, which is shown anyway. */
+    private suspend fun origin(found: TransactionLookup.Found): Origin? = try {
+        review?.origin(found.stored.transaction, found.events)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private suspend fun related(relation: Relation): Related? {

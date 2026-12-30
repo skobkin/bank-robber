@@ -53,6 +53,9 @@ import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionEntry
 import skobkin.bankrobber.ui.Screen
 import skobkin.bankrobber.ui.finance.FinanceContent
+import skobkin.bankrobber.ui.finance.processing.DefaultLines
+import skobkin.bankrobber.ui.finance.processing.Origin
+import skobkin.bankrobber.ui.finance.processing.ReviewItemRow
 import skobkin.bankrobber.ui.selectedMark
 
 @Composable
@@ -66,6 +69,8 @@ fun TransactionListScreen(
     /** While picking: what for, and why those cannot be picked. */
     pickTitle: Int = R.string.transaction_link_existing,
     takenNote: Int = R.string.transaction_already_linked,
+    /** Set where the items to decide are shown above the transactions. */
+    onOpenItem: ((eventId: String) -> Unit)? = null,
 ) {
     Screen(
         title = stringResource(if (linked == null) R.string.transactions_title else pickTitle),
@@ -81,7 +86,9 @@ fun TransactionListScreen(
             }
         },
     ) { padding ->
-        FinanceContent(model, padding) { ready -> TransactionRows(model, ready, onOpen, linked, takenNote) }
+        FinanceContent(model, padding) { ready ->
+            TransactionRows(model, ready, onOpen, linked, takenNote, onOpenItem)
+        }
     }
 }
 
@@ -92,6 +99,7 @@ private fun TransactionRows(
     onOpen: (String) -> Unit,
     linked: Set<String>?,
     takenNote: Int,
+    onOpenItem: ((String) -> Unit)?,
 ) {
     val state = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -108,6 +116,11 @@ private fun TransactionRows(
             }
         }.toList()
     }
+
+    // Above the transactions that need review, and only there: a search is of transactions.
+    val items = model.items.orEmpty()
+        .takeIf { onOpenItem != null && model.filter == ListFilter.NEEDS_REVIEW && !model.search.active }
+        .orEmpty()
 
     Column(Modifier.fillMaxSize()) {
         SearchBar(model.search, ready.catalog) { search ->
@@ -136,6 +149,34 @@ private fun TransactionRows(
                 val complete = !list.loading && list.next == null
                 if (!complete || list.skipped > 0) {
                     item(key = "skipped") { Note(skippedText(list.skipped, complete)) }
+                }
+            }
+            if (model.itemsFailed && onOpenItem != null && model.filter == ListFilter.NEEDS_REVIEW) {
+                item(key = "items failed") {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(stringResource(R.string.review_items_failed))
+                        TextButton(onClick = model::refresh) { Text(stringResource(R.string.retry)) }
+                    }
+                }
+            }
+            if (items.isNotEmpty()) {
+                item(key = "items title") { Heading(stringResource(R.string.review_waiting_title)) }
+                items(items, key = { "item ${it.eventIds.first()}" }) { item ->
+                    val eventId = item.eventIds.first()
+                    LaunchedEffect(eventId, model.version) { model.describe(eventId) }
+                    ReviewItemRow(
+                        item,
+                        model.details[eventId],
+                        ready.catalog,
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button, onClick = dropUnlessStarted { onOpenItem?.invoke(eventId) })
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    HorizontalDivider()
+                }
+                if (days.isNotEmpty()) {
+                    item(key = "transactions title") { Heading(stringResource(R.string.review_transactions_title)) }
                 }
             }
             for ((day, entries) in days) {
@@ -167,12 +208,16 @@ private fun TransactionRows(
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                     when (entry) {
-                        is TransactionEntry.Readable -> TransactionRow(
-                            entry.stored.transaction,
-                            ready,
-                            showReview = model.filter == ListFilter.ALL,
-                            modifier = open,
-                        )
+                        is TransactionEntry.Readable -> {
+                            LaunchedEffect(entry.id, model.version) { model.origin(entry.id) }
+                            TransactionRow(
+                                entry.stored.transaction,
+                                ready,
+                                showReview = model.filter == ListFilter.ALL,
+                                modifier = open,
+                                origin = model.origins[entry.id],
+                            )
+                        }
                         is TransactionEntry.Unreadable ->
                             Column(open) { Text(stringResource(R.string.transactions_unreadable_row)) }
                     }
@@ -192,6 +237,8 @@ private fun TransactionRows(
                     LaunchedEffect(list) { if (list?.next != null && !list.loading) model.loadMore() }
                     Progress(searching = model.search.active)
                 }
+                // With items there is something waiting, also without a transaction.
+                list.entries.isEmpty() && items.isNotEmpty() -> Unit
                 list.entries.isEmpty() -> item(key = "empty") {
                     val empty = if (model.search.active) R.string.transactions_no_results else emptyText(list.filter)
                     Text(stringResource(empty), Modifier.padding(16.dp))
@@ -212,6 +259,15 @@ private fun Progress(searching: Boolean) {
         // Told apart from a finished search, which says so too.
         if (searching) Text(loading, Modifier.padding(start = 12.dp))
     }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 @Composable
@@ -247,7 +303,10 @@ private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) ->
                 leadingIcon = selectedMark(selected),
                 onClick = { onSelect(filter) },
                 // Counts are of everything, which next to filtered rows would mislead.
-                label = { Text(filterText(filter, model.list?.counts?.takeUnless { model.search.active })) },
+                label = {
+                    val counts = model.list?.counts?.takeUnless { model.search.active }
+                    Text(filterText(filter, counts, model.items?.size ?: 0))
+                },
                 modifier = Modifier.bringIntoViewRequester(view),
             )
         }
@@ -255,11 +314,11 @@ private fun FilterRow(model: TransactionListViewModel, onSelect: (ListFilter) ->
 }
 
 @Composable
-private fun filterText(filter: ListFilter, counts: Map<Review, Int>?): String = when (filter) {
+private fun filterText(filter: ListFilter, counts: Map<Review, Int>?, items: Int): String = when (filter) {
     ListFilter.NEEDS_REVIEW -> if (counts == null) {
         stringResource(R.string.transactions_filter_needs_review_plain)
     } else {
-        stringResource(R.string.transactions_filter_needs_review, counts[Review.NEEDS_REVIEW] ?: 0)
+        stringResource(R.string.transactions_filter_needs_review, (counts[Review.NEEDS_REVIEW] ?: 0) + items)
     }
     ListFilter.DRAFTS -> if (counts == null) {
         stringResource(R.string.transactions_filter_drafts_plain)
@@ -285,6 +344,7 @@ internal fun TransactionRow(
     ready: FinanceState.Ready,
     showReview: Boolean,
     modifier: Modifier = Modifier,
+    origin: Origin? = null,
 ) {
     val catalog = ready.catalog
     val ignored = transaction.review == Review.IGNORED
@@ -300,6 +360,10 @@ internal fun TransactionRow(
         accountsLine(transaction, catalog)?.let { Text(it, color = muted) }
         (transaction.merchant ?: transaction.description)?.let {
             Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (origin != null) {
+            Text(stringResource(R.string.review_prepared))
+            DefaultLines(origin.defaults, transaction.type == TransactionType.TRANSFER)
         }
         if (showReview && !ignored) Text(stringResource(reviewText(transaction.review)), color = muted)
         if (transaction.settlement != Settlement.UNKNOWN) {

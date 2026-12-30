@@ -53,6 +53,7 @@ import skobkin.bankrobber.ui.AttentionCard
 import skobkin.bankrobber.ui.ClearAllDialog
 import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.Screen
+import skobkin.bankrobber.ui.finance.processing.TransactionsLabel
 import skobkin.bankrobber.ui.StorageProblemCard
 import skobkin.bankrobber.ui.finance.processing.DashboardStatus
 import skobkin.bankrobber.ui.finance.processing.dashboardStatus
@@ -229,7 +230,7 @@ fun DashboardScreen(
                 Text(stringResource(R.string.nav_finance))
             }
             Button(onClick = onTransactions, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.nav_transactions))
+                TransactionsLabel(container)
             }
             Button(onClick = onRules, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_rules)) }
             TextButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.about_title)) }

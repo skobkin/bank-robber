@@ -3,6 +3,7 @@
     <!-- Needs review -->
     <string name="review_waiting_title">Waiting for your decision</string>
     <string name="review_transactions_title">Transactions to review</string>
+    <string name="review_dashboard_count">\u00b7 %1$d to review</string>
     <string name="review_items_failed">What waits for your decision could not be loaded.</string>
     <string name="review_item_unreadable">What was noted about this notification cannot be read.</string>
     <string name="review_item_event_deleted">The notification was deleted.</string>

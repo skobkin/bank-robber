@@ -22,6 +22,8 @@ import skobkin.bankrobber.ui.MessageDialog
 import skobkin.bankrobber.ui.finance.NEW_CURRENCY_ROUTE
 import skobkin.bankrobber.ui.finance.PICKED_CURRENCY
 import skobkin.bankrobber.ui.finance.institutions.LeaveEffect
+import skobkin.bankrobber.ui.finance.processing.ReviewSources
+import skobkin.bankrobber.ui.finance.rules.ruleCheckRoute
 import skobkin.bankrobber.ui.from
 
 const val TRANSACTIONS_ROUTE = "transactions"
@@ -56,6 +58,14 @@ private fun linkModel(container: AppContainer, target: LinkTarget): LinkViewMode
     },
 )
 
+private fun reviewSources(container: AppContainer) = ReviewSources(
+    container.processing,
+    container.events,
+    container.finance,
+    container.rules,
+    container.lookups,
+)
+
 /** The editor of a new transaction; [token] is that of a proposal for [eventId]. */
 internal fun newTransactionRoute(eventId: String? = null, token: String? = null) =
     "transaction-editor" + if (eventId == null) {
@@ -78,7 +88,12 @@ fun NavGraphBuilder.transactionGraph(
         val model: TransactionListViewModel = viewModel(
             factory = viewModelFactory {
                 initializer {
-                    TransactionListViewModel(container.finance, container.transactions, createSavedStateHandle())
+                    TransactionListViewModel(
+                        container.finance,
+                        container.transactions,
+                        createSavedStateHandle(),
+                        review = reviewSources(container),
+                    )
                 }
             },
         )
@@ -87,6 +102,7 @@ fun NavGraphBuilder.transactionGraph(
             onBack = { nav.from(entry) { popBackStack() } },
             onOpen = { id -> nav.from(entry) { navigate(transactionRoute(id)) } },
             onNew = { nav.from(entry) { navigate(newTransactionRoute()) } },
+            onOpenItem = { eventId -> nav.from(entry) { navigate(ruleCheckRoute(eventId)) } },
         )
     }
     composable(DETAIL_ROUTE) { entry ->
@@ -94,7 +110,13 @@ fun NavGraphBuilder.transactionGraph(
         val model: TransactionDetailViewModel = viewModel(
             factory = viewModelFactory {
                 initializer {
-                    TransactionDetailViewModel(container.finance, container.transactions, container.events, id)
+                    TransactionDetailViewModel(
+                        container.finance,
+                        container.transactions,
+                        container.events,
+                        id,
+                        reviewSources(container),
+                    )
                 }
             },
         )
