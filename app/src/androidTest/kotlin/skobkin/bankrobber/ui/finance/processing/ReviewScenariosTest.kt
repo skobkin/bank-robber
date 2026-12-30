@@ -125,7 +125,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         screenshot("item-counterpart")
         tap("Open")
         awaitText("Add related operation")
-        node(hasText("When it was prepared, the rule’s default filled in: to account"))
+        node(hasText("When it was prepared, the rule’s default filled in: To account"))
         systemBack()
         awaitText("Existing transactions")
         tap("Link as evidence")
