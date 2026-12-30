@@ -71,7 +71,7 @@
     <string name="review_done_prepared">Background processing prepared a transaction from it.</string>
     <string name="review_done_owner">You saved or linked it.</string>
     <string name="review_done_handled">It was marked as handled.</string>
-    <string name="review_done_dismissed">It was closed without a transaction.</string>
+    <string name="review_done_dismissed">It was closed. Nothing was prepared from it.</string>
     <string name="review_done_manual">It was left for manual use.</string>
     <string name="review_done_bank_off">Its institution was off when it was recorded.</string>
     <string name="review_done_source_removed">Its app was not linked to the institution any more.</string>

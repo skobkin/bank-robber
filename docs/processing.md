@@ -128,10 +128,10 @@ recorded notification, or when you open the app or press **Process pending now**
 
 - **Damaged settings.** The screen says **Processing is stopped**, and recording goes on. **Reset to
   Off** loses the default, the settings of each institution and Pause all; transactions, rules and
-  notifications stay. What was already **Waiting** stays there and continues with the button once its
-  institution is on again. What processing had not looked at yet is listed under **Recorded around a
-  switch**, possibly with notifications of institutions that were off. If the app cannot tell where
-  that begins, it says **Some notifications may not have been processed**: **Look for
+  notifications stay. What was already **Waiting** stays there and continues with **Process pending
+  now** once its institution is on again. What processing had not looked at yet is listed under
+  **Recorded around a switch**, possibly with notifications of institutions that were off. If the app
+  cannot tell where that begins, it says **Some notifications may not have been processed**: **Look for
   them** lists them, possibly with ones from before you turned processing on, and **Ignore** drops the
   question. A reset is refused while the notification history cannot be read.
 - **Lost key.** Processing stops with the rest of the finances. **Erase financial data** removes its
@@ -158,8 +158,8 @@ often its record and the settings were saved. Together with the
 [links](finance.md#what-the-clear-columns-reveal) this shows which transactions were prepared from which
 notification. Outside the database the app keeps one counter of failed job runs.
 
-A record of a notification stays as long as its notification is recorded or a transaction is linked to it. Turning
-processing off removes nothing. The [export](export.md) is unchanged.
+A record of a notification stays as long as its notification is recorded or a transaction is linked to
+it. Turning processing off removes nothing. The [export](export.md) is unchanged.
 
 ## Known limits
 
