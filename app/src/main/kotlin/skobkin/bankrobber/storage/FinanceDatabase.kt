@@ -159,9 +159,13 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX event_decisions_state ON event_decisions (state)")
     }
 
-    /** A row in `unmade_switch` says that a change of the catalog was stored without its switch. */
+    /**
+     * A row in `unmade_switch` says that a change of the catalog was stored without its switch. `manual_events`
+     * names the events that the owner linked and that the walk has still to take into account.
+     */
     private fun createVersion5(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE unmade_switch (id INTEGER PRIMARY KEY CHECK (id = 1))")
+        db.execSQL("CREATE TABLE manual_events (event_id TEXT PRIMARY KEY NOT NULL)")
     }
 
     companion object {

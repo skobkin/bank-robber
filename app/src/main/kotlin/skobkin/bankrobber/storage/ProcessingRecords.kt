@@ -15,13 +15,14 @@ import skobkin.bankrobber.processing.knowing
 import javax.crypto.AEADBadTagException
 
 /*
- * The two tables of background processing, for the repositories that write them. Everything here runs
+ * The tables of background processing, for the repositories that write them. Everything here runs
  * under the lock of the FinanceStore.
  */
 
 private const val PROCESSING = "processing"
 private const val DECISIONS = "event_decisions"
 private const val UNMADE = "unmade_switch"
+private const val NOTES = "manual_events"
 
 /** The ID of the only row of `processing`, also in what its payload is authenticated with. */
 private const val RECORD_ID = "1"
@@ -231,10 +232,30 @@ internal fun SQLiteDatabase.removeUnmadeSwitch() {
     delete(UNMADE, null, null)
 }
 
+/** The events that the owner linked and that the walk has still to take into account. */
+internal fun notedEvents(db: SQLiteDatabase): List<String> =
+    db.query(NOTES, arrayOf("event_id"), null, null, null, null, "rowid").use {
+        buildList { while (it.moveToNext()) cells { it.getString(0) }?.let(::add) }
+    }
+
+internal fun anyNotedEvent(db: SQLiteDatabase): Boolean =
+    DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $NOTES)", null) > 0
+
+internal fun SQLiteDatabase.noteEvents(eventIds: Collection<String>) {
+    for (eventId in eventIds) {
+        val values = ContentValues().apply { put("event_id", eventId) }
+        insertWithOnConflict(NOTES, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+}
+
+internal fun SQLiteDatabase.removeNote(eventId: String) {
+    delete(NOTES, "event_id = ?", arrayOf(eventId))
+}
+
 /**
  * Writes [record] over [old] together with the decision [rows], a null one being removed, in one
- * commit. With [repairs] the record makes up for an unmade switch, whose mark goes with the same commit.
- * Publishes what is stored then.
+ * commit. With [repairs] the record makes up for an unmade switch, whose mark goes with the same commit, and
+ * so does the note of the event [taken] into account. Publishes what is stored then.
  */
 internal suspend fun FinanceStore.writeProcessing(
     commit: (SQLiteDatabase, () -> Unit) -> Unit,
@@ -242,6 +263,7 @@ internal suspend fun FinanceStore.writeProcessing(
     record: ProcessingRecord,
     rows: Map<String, Judged?> = emptyMap(),
     repairs: Boolean = false,
+    taken: String? = null,
 ): StoredProcessing.Stored {
     val db = database()
     val next = StoredProcessing.Stored(old.revision + 1, record)
@@ -255,6 +277,7 @@ internal suspend fun FinanceStore.writeProcessing(
         db.putRecord(values)
         for ((eventId, row) in sealed) db.putDecision(eventId, row)
         if (repairs) db.removeUnmadeSwitch()
+        taken?.let { db.removeNote(it) }
     }
     if (published) {
         if (repairs) committedUnmadeSwitch(false)
@@ -325,21 +348,27 @@ internal fun processingExists(db: SQLiteDatabase): Boolean = try {
 }
 
 /**
- * The rows that say that the owner linked these events: they are done, whatever stood there before. Empty
- * while processing was never set up.
+ * [rows] say that the owner linked events: they are done, whatever stood there before. [unwalked] are those
+ * of them that had no row that could be read, to be noted in the same commit.
  */
-internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collection<String>): Map<String, Judged?> {
-    if (eventIds.isEmpty() || !processingExists(db)) return emptyMap()
+internal class Owned(val rows: Map<String, Judged?> = emptyMap(), val unwalked: List<String> = emptyList())
+
+/** Empty while processing was never set up. */
+internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collection<String>): Owned {
+    if (eventIds.isEmpty() || !processingExists(db)) return Owned()
+    val unwalked = mutableListOf<String>()
     val rows = mutableMapOf<String, Judged?>()
     val related = mutableMapOf<String, MutableSet<String>>()
     for (eventId in eventIds) {
-        val old = (readDecision(db, eventId) as? DecisionLookup.Found)?.decision ?: Decision()
+        val found = readDecision(db, eventId) as? DecisionLookup.Found
+        if (found == null) unwalked += eventId
+        val old = found?.decision ?: Decision()
         val done = old.copy(result = Decision.OWNER, waitsFor = emptySet(), waitStamp = null)
         rows[eventId] = Judged(DecisionState.DONE, done)
         old.related.filter { it !in eventIds }.forEach { related.getOrPut(it) { mutableSetOf() } += eventId }
     }
     tell(db, rows, related)
-    return rows
+    return Owned(rows, unwalked)
 }
 
 /**

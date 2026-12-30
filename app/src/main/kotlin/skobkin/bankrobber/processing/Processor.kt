@@ -92,8 +92,11 @@ class Processor(
     val state: StateFlow<ProcessorState> = combine(running, gate.retryUnavailable, ::ProcessorState)
         .stateIn(scope, SharingStarted.Eagerly, ProcessorState())
 
-    /** What need not be asked again until the next switch. Null if nothing is known. */
-    private enum class Known { SET_UP, IDLE }
+    /**
+     * What need not be asked again until the next switch. Null if nothing is known. While everything is [OFF]
+     * a change is still looked at: it may be a notification that the owner linked, which the walk notes.
+     */
+    private enum class Known { SET_UP, OFF, NEVER }
 
     private var known: Known? = null
     private var switches = 0
@@ -129,6 +132,9 @@ class Processor(
 
         /** A sweep that did not work is not tried twice in one round. */
         var sweepFailed = false
+
+        /** The [changes] before the last walk. */
+        var mark = 0L
     }
 
     private class Stopped : RuntimeException()
@@ -307,11 +313,16 @@ class Processor(
             before = known
         }
         when (before) {
-            Known.IDLE -> return
+            Known.NEVER -> return
+            Known.OFF -> {
+                if (causes and CHANGE == 0) return
+                // Not at rest again before this has worked, also for a retry.
+                remember(Known.SET_UP, at)
+            }
             Known.SET_UP -> Unit
             null -> when (optIn()) {
                 OptIn.NO -> {
-                    remember(Known.IDLE, at)
+                    remember(Known.NEVER, at)
                     return
                 }
                 OptIn.UNKNOWN -> {
@@ -327,7 +338,7 @@ class Processor(
         if (processing.state.value == ProcessingState.Damaged) return
         var repairs = 0
         while (!stopped && !run.unusable) {
-            val mark = changes.value
+            run.mark = changes.value
             while (!stopped) {
                 when (processing.walk()) {
                     Walk.MORE -> run.progressed = true
@@ -339,7 +350,7 @@ class Processor(
                 }
             }
             if (stopped) return
-            seen = mark
+            seen = run.mark
             if (!run.sweepFailed && sweepDue.getAndSet(false)) sweep(run)
             val found = processing.next(BATCH + run.held.size).filterNot { it in run.held }
             if (found.isEmpty()) break
@@ -350,7 +361,7 @@ class Processor(
                 decide(eventId, run)
             }
         }
-        if (!run.failed && !stopped && allOff()) remember(Known.IDLE, at)
+        if (!run.failed && !stopped && allOff()) remember(Known.OFF, at)
     }
 
     private suspend fun sweep(run: Run) {
@@ -404,7 +415,8 @@ class Processor(
                 when (processing.commit(eventId, evaluation, inputs)) {
                     Committed.EvaluateAgain -> if (++again > EVALUATIONS_AGAIN) break
                     Committed.Waits -> {
-                        run.held += eventId
+                        // What was written since the walk, such as a save by hand, may be why: walk again first.
+                        if (changes.value == run.mark) run.held += eventId
                         return
                     }
                     Committed.Failed -> break

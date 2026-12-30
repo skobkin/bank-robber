@@ -373,8 +373,8 @@ set up, and opens the database only if it was.
   only way out is "Clear storage" in the Android settings, which deletes the recorded notifications
   too.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
-  between them, version 3 the table for rules, and version 4 the two tables of background
-  processing; none rewrites an existing row. An older version of the app cannot open the file.
+  between them, version 3 the table for rules, version 4 the two tables of background
+  processing and version 5 two small ones beside them; none rewrites an existing row. An older version of the app cannot open the file.
   Building the new index of version 2 reads all accounts, so a version 1 file with a physically
   damaged page there cannot be upgraded: it stays unchanged, and only 0.2.0 can read it.
 

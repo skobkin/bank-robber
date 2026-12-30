@@ -177,7 +177,8 @@ data class Eligibility(
         return maxOf(start, end)
     }
 
-    private fun later(a: EventPosition, b: EventPosition): Boolean = order(a, b) > 0
+    /** By lifetime, then by number. */
+    fun later(a: EventPosition, b: EventPosition): Boolean = order(a, b) > 0
 
     private fun order(a: EventPosition, b: EventPosition): Int = compareValuesBy(
         a,

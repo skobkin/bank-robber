@@ -150,11 +150,14 @@ Everything is in `finance.db`, encrypted with the key of the financial data:
   those removed meanwhile are kept too;
 - for each handled notification, codes and IDs: the institutions that were on, the result, reasons and
   rules, which values came from a default, related notifications, the app and the created transaction.
-  No text, amount or pattern.
+  No text, amount or pattern;
+- the IDs of the notifications that you saved or linked and that it has still to look at, and whether a
+  change of the linked apps or of the archive could not be noted when it was made.
 
 **Readable without the key:** how many notifications were handled, their random IDs, in which of six
-states each is (waiting, recorded around a switch, to decide, not recognized, problem, done) and how
-often its record and the settings were saved. Together with the
+states each is (waiting, recorded around a switch, to decide, not recognized, problem, done), how
+often its record and the settings were saved, which saved notifications it has still to look at and
+whether such a change is left to be made up for. Together with the
 [links](finance.md#what-the-clear-columns-reveal) this shows which transactions were prepared from which
 notification. Outside the database the app keeps one counter of failed job runs.
 
@@ -164,7 +167,12 @@ it. Turning processing off removes nothing. The [export](export.md) is unchanged
 ## Known limits
 
 - A notification recorded before you turned processing on, or while it was off or paused, is not known as
-  an earlier version of a later one.
+  an earlier version of a later one, unless you save or link it by hand after processing was first turned
+  on. What you saved by hand before that is not known.
+- A removal that was recorded while processing was off or paused is not read. So a later notification with
+  the key and a timestamp of one that you saved by hand then is asked about, also after such a removal.
+- What you save or link by hand is looked at before anything else is prepared: while that is not possible,
+  nothing is created.
 - Of very many open notifications (more than 200), of very many updates of one, and after a reset, the
   app only remembers times. A later update is still asked about, but an earlier one that is still waiting
   does not learn of it.

@@ -121,7 +121,19 @@ class SqliteProcessingRepository internal constructor(
 
     override suspend fun walk(limit: Int): Walk {
         require(limit > 0)
-        return orElse(Walk.UNAVAILABLE) { follow(limit) ?: search(limit) }
+        return orElse(Walk.UNAVAILABLE) {
+            val noted = locked { notedEvents(it) }.map { it to events.find(it) }
+            if (noted.any { it.second == EventLookup.Unavailable }) return@orElse Walk.UNAVAILABLE
+            var ahead: EventPosition? = null
+            // In insertion order, as keys are recorded.
+            for ((eventId, found) in noted.sortedBy { (it.second as? EventLookup.Found)?.event?.seq }) {
+                val kept = locked { takeUp(it, eventId, found) }
+                ahead = ahead ?: kept
+            }
+            val walk = follow(limit, ahead) ?: search(limit)
+            // The note that was not reached yet is for the next call.
+            if (ahead != null && walk == Walk.NOTHING) Walk.MORE else walk
+        }
     }
 
     override suspend fun decision(eventId: String): DecisionLookup = locked { store.readDecision(it, eventId) }
@@ -394,8 +406,50 @@ class SqliteProcessingRepository internal constructor(
         if (rows.isNotEmpty()) store.writeDecisions(commit, rows)
     }
 
-    /** A batch of the walk. Null if there is nothing to read, so that a search may go on. */
-    private suspend fun follow(limit: Int): Walk? {
+    /**
+     * Takes a linked event that the walk recorded nowhere into the open keys, so that its updates are known.
+     * Returns its place while the walk has still to pass it: keys and removals are taken in insertion order.
+     */
+    private suspend fun takeUp(db: SQLiteDatabase, eventId: String, found: EventLookup): EventPosition? {
+        val stored = read(db) as? StoredProcessing.Stored ?: return null
+        val record = stored.record
+        if (pending(record, store.ready())) return null
+        val event = (found as? EventLookup.Found)?.event
+        if (event == null) {
+            forget(db, eventId)
+            return null
+        }
+        val lifetime = (events.position() ?: throw EventsUnavailableException()).lifetime
+        val position = EventPosition(lifetime, event.seq)
+        val from = record.eligibility.readFrom(record.cursor)
+        if (from != null && record.eligibility.later(position, from)) return position
+        val at = record.eligibility.atRecording(event.event.packageName, position)
+        // Where a bank was or may have been on, the walk recorded it.
+        if (at.eligible.isNotEmpty() || at.uncertain.isNotEmpty()) {
+            forget(db, eventId)
+            return null
+        }
+        val recorded = record.updates.recall(event.event)
+        val rows = mutableMapOf<String, Judged?>()
+        store.tell(db, rows, (recorded.related - eventId).associateWith { setOf(eventId) })
+        val next = record.copy(updates = recorded.updates)
+        if (next == record && rows.isEmpty()) {
+            forget(db, eventId)
+        } else {
+            store.writeProcessing(commit, stored, next, rows, taken = eventId)
+        }
+        return null
+    }
+
+    private suspend fun forget(db: SQLiteDatabase, eventId: String) {
+        store.committed(db, commit, { eventId !in notedEvents(it) }) { db.removeNote(eventId) }
+    }
+
+    /**
+     * A batch of the walk, which ends at [stop] at the latest. Null if there is nothing to read, so that a
+     * search may go on.
+     */
+    private suspend fun follow(limit: Int, stop: EventPosition?): Walk? {
         var cursor: EventPosition? = null
         var from: EventPosition? = null
         var lifetimes = emptyList<String>()
@@ -409,7 +463,7 @@ class SqliteProcessingRepository internal constructor(
         }
         if (early != null) return early
         val start = from ?: return null
-        val read = events.after(start, limit)
+        val read = events.after(start, limit).upTo(start, stop)
         if (read == EventRead.Unavailable) return Walk.UNAVAILABLE
         return locked { db ->
             val stored = read(db) as? StoredProcessing.Stored ?: return@locked Walk.NOTHING
@@ -444,6 +498,13 @@ class SqliteProcessingRepository internal constructor(
                 EventRead.Unavailable -> Walk.UNAVAILABLE
             }
         }
+    }
+
+    /** Cut after [stop], if the batch that was read from [start] goes past it. */
+    private fun EventRead.upTo(start: EventPosition, stop: EventPosition?): EventRead {
+        if (this !is EventRead.Batch || stop == null || stop.lifetime != end.lifetime) return this
+        if (start.lifetime != stop.lifetime || start.seq >= stop.seq || end.seq <= stop.seq) return this
+        return EventRead.Batch(rows.filter { it.seq <= stop.seq }, stop, more = true)
     }
 
     /** A batch of the search for missed events, if one was asked for. */

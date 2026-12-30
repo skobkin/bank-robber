@@ -179,7 +179,8 @@ internal class DecisionCommit(
         // 4
         if (linked(db, eventId)) {
             return Plan(Committed.TakenByOwner) {
-                store.writeDecisions(commit, store.ownerRows(db, listOf(eventId)))
+                val owned = store.ownerRows(db, listOf(eventId))
+                store.writeDecisions(commit, owned.rows) { it.noteEvents(owned.unwalked) }
             }
         }
         // 5
@@ -236,6 +237,8 @@ internal class DecisionCommit(
         }
         fun task(reason: String) =
             write(DecisionState.TASK, proposed.copy(reasons = listOf(reason) + proposed.reasons))
+        // The walk has still to learn of a linked event, which may be an update of this one.
+        if (anyNotedEvent(db)) return Plan(Committed.Waits)
         // 11
         val related = decision.related.map { store.readDecision(db, it) }
         if (related.any { it is DecisionLookup.Found && it.state == DecisionState.WAITING && waiting.offered(it.decision) }) {
