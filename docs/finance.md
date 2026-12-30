@@ -1,9 +1,11 @@
 # Catalog and transactions
 
 The financial data of the app: a catalog of institutions, accounts, cards and currencies, the
-transactions entered against it, and the [notification rules](rules.md). All are maintained by hand. A
-rule can fill in a new transaction from a notification when you ask; nothing is filled in or saved on
-its own, and the collector works the same whether the data is empty, complete or broken.
+transactions entered against it, and the [notification rules](rules.md). The catalog and the rules are
+maintained by hand. A rule can fill in a new transaction from a notification when you ask, and
+[background processing](processing.md), if you turn it on, prepares transactions for review by itself.
+Nothing is approved without you, and the collector works the same whether the data is empty, complete or
+broken.
 
 ## Terms
 
@@ -102,6 +104,9 @@ Linking an app to an institution and collecting its notifications are independen
 turn collection on, and removing either leaves the other and all recorded events alone. An
 institution shows when a linked app is not selected or the collection switch is off.
 
+Linking or unlinking an app, and archiving or restoring an institution, also switch
+[background processing](processing.md#turn-it-on) on or off for that app.
+
 ## Transactions
 
 A transaction is one movement of money. It can start empty or from a notification, be completed
@@ -153,6 +158,12 @@ one of them asks to approve again or to send the transaction back to review. Tex
 and the settlement can change and leave the approval, as long as that does not open a new gap.
 
 The settlement is independent of the review state and no rule depends on it.
+
+A transaction that [background processing](processing.md) prepares starts in *needs review*. The list
+marks it "Prepared from a notification", and its own screen names the app and time of that notification
+and the values that the rule's default filled in. A merged transaction keeps the notifications of both.
+This is read from the link and from what processing noted, so unlinking the notification removes it.
+The transaction itself is an ordinary one.
 
 ### Amounts
 
@@ -260,13 +271,21 @@ have linked transactions at most, if that is known.
 Unlinking, from the transaction or from the notification, removes only the link. From the transaction
 it also works for a notification that was deleted or cannot be read.
 
+A new transaction is not saved from a notification that has a transaction you were not shown, for example
+one prepared while you were typing. The editor keeps your input and asks: **Open the saved one**,
+**Save as another** or cancel. If the links change again meanwhile, it asks again.
+
+Unlinking or deleting does not make background processing prepare a notification again.
+
 ## Storage
 
 Catalog, transactions and notification rules are stored in `finance.db` in the no-backup directory
 and encrypted with their own Keystore key, `finance-v1`. They share neither file nor key with the
 events, so clearing the history cannot affect them and resetting them cannot affect the history. The
-database opens when a screen of the finances, of the transactions or of a single notification first
-needs it; a process started only for the listener never touches it.
+database opens when the dashboard or a screen of the finances, of the transactions or of a single
+notification first needs it; none of this creates it just by looking at the dashboard. A process started
+only for the listener or for the background job only looks, without the key, whether processing was ever
+set up, and opens the database only if it was.
 
 | Table | In the clear | Encrypted |
 | --- | --- | --- |
@@ -279,13 +298,16 @@ needs it; a process started only for the listener never touches it.
 | `transaction_events` | `transaction_id`, `event_id` | |
 | `transaction_relations` | `from_id`, `to_id`, `kind` | |
 | `rules` | `id`, `institution_id`, `revision` | the whole rule, with its name, app, patterns and whether it is on |
+| `processing` | one row, `revision` | the settings of background processing, since when each app is on, how far the history was read, open notification keys |
+| `event_decisions` | `event_id`, `state`, `revision` | codes and IDs about one handled notification, see [data](processing.md#data) |
 
 - **Binding.** Payloads use AES-GCM with the entity type and ID as associated data, so a payload moved
   to another row or table does not decrypt. The payload repeats the references, and of a transaction
   the review state and time too; a row whose clear columns disagree with it counts as unreadable.
   The rows of `card_accounts` are not authenticated by themselves, but the payload of a card repeats
   its links, and a card whose rows differ is unreadable. The rows of `transaction_events` and
-  `transaction_relations` and the revision are not authenticated.
+  `transaction_relations` and the revision are not authenticated, and neither is the `state` of a
+  decision.
 - **Integrity.** Foreign keys are switched on at every open and all of them restrict. Links between
   cards and accounts carry the institution, which makes a link across institutions impossible in the
   database as well. A transaction refers to its account together with its currency, so the database
@@ -335,8 +357,11 @@ needs it; a process started only for the listener never touches it.
   is permanent and leaves notifications and transactions as they are. A damaged
   index of the rules can make all of them unavailable, or leave single ones that still count but cannot
   be changed or deleted; there is no repair.
+- **Processing records.** A decision stays while its notification is recorded or a transaction links
+  it. Unreadable settings stop processing and leave the financial data as it is; see
+  [damaged settings](processing.md#damaged-settings-lost-key-deleted-history).
 - **Lost key.** A key is only ever created or replaced while no table holds an encrypted record,
-  transactions and rules included; opening decrypts a transaction and the rules to see that the key
+  transactions, rules and processing records included; opening decrypts a transaction and the rules to see that the key
   works. A save then creates a missing key, and replaces once a key that cannot be looked up or
   used. If records exist and the key is missing or does not work, the app reports it and offers to try
   again or, after a confirmation, to erase the financial data, rules included, and start over. Erasing
@@ -347,8 +372,8 @@ needs it; a process started only for the listener never touches it.
   only way out is "Clear storage" in the Android settings, which deletes the recorded notifications
   too.
 - **Versions.** Version 2 adds the tables for transactions, their links to events and the relations
-  between them, and version 3 the table for rules; neither rewrites an existing row. An older version
-  of the app cannot open the file. Building the new index of version 2 reads all accounts, so a
+  between them, version 3 the table for rules, and version 4 the two tables of background processing;
+  none rewrites an existing row. An older version of the app cannot open the file. Building the new index of version 2 reads all accounts, so a
   version 1 file with a physically damaged page there cannot be upgraded: it stays unchanged, and only
   0.2.0 can read it.
 
@@ -368,7 +393,9 @@ transactions:
 - some meaning, although the type is encrypted: two accounts mean a transfer, an original currency
   suggests a foreign purchase, and a relation says outright that one transaction is a fee, refund or
   reversal of another, which also hints at its direction;
-- which transactions rest on notifications, and on which of the recorded ones, by their IDs.
+- which transactions rest on notifications, and on which of the recorded ones, by their IDs;
+- once background processing was used, how many notifications it handled, their IDs, which of them
+  wait, are to be decided, were not recognized, failed or are done, and how often each record was saved.
 
 Not revealed are amounts, names, currency codes, card digits, packages, texts, settlement and
 classifications. The size of a payload hints at how much it holds.
@@ -380,4 +407,6 @@ not become part of `FinanceCatalog` or of its load-and-compare update. Reading a
 change takes time in proportion to the loaded rows. IDs of external services never take the place of
 the UUIDs. To pass transactions on, the revision tells what changed, and a merged transaction names
 what it absorbed; a deleted transaction leaves no trace, so deleting one that was passed on will
-need a record of its own. Classification lists come in through `LookupSource` only.
+need a record of its own. A decision that names a transaction it created keeps that ID after a merge or
+a deletion, so it does not say that the transaction still exists. Classification lists come in through
+`LookupSource` only.
