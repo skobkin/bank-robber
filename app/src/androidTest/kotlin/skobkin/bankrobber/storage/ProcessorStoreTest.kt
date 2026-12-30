@@ -7,8 +7,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +92,27 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
             }
             return evaluation
         }
+    }
+
+    /** A failed commit has the store read everything again, which raises its changes. */
+    @Test
+    fun aCommitThatFailedIsNotTriedAgainBeforeTheDelay() = test {
+        fresh()
+        val open = started()
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val failing: Evaluator = { event, rules, catalog, complete, lookups, checkpoint ->
+            if (!first.complete(Unit)) second.complete(Unit)
+            faults[commits + 1] = Fault.FAILS_INSTEAD
+            evaluate(event, rules, catalog, complete, lookups, checkpoint)
+        }
+        val event = open.record(22)
+        Driven(open, failing).processor.signal()
+        first.await()
+
+        // Well inside the first delay, and far longer than a round takes.
+        assertNull(withTimeoutOrNull(2_000) { second.await() })
+        assertEquals(1, open.decision(event).attempts)
     }
 
     /** S04 */

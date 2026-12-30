@@ -93,10 +93,17 @@ class JobGate(private val platform: JobPlatform, private val runs: File) {
         return again
     }
 
-    /** The work came to rest, whether a job is running or not. */
+    /** The job that runs now, to be told apart from a later one in [finished]. */
     @Synchronized
-    fun finished(failed: Boolean, progressed: Boolean) {
-        val finish = running
+    fun job(): Any? = running
+
+    /**
+     * The work came to rest, whether a job is running or not. Only the job that it knew of is finished: one
+     * that started since has a run of its own coming.
+     */
+    @Synchronized
+    fun finished(failed: Boolean, progressed: Boolean, known: Any? = running) {
+        val finish = running?.takeIf { it === known }
         if (progressed || (!failed && finish != null)) count = 0
         if (finish == null) return
         running = null

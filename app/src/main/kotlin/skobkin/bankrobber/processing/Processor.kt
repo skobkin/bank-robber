@@ -1,18 +1,23 @@
 package skobkin.bankrobber.processing
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.selects.select
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.rules.CompiledRules
 import skobkin.bankrobber.finance.rules.Evaluation
@@ -106,30 +111,34 @@ class Processor(
     /** Nothing is left: the last run ended well and no other began. */
     private var atRest = false
 
-    /** The [changes] up to here were seen by a walk. */
+    private val openedByOwner = AtomicBoolean()
+
+    /** The [changes] up to here were seen by a walk, or are what a failed round wrote itself. */
     @Volatile
     private var seen = 0L
 
     private var compiled: Pair<RulesState.Ready, CompiledRules>? = null
 
-    private class Run {
+    /** [held] are the events that were tried and stay as they are, also in the rounds before the next delay. */
+    private class Run(val held: MutableSet<String>) {
         var failed = false
         var progressed = false
 
         /** The stores cannot be used, so no further event is tried. */
         var unusable = false
 
-        /** Events that were tried and stay as they are. */
-        val held = mutableSetOf<String>()
+        /** A sweep that did not work is not tried twice in one round. */
+        var sweepFailed = false
     }
 
     private class Stopped : RuntimeException()
 
     init {
         gate.work = this
-        watch(finance.state, { it is FinanceState.Loading }) { switched() }
-        watch(rules.state, { it is RulesState.Loading }) { signal() }
-        watch(lookups.state, { false }) { signal() }
+        // A store that fails and comes back with the same content is no news; [changes] tells of it.
+        watch(finance.state.filterIsInstance<FinanceState.Ready>()) { switched() }
+        watch(rules.state.filterIsInstance<RulesState.Ready>()) { signal() }
+        watch(lookups.state) { signal() }
         // The owner's work on one event can free another. The state tells whether the store is usable.
         scope.launch {
             changes.drop(1).collect { if (it > seen && finance.state.value is FinanceState.Ready) wake(CHANGE) }
@@ -168,7 +177,7 @@ class Processor(
 
     /** The owner opened the app or asked for the work: the job's count of fruitless runs starts anew. */
     fun opened() {
-        gate.reset()
+        openedByOwner.set(true)
         signal()
     }
 
@@ -181,7 +190,7 @@ class Processor(
 
     @Synchronized
     override fun jobStopped(): Boolean {
-        if (!wanted) stopped = true
+        if (!wanted && !atRest) stopped = true
         return !atRest
     }
 
@@ -201,15 +210,9 @@ class Processor(
         if (switches == at) known = what
     }
 
-    /** Signals every change of [flow], but not the first opening of the storage. */
-    private fun <T> watch(flow: StateFlow<T>, loading: (T) -> Boolean, changed: () -> Unit) {
-        var previous = flow.value
-        scope.launch {
-            flow.collect {
-                if (it != previous && !loading(previous)) changed()
-                previous = it
-            }
-        }
+    /** Signals every other value of [values], but not the first one, which the opening of the storage brings. */
+    private fun watch(values: Flow<Any>, changed: () -> Unit) {
+        scope.launch { values.distinctUntilChanged().drop(1).collect { changed() } }
     }
 
     private suspend fun consume() {
@@ -219,29 +222,48 @@ class Processor(
             if (!due(causes)) continue
             busy()
             running.value = true
-            var fresh = causes
+            var held = mutableSetOf<String>()
+            var job = gate.job()
+            var run = round(causes, causes, held)
+            progressed = progressed || run.progressed
             var attempt = 0
-            var run: Run
-            while (true) {
-                run = round(causes, fresh)
-                progressed = progressed || run.progressed
-                if (!run.failed || stopped || attempt == RETRY_DELAYS.size) break
+            while (run.failed && !stopped && attempt < RETRY_DELAYS.size) {
                 // At once, so that the work is not lost with the process.
                 gate.ensure(recovery = causes and SIGNAL == 0)
                 running.value = false
-                val early = withTimeoutOrNull(RETRY_DELAYS[attempt]) { wakes.receive() }
+                // The end is fixed here: what arrives meanwhile gets its own round and does not move it.
+                val delayed = scope.launch { delay(RETRY_DELAYS[attempt]) }
+                while (!over(delayed)) {
+                    val arrived = this.causes.getAndSet(0)
+                    if (!due(arrived)) continue
+                    causes = causes or arrived
+                    running.value = true
+                    job = gate.job()
+                    progressed = round(causes, arrived, held).progressed || progressed
+                    running.value = false
+                }
                 running.value = true
-                if (early == null) attempt++
-                fresh = this.causes.getAndSet(0) or if (early == null) RETRY else 0
+                attempt++
+                held = mutableSetOf()
+                val fresh = this.causes.getAndSet(0) or RETRY
                 causes = causes or fresh
+                job = gate.job()
+                run = round(causes, fresh, held)
+                progressed = progressed || run.progressed
             }
             if (run.failed && !stopped) gate.ensure(recovery = causes and SIGNAL == 0)
             running.value = false
-            // With another signal waiting, the work is not at rest yet.
-            if (!rest(clean = !run.failed)) continue
-            if (!stopped) gate.finished(run.failed, progressed)
+            // With another signal waiting, the work is not at rest yet. A failed run ends all the same.
+            if (!rest(clean = !run.failed) && !run.failed) continue
+            gate.finished(run.failed, progressed, job)
             progressed = false
         }
+    }
+
+    /** Waits for the end of [delayed] or for a wake, and says which it was; the end goes first. */
+    private suspend fun over(delayed: Job): Boolean = select {
+        delayed.onJoin { true }
+        wakes.onReceive { false }
     }
 
     @Synchronized
@@ -261,8 +283,9 @@ class Processor(
     }
 
     /** Never throws, unless the processor itself is cancelled. */
-    private suspend fun round(causes: Int, fresh: Int): Run {
-        val run = Run()
+    private suspend fun round(causes: Int, fresh: Int, held: MutableSet<String>): Run {
+        if (openedByOwner.getAndSet(false)) gate.reset()
+        val run = Run(held)
         try {
             run(causes, fresh, run)
         } catch (e: Throwable) {
@@ -270,6 +293,8 @@ class Processor(
             currentCoroutineContext().ensureActive()
             run.failed = !keyLost()
         }
+        // What a failed round wrote is nothing new.
+        if (run.failed) seen = changes.value
         return run
     }
 
@@ -315,18 +340,30 @@ class Processor(
             }
             if (stopped) return
             seen = mark
-            if (sweepDue.getAndSet(false) && !processing.sweep()) {
-                sweepDue.set(true)
-                fail(run)
-            }
+            if (!run.sweepFailed && sweepDue.getAndSet(false)) sweep(run)
             val found = processing.next(BATCH + run.held.size).filterNot { it in run.held }
             if (found.isEmpty()) break
+            // A change alone brings no job with it, as a signal does.
+            if (causes and (SIGNAL or RECOVERY or JOB) == 0) gate.ensure()
             for (eventId in found) {
                 if (stopped || run.unusable) break
                 decide(eventId, run)
             }
         }
         if (!run.failed && !stopped && allOff()) remember(Known.IDLE, at)
+    }
+
+    private suspend fun sweep(run: Run) {
+        var swept = false
+        try {
+            swept = processing.sweep()
+        } finally {
+            if (!swept) sweepDue.set(true)
+        }
+        if (!swept) {
+            run.sweepFailed = true
+            fail(run)
+        }
     }
 
     /** The job is there before the work, so that a process that dies in it is started again. */
@@ -343,8 +380,6 @@ class Processor(
         val usable = { finance.state.value is FinanceState.Ready && rules.state.value !is RulesState.Unavailable }
         if (fresh and RELOADS != 0 && !usable() && !keyLost()) {
             finance.retry()
-            // Its own reload is nothing new.
-            seen = changes.value
         }
         val ready = finance.state.value is FinanceState.Ready && rules.state.value is RulesState.Ready
         if (!ready) fail(run)

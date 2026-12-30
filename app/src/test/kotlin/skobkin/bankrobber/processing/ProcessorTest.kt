@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -815,6 +816,201 @@ class ProcessorTest {
         assertTrue("walk" in world.calls)
     }
 
+    @Test
+    fun whatAFailedRoundWroteDoesNotCutTheDelayShort() {
+        fun check(call: String, fail: World.() -> Unit) = runTest {
+            val test = ProcessorTest().also { it.folder.create() }
+            test.run {
+                world.fail()
+                world.append()
+                signalled(processor())
+                assertEquals("$call at once", 1, world.count(call))
+                wait(5)
+                assertEquals("$call after 5 seconds", 2, world.count(call))
+                wait(30)
+                assertEquals("$call after 30 more", 3, world.count(call))
+                wait(600)
+                assertEquals("$call in the end", 3, world.count(call))
+            }
+            test.folder.delete()
+        }
+        check("walk") { walkAnswers += List(10) { Walk.UNAVAILABLE } }
+        check("commit") { answers = { Committed.Failed } }
+        check("commit") { answers = { Committed.Unavailable } }
+        check("sweep") { sweeps = false }
+        check("completeSwitch") {
+            switching = true
+            completes = false
+        }
+    }
+
+    /** A failed write can leave the store unusable until the next reload, which the processor asks for. */
+    @Test
+    fun aStoreThatFlipsByTheProcessorsOwnReloadsDoesNotCutTheDelayShort() = runTest {
+        val usable = finance.stored
+        var flips = 0
+        val processor = processor()
+        // The store is open and known to be usable before it first fails.
+        signalled(processor)
+        world.calls.clear()
+        world.walkAnswers += List(1000) { Walk.UNAVAILABLE }
+        world.hooks += {
+            if (it == "walk" && flips++ < 100) {
+                finance.stored = FinanceState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
+                finance.retry()
+                finance.stored = usable
+            }
+        }
+
+        signalled(processor)
+
+        assertEquals(1, world.count("walk"))
+    }
+
+    @Test
+    fun aFailingRunComesToItsEndWhateverArrives() = runTest {
+        world.walkAnswers += List(1000) { Walk.UNAVAILABLE }
+        val processor = processor()
+        val count = File(folder.root, "job-runs")
+        for (run in 1..2) {
+            startJob()
+            runCurrent()
+            wait(20)
+            processor.signal()
+            runCurrent()
+            assertEquals(run - 1, finishes.size)
+            wait(15)
+            assertEquals(List(run) { true }, finishes)
+            assertEquals("$run", count.readText())
+        }
+    }
+
+    @Test
+    fun aSignalInTheLastRoundOfAFailingRunDoesNotKeepTheJob() = runTest {
+        world.walkAnswers += List(1000) { Walk.UNAVAILABLE }
+        val processor = processor()
+        var walks = 0
+        world.hooks += { if (it == "walk" && ++walks == 3) processor.signal() }
+        startJob()
+        runCurrent()
+
+        wait(5)
+        wait(30)
+
+        assertEquals(listOf(true), finishes)
+    }
+
+    @Test
+    fun theAttemptsOfAFailingEventFollowTheDelaysWhateverArrives() = runTest {
+        val bad = world.append()
+        var tries = 0
+        world.answers = {
+            if (it == bad) {
+                tries++
+                Committed.Failed
+            } else {
+                Committed.Decided(DecisionState.DONE)
+            }
+        }
+        val processor = processor()
+        signalled(processor)
+        for (second in 1..34) {
+            wait(1)
+            val other = world.append()
+            signalled(processor)
+            assertTrue("created at once", other in world.committed)
+            // The signal of the fifth second comes after its retry.
+            assertEquals("at $second", if (second < 5) 1 else 2, tries)
+        }
+
+        wait(1)
+
+        assertEquals(3, tries)
+    }
+
+    @Test
+    fun aJobStoppedAtRestDoesNotStopWhatAChangeFrees() = runTest {
+        signalled(processor())
+        gate.onStopJob()
+
+        world.free()
+        runCurrent()
+
+        assertEquals(emptyList<String>(), world.left())
+    }
+
+    /** The job starts after the run came to rest, so the processor is not told of it in time. */
+    @Test
+    fun aJobThatTheRunDidNotKnowOfIsNotFinishedByIt() = runTest {
+        val release = gateAt("after empty next")
+        signalled(processor())
+        gate.work = object : JobWork {
+            override fun jobStarted() = Unit
+            override fun jobStopped() = true
+        }
+        startJob()
+
+        release.complete(Unit)
+        runCurrent()
+
+        assertTrue(finishes.isEmpty())
+    }
+
+    @Test
+    fun aStoppedRunThatMadeProgressStartsTheCountAnew() = runTest {
+        val count = File(folder.root, "job-runs").apply { writeText("3") }
+        val release = gateAt("commit")
+        processor()
+        world.append()
+        world.append()
+        startJob()
+        runCurrent()
+
+        gate.onStopJob()
+        release.complete(Unit)
+        runCurrent()
+
+        assertEquals(1, world.committed.size)
+        assertEquals("0", count.readText())
+    }
+
+    @Test
+    fun aSweepThatThrewIsDueStill() = runTest {
+        once("sweep") { throw IllegalStateException("boom") }
+        signalled(processor())
+
+        wait(5)
+
+        assertEquals(2, world.count("sweep"))
+    }
+
+    @Test
+    fun openingTheAppLeavesTheCountToTheProcessor() = runTest {
+        val count = File(folder.root, "job-runs").apply { writeText("3") }
+        val processor = processor()
+
+        processor.opened()
+        assertEquals("3", count.readText())
+        runCurrent()
+
+        assertEquals("0", count.readText())
+    }
+
+    /** No signal comes with an editor save that frees a row. */
+    @Test
+    fun aRowThatAChangeFreedHasTheJobBeforeItIsDecided() = runTest {
+        signalled(processor())
+        jobs.listed = false
+        val before = jobs.scheduled
+        var during = 0
+        once("commit") { during = jobs.scheduled }
+
+        world.free()
+        runCurrent()
+
+        assertEquals(before + 1, during)
+    }
+
     /** The processing repository and the event history as far as the processor sees them. */
     private class World : ProcessingRepository {
         val calls = mutableListOf<String>()
@@ -850,6 +1046,11 @@ class ProcessorTest {
             changes.value++
         }
 
+        /** A write that fails makes the store read everything again, which raises [changes]. */
+        private fun failedWrite() {
+            changes.value++
+        }
+
         fun count(call: String) = calls.count { it == call }
 
         suspend fun at(point: String) {
@@ -870,13 +1071,15 @@ class ProcessorTest {
 
         override suspend fun completeSwitch(): Boolean {
             at("completeSwitch")
-            if (completes) switching = false
+            if (completes) switching = false else failedWrite()
             publish()
             return completes
         }
 
         override suspend fun walk(limit: Int): Walk {
             at("walk")
+            // The real walk leaves the thread for its I/O, so whoever waits for it gets a turn.
+            yield()
             publish()
             val answer = walkAnswers.removeFirstOrNull() ?: if (switching) {
                 Walk.SWITCH_OPEN
@@ -884,6 +1087,7 @@ class ProcessorTest {
                 repeat(minOf(limit, unwalked.size)) { waiting += unwalked.removeFirst() }
                 if (unwalked.isEmpty()) Walk.NOTHING else Walk.MORE
             }
+            if (answer == Walk.UNAVAILABLE) failedWrite()
             at("after walk")
             return answer
         }
@@ -904,12 +1108,14 @@ class ProcessorTest {
                 evaluations[eventId] = evaluation
                 changes.value++
             }
+            if (answer == Committed.Failed || answer == Committed.Unavailable) failedWrite()
             at("after commit")
             return answer
         }
 
         override suspend fun sweep(): Boolean {
             at("sweep")
+            if (!sweeps) failedWrite()
             return sweeps
         }
 
