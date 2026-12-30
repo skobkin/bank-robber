@@ -1,5 +1,6 @@
 package skobkin.bankrobber.storage
 
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -736,12 +737,28 @@ class SqliteEventRepositoryTest {
         assertTrue(rows[1] is EventRow.Readable)
     }
 
-    /**
-     * The column is taken away between listing the rows and fetching one, which the lookup of the key
-     * comes between. That fails as an error of the disk would: not because of this row.
-     */
     @Test
     fun anErrorThatIsNotAboutTheRowIsNotAnUnreadableRow() = test {
+        val repository = openLosingTheColumn()
+        assertEquals(EventRead.Unavailable, repository.after(null, 16))
+        database { it.execSQL("ALTER TABLE events RENAME COLUMN moved TO payload") }
+        assertTrue(repository.batch().rows.single() is EventRow.Readable)
+    }
+
+    @Test
+    fun anErrorThatIsNotAboutTheRowIsNotAnUnreadableEvent() = test {
+        val repository = openLosingTheColumn()
+        val id = database { DatabaseUtils.stringForQuery(it, "SELECT uuid FROM events", null) }
+        assertEquals(EventLookup.Unavailable, repository.find(id))
+        database { it.execSQL("ALTER TABLE events RENAME COLUMN moved TO payload") }
+        assertTrue(repository.find(id) is EventLookup.Found)
+    }
+
+    /**
+     * One event, whose column is taken away between finding the row and fetching it, which the lookup of
+     * the key comes between. That fails as an error of the disk would: not because of this row.
+     */
+    private suspend fun openLosingTheColumn(): SqliteEventRepository {
         var beforeLookup = {}
         val hooked = object : KeySource by keys {
             override fun find(): SecretKey? {
@@ -754,9 +771,7 @@ class SqliteEventRepositoryTest {
             beforeLookup = {}
             database { it.execSQL("ALTER TABLE events RENAME COLUMN payload TO moved") }
         }
-        assertEquals(EventRead.Unavailable, repository.after(null, 16))
-        database { it.execSQL("ALTER TABLE events RENAME COLUMN moved TO payload") }
-        assertTrue(repository.batch().rows.single() is EventRow.Readable)
+        return repository
     }
 
     /** A key in memory that tells of every use, which is once for each record that is decrypted. */

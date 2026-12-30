@@ -122,7 +122,7 @@ class SqliteEventRepository(
 
     override suspend fun find(eventId: String): EventLookup = reading(EventLookup.Unavailable) { db ->
         val seq = findSeq(db, eventId) ?: return@reading EventLookup.Missing
-        readWithRetry(db, seq)?.let(EventLookup::Found) ?: EventLookup.Unreadable
+        readWithRetry(db, seq, strict = true)?.let(EventLookup::Found) ?: EventLookup.Unreadable
     }
 
     override suspend fun position(): EventPosition? = reading(null) { db ->
