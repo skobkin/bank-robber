@@ -176,6 +176,8 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         awaitText("Save for review")
         type("Notes", "Principal")
         tap("Save for review")
+        // The additional amount is not stored, which the editor says first.
+        tapInDialog("Save for review")
         awaitThat { state(event) == DecisionState.DONE }
         awaitGone(hasText(WAITING))
         val purchase = entries().single().transaction
@@ -190,6 +192,7 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         type("Amount", "30")
         type("Notes", "Fee")
         tap("Save for review")
+        tapInDialog("Save for review")
         awaitThat { entries().size == 2 }
         val fee = entries().single { it.transaction.id != purchase.id }.transaction
         runBlocking {

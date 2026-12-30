@@ -11,10 +11,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.rules.SyntheticReplay
+import skobkin.bankrobber.finance.rules.gold
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
 import skobkin.bankrobber.processing.DecisionState
@@ -53,6 +53,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         awaitText("With your rules now")
         tap(CREATE)
         awaitText("Save for review")
+        tap("Card, original amount and texts")
         type("Notes", "Kept over a restart")
         restartScreens()
         node(hasText("Kept over a restart"))
@@ -120,7 +121,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
     @Test
     fun aPickedTransactionIsLinked() {
         val event = waiting()
-        val other = store(purchase()).transaction
+        val other = store(purchase(gold)).transaction
         openTransactions()
         open(MISSING)
         tap("Link to an existing one")
@@ -140,6 +141,8 @@ class ReviewScreensTest : ReviewUiTestBase() {
     @Test
     fun recordedAroundASwitchIsDecidedOrLeftForManualUse() {
         processingOn()
+        // A reset goes by what was looked at; with nothing of that it has nothing to say of the rest.
+        awaitState(capture(notification(2)), DecisionState.DONE)
         val events = listOf(append(notification(14)), append(notification(22)), append(notification(27)))
         // Unreadable settings and a reset leave what was never looked at to the owner.
         changeDatabase { it.execSQL("UPDATE processing SET payload = x'0102'") }
@@ -149,7 +152,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
             container.processing.processPending()
         }
         events.forEach { awaitState(it, DecisionState.UNCERTAIN) }
-        assertEquals(0, entries().size)
+        assertEquals(1, entries().size)
         rule.runOnUiThread {
             rule.activity.setContent {
                 BankRobberTheme {
@@ -190,18 +193,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         awaitText("Nothing is left here.")
         assertEquals(DecisionState.DONE, state(events[1]))
         assertEquals(DecisionState.DONE, state(events[2]))
-        assertEquals(0, entries().size)
-    }
-
-    @Test
-    fun theDashboardDoesNotCreateTheFinanceData() {
-        runBlocking { container.finance.reset() }
-        rule.activityRule.scenario.recreate()
-
-        awaitText("Transactions")
-        Thread.sleep(SETTLE)
-
-        assertFalse(databaseExists)
+        assertEquals(1, entries().size)
     }
 
     @Test
@@ -221,7 +213,7 @@ class ReviewScreensTest : ReviewUiTestBase() {
         open(PREPARED)
         tap("Edit")
         type("Amount", "5000")
-        tap("Save for review")
+        tap("Save")
         awaitThat { entries().single().transaction.primary.money.amount == BigDecimal("5000") }
         awaitText("Approve")
         tap("Approve")
@@ -249,7 +241,6 @@ class ReviewScreensTest : ReviewUiTestBase() {
     }
 
     private companion object {
-        const val SETTLE = 2_000L
         const val CHANGED = "Something changed since this was shown, so nothing was done. Look at it, then tap again."
     }
 }

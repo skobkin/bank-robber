@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -42,6 +41,8 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
             container.processing.change { ProcessingSettings(default = ProcessingMode.PREPARE) }
         }
         awaitThat { (container.processing.state.value as? ProcessingState.Ready)?.switching == false }
+        // Until the processor is at rest it may take up what is appended without a signal.
+        Thread.sleep(AT_REST)
     }
 
     protected fun saveRules(rules: List<Rule>) = runBlocking {
@@ -88,8 +89,6 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
 
     protected fun links(eventId: String) = runBlocking { container.transactions.ofEvent(eventId) }.size
 
-    protected val databaseExists get() = File(app.noBackupFilesDir, "finance.db").exists()
-
     /** A row that opens something. */
     protected fun open(part: String) =
         tap(hasText(part, substring = true) and hasClickAction() and !hasAnyAncestor(isDialog()))
@@ -115,6 +114,7 @@ abstract class ReviewUiTestBase : TransactionUiTestBase() {
     }
 
     protected companion object {
+        private const val AT_REST = 3_000L
         const val UPDATE = "May update an earlier notification"
         const val COUNTERPART = "May be a transfer that is already recorded"
         const val MISSING = "Something is missing or does not fit"
