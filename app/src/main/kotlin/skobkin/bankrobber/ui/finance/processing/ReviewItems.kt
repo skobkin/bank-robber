@@ -90,11 +90,13 @@ internal fun toReview(
     processing: ProcessingRepository,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): Flow<Int?> = flow {
-    if (finance.state.value !is FinanceState.Ready && !withContext(dispatcher) { databaseExists() }) {
-        emit(0)
-        return@flow
+    if (finance.state.value !is FinanceState.Ready) {
+        if (!withContext(dispatcher) { databaseExists() }) {
+            emit(0)
+            return@flow
+        }
+        finance.open()
     }
-    finance.open()
     // A state flow, so that changes that come while counting are counted once.
     emitAll(
         transactions.changes.map {

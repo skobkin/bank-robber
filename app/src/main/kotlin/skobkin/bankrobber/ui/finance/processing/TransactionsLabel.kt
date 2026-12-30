@@ -6,7 +6,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -14,20 +13,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.R
-import skobkin.bankrobber.storage.FinanceStore
+import java.io.File
 
 /**
  * What the dashboard's button to the transactions says, with the number to review. Two texts, so that the
  * button is still found by its name.
  */
 @Composable
-internal fun TransactionsLabel(container: AppContainer) {
-    val context = LocalContext.current.applicationContext
+internal fun TransactionsLabel(container: AppContainer, financeFile: File) {
     val owner = LocalLifecycleOwner.current
-    val count by produceState<Int?>(null, container, owner) {
+    val count by produceState<Int?>(null, container, financeFile, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             toReview(
-                { FinanceStore.databaseFile(context).exists() },
+                financeFile::exists,
                 container.finance,
                 container.transactions,
                 container.processing,

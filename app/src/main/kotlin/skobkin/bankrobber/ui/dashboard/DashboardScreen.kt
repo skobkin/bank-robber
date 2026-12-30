@@ -230,7 +230,7 @@ fun DashboardScreen(
                 Text(stringResource(R.string.nav_finance))
             }
             Button(onClick = onTransactions, modifier = Modifier.fillMaxWidth()) {
-                TransactionsLabel(container)
+                TransactionsLabel(container, model.financeFile)
             }
             Button(onClick = onRules, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.nav_rules)) }
             TextButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.about_title)) }

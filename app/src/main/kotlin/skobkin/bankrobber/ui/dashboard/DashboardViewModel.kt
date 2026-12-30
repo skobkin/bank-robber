@@ -12,7 +12,7 @@ import skobkin.bankrobber.R
 import skobkin.bankrobber.ui.ActionViewModel
 import java.io.File
 
-class DashboardViewModel(val container: AppContainer, private val financeFile: File) : ActionViewModel() {
+class DashboardViewModel(val container: AppContainer, val financeFile: File) : ActionViewModel() {
     /** Whether there is financial data at all; null until that was looked up. */
     var financeData: Boolean? by mutableStateOf(null)
         private set
