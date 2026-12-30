@@ -65,10 +65,10 @@ internal abstract class ProcessingTestBase {
         var asked = mutableListOf<String>()
 
         /** Runs before an event is looked up. */
-        var beforeFind: suspend () -> Unit = {}
+        var beforeFind: suspend (String) -> Unit = {}
 
         override suspend fun find(eventId: String): EventLookup {
-            beforeFind()
+            beforeFind(eventId)
             return if (findDown) EventLookup.Unavailable else real.find(eventId)
         }
 

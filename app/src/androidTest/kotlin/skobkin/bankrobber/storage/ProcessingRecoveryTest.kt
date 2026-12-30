@@ -1516,6 +1516,54 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         }
     }
 
+    /** The row of the earlier post is made after the open rows were listed: only the keys tell of it. */
+    @Test
+    fun aRowMadeWhileTheNoteIsComparedIsStillTold() = test {
+        val open = started()
+        val first = open.record(22)
+        val undo = damageEvent(first.id)
+        open.walk()
+        val other = open.record(event(packageName = first.packageName))
+        open.walk()
+        open.switch(paused())
+        val later = open.record(update(first))
+        open.byHand(Link.SAVE, later)
+        open.switch(on())
+        var repaired = false
+        open.events.beforeFind = {
+            // The other open row is looked up by the comparison only.
+            if (it == other.id && !repaired) {
+                repaired = true
+                undo()
+                assertTrue(open.processing.retryUnreadable())
+            }
+        }
+        open.walk()
+        assertTrue(repaired)
+        open.processing.processPending()
+        assertEquals(0, open.run().created())
+        assertStates(first to DecisionState.TASK, other to DecisionState.UNMATCHED, later to DecisionState.DONE)
+        assertEquals(listOf(later.id), open.decision(first).related)
+        assertEquals(1, open.all().size)
+    }
+
+    /** The index still has the ID that the record has lost, so it cannot be deleted by what it reads as. */
+    @Test
+    fun aNoteWhoseIdWasDamagedIntoAnotherTextGoesAndBlocksNothing() = test {
+        var open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        close(open)
+        damageFirstText(file, "manual_events")
+        open = open().also { it.processing.open() }
+        assertTrue(first.id !in notes())
+        open.switch(on())
+        open.record(clone(first, 1_000))
+        assertEquals(1, open.run().created())
+        assertEquals(0, noteCount())
+    }
+
     @Test
     fun whatOnlyResemblesANotificationSavedByHandStaysAutomatic() = test {
         savedInAPause { record(clone(it, 1_000)) }

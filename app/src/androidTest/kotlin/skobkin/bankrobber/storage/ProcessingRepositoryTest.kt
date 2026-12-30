@@ -720,6 +720,41 @@ class ProcessingRepositoryTest {
         assertEquals(false, restart(open).ready.switching)
     }
 
+    /**
+     * A removal of the mark that SQLite answers by rolling the whole transaction back, as it does for a full
+     * disk: nothing may be written after it.
+     */
+    private fun failingRemoval(prepare: () -> Unit = {}, repair: suspend (Open) -> Unit) = test {
+        val (first, _, during) = archivedAndRestoredUnseen()
+        prepare()
+        val open = restart(first)
+        database {
+            it.execSQL("CREATE TRIGGER full BEFORE DELETE ON unmade_switch BEGIN SELECT RAISE(ROLLBACK, 'full'); END")
+        }
+        val record = recordRows()
+        runCatching { repair(open) }
+        assertEquals(record, recordRows())
+        assertEquals(1L, database { DatabaseUtils.queryNumEntries(it, "unmade_switch") })
+        database { it.execSQL("DROP TRIGGER full") }
+        val later = restart(open)
+        repair(later)
+        later.drain()
+        assertTrue(during !in later.processing.next())
+        assertEquals(false, restart(later).ready.switching)
+    }
+
+    @Test
+    fun aRepairByCompletingWhoseMarkCannotBeRemovedKeepsMarkAndRecord() =
+        failingRemoval { it.processing.completeSwitch() }
+
+    @Test
+    fun aCatalogChangeWhoseMarkCannotBeRemovedKeepsMarkAndRecord() =
+        failingRemoval { open -> open.finance.update { it.linkPackage(wallet, "com.example.second") } }
+
+    @Test
+    fun aResetWhoseMarkCannotBeRemovedKeepsMarkAndRecord() =
+        failingRemoval(prepare = ::damageRecord) { it.processing.resetToOff() }
+
     /** With everything [stopped], a repair finds nothing to change in the record, and still ends the mark. */
     private fun unchangedRepair(repair: suspend (Open) -> Unit) = test {
         for (stopped in listOf(ProcessingSettings(), on().copy(paused = true))) {
