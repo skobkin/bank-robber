@@ -214,15 +214,24 @@ class ItemCheckViewModelTest {
     }
 
     @Test
-    fun `an item that the store refuses as changed is shown again`() {
+    fun `a link that the store refuses as changed shows the item again`() =
+        assertShownAgainAfterRefusal(RuleCheckViewModel::link)
+
+    @Test
+    fun `a dismissal that the store refuses as changed shows the item again`() =
+        assertShownAgainAfterRefusal(RuleCheckViewModel::dismiss)
+
+    private fun assertShownAgainAfterRefusal(act: (RuleCheckViewModel) -> Unit) {
         update()
+        linked(second.id, entry())
         val model = model()
         // Settled between the check and the write.
         processing.failure = ItemChangedException()
-        processing.alerts = listOf(second.id)
+        processing.beforeFailure = { processing.alerts = listOf(second.id) }
 
-        model.dismiss()
+        act(model)
 
+        assertEquals(1, processing.calls.size)
         assertEquals(R.string.review_changed, model.notice)
         assertEquals(listOf(second.id), model.item.alerts.map { it.eventId })
         assertFalse(model.leave)

@@ -39,6 +39,9 @@ class FakeProcessingRepository : ProcessingRepository {
     /** Thrown by the next action, which then changes nothing. */
     var failure: Exception? = null
 
+    /** Runs inside the failing action: what another writer did meanwhile. */
+    var beforeFailure: () -> Unit = {}
+
     fun put(eventId: String, state: DecisionState, decision: Decision = Decision()) {
         val revision = (rows[eventId] as? DecisionLookup.Found)?.revision ?: 0
         rows[eventId] = DecisionLookup.Found(state, revision + 1, decision)
@@ -71,6 +74,7 @@ class FakeProcessingRepository : ProcessingRepository {
         calls += call
         failure?.let {
             failure = null
+            beforeFailure()
             throw it
         }
         change()

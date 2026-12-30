@@ -1172,6 +1172,10 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
             "untyped, paying side" to { it.untyped() },
             "paying side" to { it.to(null) },
             "receiving side" to { it.from(null) },
+            "account on one side, amount on the other" to {
+                val money = it.primary.money.copy(amount = java.math.BigDecimal.ONE)
+                it.to(null).copy(primary = it.primary.copy(money = money))
+            },
         )
         for ((name, change) in cases) {
             fresh()
