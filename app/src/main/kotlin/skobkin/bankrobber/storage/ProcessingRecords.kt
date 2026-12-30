@@ -43,19 +43,36 @@ internal sealed interface StoredProcessing {
     class Stored(override val revision: Long, val record: ProcessingRecord) : StoredProcessing
 }
 
+/**
+ * What the columns of the current row give. A cell may hold anything, so a failure here is the row's own
+ * and gives null.
+ */
+private inline fun <T> cells(read: () -> T): T? = try {
+    read()
+} catch (_: RuntimeException) {
+    null
+}
+
+/** A row too damaged or large to be fetched gives null; other failures of the query are thrown. */
+private inline fun <T> ofItsRow(query: () -> T): T? = try {
+    query()
+} catch (_: SQLiteDatabaseCorruptException) {
+    null
+} catch (_: SQLiteBlobTooBigException) {
+    null
+}
+
 /** A failure of the key or of the database is thrown: it says nothing about the record. */
 internal suspend fun FinanceStore.readProcessing(db: SQLiteDatabase): StoredProcessing {
     var revision = 0L
-    val payload = try {
+    val payload = ofItsRow {
         db.query(PROCESSING, arrayOf("revision", "payload"), "id = $RECORD_ID", null, null, null, null).use {
             if (!it.moveToFirst()) return StoredProcessing.None
-            revision = it.getLong(0)
-            it.getBlob(1)
+            cells {
+                revision = it.getLong(0)
+                it.getBlob(1)
+            }
         }
-    } catch (_: SQLiteDatabaseCorruptException) {
-        null
-    } catch (_: SQLiteBlobTooBigException) {
-        null
     } ?: return StoredProcessing.Damaged(revision)
     val plaintext = try {
         decrypt(payload, RecordPurpose.PROCESSING, RECORD_ID)
@@ -76,18 +93,16 @@ internal suspend fun FinanceStore.readProcessing(db: SQLiteDatabase): StoredProc
 internal suspend fun FinanceStore.readDecision(db: SQLiteDatabase, eventId: String): DecisionLookup {
     var state: String? = null
     var revision = 0L
-    val payload = try {
+    val payload = ofItsRow {
         val columns = arrayOf("state", "revision", "payload")
         db.query(DECISIONS, columns, "event_id = ?", arrayOf(eventId), null, null, null).use {
             if (!it.moveToFirst()) return DecisionLookup.Missing
-            state = it.getString(0)
-            revision = it.getLong(1)
-            it.getBlob(2)
+            cells {
+                state = it.getString(0)
+                revision = it.getLong(1)
+                it.getBlob(2)
+            }
         }
-    } catch (_: SQLiteDatabaseCorruptException) {
-        null
-    } catch (_: SQLiteBlobTooBigException) {
-        null
     }
     val known = DecisionState.entries.find { it.name == state }
     if (payload == null || known == null) return DecisionLookup.Unreadable
@@ -110,7 +125,7 @@ internal suspend fun FinanceStore.readDecision(db: SQLiteDatabase, eventId: Stri
 internal fun decisionIds(db: SQLiteDatabase, state: DecisionState? = null): List<String> {
     val selection = state?.let { "state = '${it.name}'" }
     return db.query(DECISIONS, arrayOf("event_id"), selection, null, null, null, "rowid DESC").use {
-        buildList { while (it.moveToNext()) it.getString(0)?.let(::add) }
+        buildList { while (it.moveToNext()) cells { it.getString(0) }?.let(::add) }
     }
 }
 
@@ -119,7 +134,7 @@ internal fun decisionCounts(db: SQLiteDatabase): Map<DecisionState, Int> =
         buildMap {
             while (it.moveToNext()) {
                 // A damaged value stands between the rows of its group: it is left out.
-                val name = it.getString(0)
+                val name = cells { it.getString(0) }
                 val state = DecisionState.entries.find { entry -> entry.name == name } ?: continue
                 put(state, (get(state) ?: 0) + it.getInt(1))
             }
