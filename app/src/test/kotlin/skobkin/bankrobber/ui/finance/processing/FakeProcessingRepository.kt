@@ -33,6 +33,9 @@ class FakeProcessingRepository : ProcessingRepository {
     var links: (String) -> List<TransactionEntry> = { emptyList() }
     var found = Counterparts()
 
+    /** Thrown by [page] while set. */
+    var pageFailure: Exception? = null
+
     /** Thrown by the next action, which then changes nothing. */
     var failure: Exception? = null
 
@@ -50,6 +53,7 @@ class FakeProcessingRepository : ProcessingRepository {
 
     override suspend fun page(state: DecisionState, after: Long?, limit: Int): DecisionPage {
         pagesRead++
+        pageFailure?.let { throw it }
         val all = rows.entries.reversed()
             .filter { (it.value as? DecisionLookup.Found)?.state.let { found -> found == null || found == state } }
         val from = after?.toInt() ?: 0

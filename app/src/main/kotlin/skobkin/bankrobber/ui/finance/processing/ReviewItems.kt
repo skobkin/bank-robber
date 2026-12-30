@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import skobkin.bankrobber.finance.rules.RuleId
 import skobkin.bankrobber.finance.rules.Value
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.Review
@@ -21,6 +22,8 @@ import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.rules.evaluateSaved
+import skobkin.bankrobber.ui.finance.rules.report
+import java.util.UUID
 import skobkin.bankrobber.storage.ProcessingRepository
 import skobkin.bankrobber.storage.RuleRepository
 import skobkin.bankrobber.storage.RulesState
@@ -106,13 +109,19 @@ internal fun toReview(
     )
 }
 
-/** What a row of an item shows; [read] is what the rules make of the notification now, if anything. */
-data class ItemDetails(val event: EventLookup, val read: Transaction?) {
+/**
+ * What a row of an item shows; [read] is what the rules make of the notification now, if anything, and
+ * [missing] the names of what a transaction would still lack.
+ */
+data class ItemDetails(val event: EventLookup, val read: Transaction?, val missing: List<Int> = emptyList()) {
     override fun toString(): String = "ItemDetails"
 }
 
-/** Where a transaction that was prepared by the processor came from. */
-data class Origin(val defaults: List<Value>, val source: EventLookup) {
+/**
+ * Where a transaction that was prepared by the processor came from: every notification it, or one merged into
+ * it, was made from. The [defaults] are of its own preparation only, and say nothing of the values it has now.
+ */
+data class Origin(val defaults: List<Value>, val sources: List<EventLookup>) {
     override fun toString(): String = "Origin"
 }
 
@@ -132,12 +141,11 @@ class ReviewSources(
         rules.open()
         val catalog = finance.state.value as? FinanceState.Ready
         val stored = rules.state.value as? RulesState.Ready
-        val read = if (found is EventLookup.Found && catalog != null && stored != null) {
-            evaluateSaved(found.event.event, stored, catalog, lookups.state.value, dispatcher).proposal
-        } else {
-            null
-        }
-        return ItemDetails(found, read)
+        if (found !is EventLookup.Found || catalog == null || stored == null) return ItemDetails(found, null)
+        val evaluation = evaluateSaved(found.event.event, stored, catalog, lookups.state.value, dispatcher)
+        // No rule is being edited, and only the names of the values are asked for.
+        val missing = report(evaluation, RuleId(UUID(0, 0).toString()), alone = false, emptyMap()).missing
+        return ItemDetails(found, evaluation.proposal, missing)
     }
 
     /**
@@ -146,12 +154,16 @@ class ReviewSources(
      */
     suspend fun origin(transaction: Transaction, linked: Set<String>): Origin? {
         val ids = (transaction.mergedFrom + transaction.id).map { it.value }
+        val sources = mutableListOf<EventLookup>()
+        var defaults = emptyList<Value>()
         for (eventId in linked) {
             val decision = (processing.decision(eventId) as? DecisionLookup.Found)?.decision ?: continue
             if (decision.transactionId !in ids) continue
-            val defaults = decision.defaults.mapNotNull { name -> Value.entries.find { it.name == name } }
-            return Origin(defaults, events.find(eventId))
+            sources += events.find(eventId)
+            if (decision.transactionId == transaction.id.value) {
+                defaults = decision.defaults.mapNotNull { name -> Value.entries.find { it.name == name } }
+            }
         }
-        return null
+        return if (sources.isEmpty()) null else Origin(defaults, sources)
     }
 }

@@ -30,7 +30,9 @@
 
     <!-- The check of an item -->
     <string name="review_title_uncertain">Recorded around a switch</string>
-    <string name="review_noted_title">When it was recorded</string>
+    <string name="review_missing">Still missing: %1$s</string>
+    <string name="review_became_title">What became of it</string>
+    <string name="review_noted_title">Why it waits</string>
     <string name="review_today_title">With your rules now</string>
     <string name="review_differs">The rules give another result now than when this was recorded.</string>
     <string name="review_uncertain_why">It was recorded while processing was being switched, so it was not prepared by itself.</string>
@@ -42,6 +44,7 @@
     <string name="review_alerts_title">Notifications, oldest first</string>
     <string name="review_alert_number">Notification %1$d of %2$d, %3$s</string>
     <string name="review_alert_changed">Changed: %1$s</string>
+    <string name="review_alert_gone">No longer there: %1$s</string>
     <string name="review_alert_selected">Create from this one</string>
     <string name="review_alert_linked">Linked to: %1$s</string>
     <string name="review_earlier_unknown">It may update an earlier notification that is not known any more.</string>
@@ -69,8 +72,8 @@
     <string name="review_done_handled">It was marked as handled.</string>
     <string name="review_done_dismissed">It was dismissed.</string>
     <string name="review_done_manual">It was left for manual use.</string>
-    <string name="review_done_bank_off">Its bank was off when it was recorded.</string>
-    <string name="review_done_source_removed">Its app was not linked to the bank any more.</string>
+    <string name="review_done_bank_off">Its institution was off when it was recorded.</string>
+    <string name="review_done_source_removed">Its app was not linked to the institution any more.</string>
     <string name="review_done_excluded">A rule excludes it.</string>
     <string name="review_done_no_purchase">It only records a removal or sums up a group.</string>
 
@@ -92,5 +95,5 @@
     <string name="review_prepared_source_deleted">The notification it was prepared from was deleted. The transaction is complete as it is.</string>
     <string name="review_prepared_source_unreadable">The notification it was prepared from cannot be read.</string>
     <string name="review_prepared_source_unavailable">The notification it was prepared from cannot be shown right now.</string>
-    <string name="review_default">%1$s from the rule’s default</string>
+    <string name="review_default">When it was prepared, the rule’s default filled in: %1$s</string>
 </resources>

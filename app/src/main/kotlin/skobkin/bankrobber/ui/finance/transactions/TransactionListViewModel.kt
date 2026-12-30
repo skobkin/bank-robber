@@ -191,7 +191,7 @@ class TransactionListViewModel(
         }
     }
 
-    private suspend fun loadItems(): List<ReviewItem>? = itemLoads.withLock {
+    private suspend fun loadItems(): Unit = itemLoads.withLock {
         try {
             items = review?.items()
             itemsFailed = false
@@ -200,7 +200,6 @@ class TransactionListViewModel(
         } catch (_: Exception) {
             itemsFailed = true
         }
-        items
     }
 
     fun refresh() {
@@ -250,6 +249,14 @@ class TransactionListViewModel(
         saved[FILTER] = next.name
     }
 
+    private suspend fun firstFilter(counts: Map<Review, Int>): ListFilter {
+        if ((counts[Review.NEEDS_REVIEW] ?: 0) > 0) return ListFilter.NEEDS_REVIEW.also(::remember)
+        if (items == null) loadItems()
+        // Where the failure is said, but not kept: the next time it is asked again.
+        if (itemsFailed) return ListFilter.NEEDS_REVIEW.also { filter = it }
+        return (if (items.isNullOrEmpty()) ListFilter.ALL else ListFilter.NEEDS_REVIEW).also(::remember)
+    }
+
     /**
      * From the top, as far as was shown before, so that the place in the list stays. With nothing to
      * keep in place, what is found is shown as it comes.
@@ -262,10 +269,7 @@ class TransactionListViewModel(
         }
         try {
             val counts = transactions.counts()
-            val current = filter ?: run {
-                val waiting = (counts[Review.NEEDS_REVIEW] ?: 0) + ((items ?: loadItems())?.size ?: 0)
-                (if (waiting > 0) ListFilter.NEEDS_REVIEW else ListFilter.ALL).also(::remember)
-            }
+            val current = filter ?: firstFilter(counts)
             val query = search.query(current.review)
             val before = list?.takeIf { it.filter == current && it.query == query }
             val asItComes = before?.entries.isNullOrEmpty()

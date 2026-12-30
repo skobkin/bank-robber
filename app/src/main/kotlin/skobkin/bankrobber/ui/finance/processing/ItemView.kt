@@ -29,10 +29,25 @@ data class ItemView(
     val counterparts: Counterparts,
     /** What was picked from the list of all transactions, if it is still there. */
     val picked: TransactionEntry?,
+    /** The alert that the check is of. */
+    val shown: String,
 ) {
+    /** What was noted about that one. */
+    val shownDecision: Decision =
+        (alerts.find { it.eventId == shown }?.row as? DecisionLookup.Found)?.decision ?: decision
+
+    /** Whether there is something to see beside the one notification. */
+    val listed: Boolean
+        get() = alerts.size > 1 || decision.marked || Decision.POSSIBLE_UPDATE in decision.reasons
+
     /** What the alerts could be linked to. */
     val targets: List<TransactionEntry> =
         (alerts.flatMap { it.links } + counterparts.entries + listOfNotNull(picked)).distinctBy { it.id }
+
+    /** Whether a new transaction would stand beside something that is, or may be, the same operation. */
+    val separately: Boolean
+        get() = targets.isNotEmpty() || alerts.size > 1 || shownDecision.marked ||
+            shownDecision.reasons.any { it == Decision.POSSIBLE_UPDATE || it == Decision.POSSIBLE_COUNTERPART }
 
     override fun toString(): String = "ItemView"
 }

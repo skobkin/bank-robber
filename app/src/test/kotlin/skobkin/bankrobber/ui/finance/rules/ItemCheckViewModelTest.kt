@@ -11,6 +11,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import skobkin.bankrobber.R
+import skobkin.bankrobber.finance.rules.CompiledRules
+import skobkin.bankrobber.finance.rules.evaluate
+import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.finance.rules.Bank
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.LookupState
@@ -50,8 +53,10 @@ class ItemCheckViewModelTest {
     private val first = Bank.event("Pay 250 \u20bd at Coffee House", id = "00000000-0000-0000-0000-00000000000a")
     private val second = Bank.event("Pay 300 \u20bd at Coffee House", id = "00000000-0000-0000-0000-00000000000b")
 
+    private var recorded = 0L
+
     private fun record(vararg captured: skobkin.bankrobber.model.CapturedEvent) = captured.forEach {
-        events.lookups[it.id] = EventLookup.Found(StoredEvent(1, it, null))
+        events.lookups[it.id] = EventLookup.Found(StoredEvent(++recorded, it, null))
     }
 
     private fun task(id: String, vararg reasons: String, related: List<String> = emptyList()) = processing.put(
@@ -356,5 +361,127 @@ class ItemCheckViewModelTest {
         model.refresh()
         assertTrue(model.item.counterparts.more)
         assertNull(model.target)
+    }
+
+    /** As the processor noted it, had it judged [event] by the rules that are there. */
+    private fun noted(event: CapturedEvent, vararg reasons: String): Decision {
+        val evaluation = evaluate(
+            event,
+            CompiledRules.of(listOf(purchase), emptyList()),
+            Bank.catalog,
+            true,
+            LookupState.NotConfigured,
+        )
+        return Decision(
+            result = evaluation.outcome.name,
+            reasons = reasons.toList() + evaluation.openPoints.map { it.reason.name },
+            rules = evaluation.matched.map { it.value },
+        )
+    }
+
+    private val unread = Bank.event("Hello", id = "00000000-0000-0000-0000-00000000000c")
+
+    @Test
+    fun `each alert is compared with what was noted about that one`() {
+        record(first, unread)
+        rules.add(purchase)
+        processing.put(first.id, DecisionState.TASK, noted(first, Decision.POSSIBLE_UPDATE))
+        processing.put(unread.id, DecisionState.TASK, noted(unread, Decision.POSSIBLE_UPDATE))
+        processing.alerts = listOf(first.id, unread.id)
+        val model = model(first.id)
+        assertEquals(unread.id, model.checked.event.id)
+        assertFalse(model.checked.differs)
+
+        model.select(first.id)
+        assertFalse(model.checked.differs)
+
+        // One that arrives while the item is open is the one shown after the next read.
+        record(second)
+        processing.put(second.id, DecisionState.TASK, noted(second, Decision.POSSIBLE_UPDATE))
+        processing.alerts = listOf(first.id, unread.id, second.id)
+        val reopened = model(first.id, SavedStateHandle())
+        assertEquals(second.id, reopened.checked.event.id)
+        assertFalse(reopened.checked.differs)
+    }
+
+    @Test
+    fun `another result than the one noted about the shown alert is said`() {
+        record(first, second)
+        rules.add(purchase)
+        processing.put(first.id, DecisionState.TASK, noted(first))
+        processing.put(second.id, DecisionState.TASK, noted(unread))
+        processing.alerts = listOf(first.id, second.id)
+        val model = model(first.id)
+
+        assertEquals(second.id, model.checked.event.id)
+        assertTrue(model.checked.differs)
+    }
+
+    @Test
+    fun `an uncertain one shows the earlier ones of its post and stands beside them`() {
+        record(first, second)
+        rules.add(purchase)
+        val target = entry()
+        processing.put(first.id, DecisionState.DONE, Decision())
+        processing.put(second.id, DecisionState.UNCERTAIN, Decision(related = listOf(first.id)))
+        transactions.events[TransactionId(target.id)] = setOf(first.id)
+
+        val model = model(second.id)
+
+        assertEquals(listOf(first.id, second.id), model.item.alerts.map { it.eventId })
+        assertEquals(setOf(second.id), model.item.open)
+        assertEquals(second.id, model.checked.event.id)
+        assertEquals(listOf(target.id), model.item.targets.map { it.id })
+        assertTrue(model.item.separately)
+        model.dismiss()
+        assertEquals(listOf("dismiss [${second.id}]"), processing.calls)
+    }
+
+    @Test
+    fun `one that may update an unknown notification is created separately`() {
+        record(first)
+        rules.add(purchase)
+        processing.put(first.id, DecisionState.UNCERTAIN, Decision(marked = true))
+
+        assertTrue(model(first.id).item.separately)
+    }
+
+    @Test
+    fun `a lone item without anything beside it is just created`() {
+        record(first)
+        rules.add(purchase)
+        task(first.id)
+
+        assertFalse(model(first.id).item.separately)
+    }
+
+    @Test
+    fun `the editor is about the chosen alert, not about the one that was opened`() {
+        update()
+        val model = model()
+
+        model.select(first.id)
+
+        assertEquals(first.id, model.editorEvent)
+    }
+
+    @Test
+    fun `a deleted alert cannot be selected`() {
+        update()
+        events.lookups.remove(first.id)
+        val model = model()
+
+        model.select(first.id)
+
+        assertEquals(second.id, model.checked.event.id)
+    }
+
+    @Test
+    fun `the only transaction is not chosen beside one that cannot be read`() {
+        update()
+        val target = entry()
+        linked(first.id, target, TransactionEntry.Unreadable(TransactionId.random().value, null))
+
+        assertNull(model().target)
     }
 }

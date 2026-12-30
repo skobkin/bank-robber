@@ -71,7 +71,7 @@ internal fun AlertsSection(
     val choosable = item.alerts.count { it.eventId in item.open && it.event is EventLookup.Found } > 1
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.review_alerts_title))
-        if (item.alerts.size == 1 && item.decision.marked) Text(stringResource(R.string.review_earlier_unknown))
+        if (item.decision.marked) Text(stringResource(R.string.review_earlier_unknown))
         var previous: String? = null
         item.alerts.forEachIndexed { index, alert ->
             val event = (alert.event as? EventLookup.Found)?.event?.event
@@ -92,6 +92,9 @@ internal fun AlertsSection(
                         } else {
                             Text(line)
                         }
+                    }
+                    for (line in goneLines(previous, text)) {
+                        Text(stringResource(R.string.review_alert_gone, line), fontWeight = FontWeight.Bold)
                     }
                     previous = text
                 }

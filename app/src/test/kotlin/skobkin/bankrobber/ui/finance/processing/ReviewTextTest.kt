@@ -83,4 +83,10 @@ class ReviewTextTest {
         assertEquals(R.string.review_done_excluded, handledText(noted(result = "EXCLUDED")))
         assertEquals(R.string.review_done_no_purchase, handledText(noted("REMOVAL", result = null)))
     }
+
+    @Test
+    fun `lines of the earlier alert that are gone are told`() {
+        assertEquals(listOf("two"), goneLines("one\ntwo", "one\nthree"))
+        assertEquals(emptyList<String>(), goneLines(null, "one"))
+    }
 }

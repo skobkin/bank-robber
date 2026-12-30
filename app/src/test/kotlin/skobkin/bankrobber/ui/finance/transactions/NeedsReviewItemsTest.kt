@@ -7,8 +7,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
+import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.rules.Bank
 import skobkin.bankrobber.finance.rules.Value
+import skobkin.bankrobber.finance.rules.Values
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.LookupSource
 import skobkin.bankrobber.finance.transactions.LookupState
 import skobkin.bankrobber.finance.transactions.Review
@@ -46,7 +49,8 @@ class NeedsReviewItemsTest {
         Dispatchers.Unconfined,
     )
 
-    private fun model() = TransactionListViewModel(finance, transactions, SavedStateHandle(), review = review)
+    private fun model(saved: SavedStateHandle = SavedStateHandle()) =
+        TransactionListViewModel(finance, transactions, saved, review = review)
 
     private fun event(id: String, text: String = "Pay 250 \u20bd at Coffee House") {
         events.lookups[id] = EventLookup.Found(StoredEvent(1, Bank.event(text, id = id), null))
@@ -108,7 +112,7 @@ class NeedsReviewItemsTest {
 
         val origin = model.origins[prepared.id.value]!!
         assertEquals(listOf(Value.ACCOUNT), origin.defaults)
-        assertEquals(EventLookup.Missing, origin.source)
+        assertEquals(listOf(EventLookup.Missing), origin.sources)
         assertNull(model.origins[byHand.id.value])
     }
 
@@ -124,5 +128,96 @@ class NeedsReviewItemsTest {
         model.origin(survivor.id.value)
 
         assertEquals(emptyList<Value>(), model.origins[survivor.id.value]!!.defaults)
+    }
+
+    @Test
+    fun `items that cannot be read are said to be so, not remembered as none`() {
+        transactions.add(transaction(review = Review.APPROVED))
+        processing.pageFailure = IllegalStateException()
+        val saved = SavedStateHandle()
+
+        val model = model(saved)
+
+        assertEquals(true, model.itemsFailed)
+        assertEquals(ListFilter.NEEDS_REVIEW, model.filter)
+        assertEquals(emptySet<String>(), saved.keys().filter { it == "transactionFilter" }.toSet())
+        processing.pageFailure = null
+        transactions.changed()
+        assertEquals(false, model.itemsFailed)
+    }
+
+    @Test
+    fun `with transactions to review a failed read of the items changes nothing of the chip`() {
+        transactions.add(transaction(review = Review.NEEDS_REVIEW))
+        processing.pageFailure = IllegalStateException()
+        val saved = SavedStateHandle()
+
+        val model = model(saved)
+
+        assertEquals(ListFilter.NEEDS_REVIEW, model.filter)
+        assertEquals(ListFilter.NEEDS_REVIEW.name, saved.get<String>("transactionFilter"))
+    }
+
+    @Test
+    fun `a decision about another transaction of the notification makes none prepared`() {
+        val purchase = transaction()
+        val fee = transaction()
+        transactions.add(purchase, fee)
+        transactions.events[fee.id] = setOf("a")
+        processing.put("a", DecisionState.DONE, Decision(transactionId = purchase.id.value))
+        val model = model()
+
+        model.origin(fee.id.value)
+
+        assertNull(model.origins[fee.id.value])
+    }
+
+    @Test
+    fun `merged ones name every source and only their own defaults`() {
+        val absorbed = TransactionId.random()
+        val survivor = transaction().copy(mergedFrom = setOf(absorbed))
+        transactions.add(survivor)
+        transactions.events[survivor.id] = setOf("a", "b")
+        event("a")
+        event("b")
+        processing.put(
+            "a",
+            DecisionState.DONE,
+            Decision(transactionId = survivor.id.value, defaults = listOf("ACCOUNT")),
+        )
+        processing.put("b", DecisionState.DONE, Decision(transactionId = absorbed.value, defaults = listOf("TYPE")))
+        val model = model()
+
+        model.origin(survivor.id.value)
+
+        val origin = model.origins[survivor.id.value]!!
+        assertEquals(listOf(Value.ACCOUNT), origin.defaults)
+        assertEquals(2, origin.sources.size)
+    }
+
+    @Test
+    fun `what was taken into one made by hand brings its source but not its defaults`() {
+        val absorbed = TransactionId.random()
+        val survivor = transaction().copy(mergedFrom = setOf(absorbed))
+        transactions.add(survivor)
+        transactions.events[survivor.id] = setOf("a")
+        processing.put("a", DecisionState.DONE, Decision(transactionId = absorbed.value, defaults = listOf("TYPE")))
+        val model = model()
+
+        model.origin(survivor.id.value)
+
+        assertEquals(emptyList<Value>(), model.origins[survivor.id.value]!!.defaults)
+        assertEquals(1, model.origins[survivor.id.value]!!.sources.size)
+    }
+
+    @Test
+    fun `an item says what is still missing now`() {
+        event("a")
+        rules.add(Bank.rule("Pay {booked} at {merchant}", values = Values(TransactionType.EXPENSE)))
+        val model = model()
+
+        model.describe("a")
+
+        assertEquals(listOf(R.string.transaction_issue_account), model.details["a"]!!.missing)
     }
 }

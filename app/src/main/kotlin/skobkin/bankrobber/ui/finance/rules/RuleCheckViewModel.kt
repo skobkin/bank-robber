@@ -45,6 +45,7 @@ import skobkin.bankrobber.storage.TransactionRepository
 import skobkin.bankrobber.ui.finance.FinanceViewModel
 import skobkin.bankrobber.ui.finance.processing.AlertView
 import skobkin.bankrobber.ui.finance.processing.ItemView
+import skobkin.bankrobber.ui.finance.processing.differs
 import skobkin.bankrobber.ui.finance.processing.openAlerts
 import skobkin.bankrobber.ui.finance.transactions.Proposals
 import skobkin.bankrobber.ui.finance.transactions.id
@@ -83,6 +84,9 @@ data class Checked(
     /** Set while it waits for a decision. */
     val item: ItemView? = null,
 ) {
+    /** Whether the rules say something else now than was noted about the notification that is shown. */
+    val differs: Boolean get() = item?.let { differs(it.shownDecision, evaluation) } == true
+
     override fun toString(): String = "Checked"
 }
 
@@ -381,7 +385,7 @@ class RuleCheckViewModel(
         val noted = catalog?.let { processing?.decision(eventId) }
         val row = noted as? DecisionLookup.Found
         val waits = row?.state?.takeIf { it == DecisionState.TASK || it == DecisionState.UNCERTAIN }
-        val alerts = if (waits == null) emptyList() else alerts(waits, noted)
+        val alerts = if (waits == null) emptyList() else alerts(waits, row)
         val open = if (waits == null) emptySet() else openAlerts(eventId, waits, alerts)
         val readable = alerts.filter { it.eventId in open && it.event is EventLookup.Found }.map { it.eventId }
         val shown = saved.get<String>(SELECTED)?.takeIf { it in readable } ?: readable.lastOrNull() ?: eventId
@@ -397,7 +401,8 @@ class RuleCheckViewModel(
             else -> {
                 val checked = checked(found.event.event, stored, catalog).copy(noted = noted)
                 val item = waits?.let {
-                    ItemView(it, row.decision, alerts, open, counterparts(it, row.decision, checked), picked())
+                    val counterparts = counterparts(it, row.decision, checked)
+                    ItemView(it, row.decision, alerts, open, counterparts, picked(), shown)
                 }
                 CheckState.Ready(checked.copy(item = item))
             }
@@ -409,14 +414,22 @@ class RuleCheckViewModel(
         CheckState.Failed
     }
 
-    /** An uncertain notification is its own item; a task may have others of its post, oldest first. */
-    private suspend fun alerts(state: DecisionState, noted: DecisionLookup): List<AlertView> {
+    /**
+     * A task may have others of its post. An uncertain notification is its own item, shown with those of its
+     * post that it may update, which are not acted on. Oldest first.
+     */
+    private suspend fun alerts(state: DecisionState, noted: DecisionLookup.Found): List<AlertView> {
+        val source = checkNotNull(processing)
         val found = if (state == DecisionState.TASK) {
-            checkNotNull(processing).item(eventId).alerts
+            source.item(eventId).alerts
         } else {
-            listOf(Alert(eventId, noted, transactions.ofEvent(eventId)))
+            noted.decision.related.map { Alert(it, source.decision(it), transactions.ofEvent(it)) } +
+                Alert(eventId, noted, transactions.ofEvent(eventId))
         }
-        return found.map { AlertView(it.eventId, it.decision, events.find(it.eventId), it.links) }
+        val views = found.map { AlertView(it.eventId, it.decision, events.find(it.eventId), it.links) }
+        // A task comes in the order of the history already; a deleted one has no place in it any more.
+        if (state == DecisionState.TASK) return views
+        return views.sortedBy { (it.event as? EventLookup.Found)?.event?.seq ?: Long.MIN_VALUE }
     }
 
     /** Searched anew each time: the transfer that the proposal of today may already be. */

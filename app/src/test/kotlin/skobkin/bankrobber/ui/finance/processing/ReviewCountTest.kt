@@ -1,7 +1,12 @@
 package skobkin.bankrobber.ui.finance.processing
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,5 +50,18 @@ class ReviewCountTest {
         transactions.countsFailure = IllegalStateException()
 
         assertEquals(null, count())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `it counts again after every change`() = runTest(UnconfinedTestDispatcher()) {
+        val counts = async {
+            toReview({ true }, finance, transactions, processing, Dispatchers.Unconfined).take(2).toList()
+        }
+
+        processing.put("a", DecisionState.TASK)
+        transactions.changed()
+
+        assertEquals(listOf(0, 1), counts.await())
     }
 }

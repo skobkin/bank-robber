@@ -26,8 +26,15 @@ import skobkin.bankrobber.ui.history.appName
 internal fun ReviewItemRow(item: ReviewItem, details: ItemDetails?, catalog: FinanceCatalog, modifier: Modifier) {
     Column(modifier) {
         if (item.unreadable) Text(stringResource(R.string.review_item_unreadable))
+        val missing = details?.missing.orEmpty().map { stringResource(it) }.joinToString(", ")
         for (reason in reasonTexts(item.reasons)) {
-            Text(stringResource(reason), style = MaterialTheme.typography.titleSmall)
+            // What is missing by the rules of today says more than that something was.
+            val text = if (reason == R.string.review_reason_missing && missing.isNotEmpty()) {
+                stringResource(R.string.review_missing, missing)
+            } else {
+                stringResource(reason)
+            }
+            Text(text, style = MaterialTheme.typography.titleSmall)
         }
         if (details == null) {
             Text(stringResource(R.string.loading))
@@ -55,20 +62,22 @@ internal fun ReviewItemRow(item: ReviewItem, details: ItemDetails?, catalog: Fin
 /** For the transaction screen: the source, whether it is pending, and what the rules filled in by default. */
 @Composable
 internal fun OriginDetails(origin: Origin, transaction: Transaction) {
-    val event = (origin.source as? EventLookup.Found)?.event?.event
-    Text(
-        if (event != null) {
-            stringResource(R.string.review_prepared_source, event.appName(), formatTime(event.capturedAt))
-        } else {
-            stringResource(
-                when (origin.source) {
-                    EventLookup.Missing -> R.string.review_prepared_source_deleted
-                    EventLookup.Unreadable -> R.string.review_prepared_source_unreadable
-                    else -> R.string.review_prepared_source_unavailable
-                },
-            )
-        },
-    )
+    for (source in origin.sources) {
+        val event = (source as? EventLookup.Found)?.event?.event
+        Text(
+            if (event != null) {
+                stringResource(R.string.review_prepared_source, event.appName(), formatTime(event.capturedAt))
+            } else {
+                stringResource(
+                    when (source) {
+                        EventLookup.Missing -> R.string.review_prepared_source_deleted
+                        EventLookup.Unreadable -> R.string.review_prepared_source_unreadable
+                        else -> R.string.review_prepared_source_unavailable
+                    },
+                )
+            },
+        )
+    }
     if (transaction.settlement == Settlement.PENDING) {
         val settlement = stringResource(settlementText(transaction.settlement))
         Text(stringResource(R.string.transaction_settlement_line, settlement))
@@ -78,7 +87,7 @@ internal fun OriginDetails(origin: Origin, transaction: Transaction) {
 
 @Composable
 internal fun DefaultLines(defaults: List<Value>, transfer: Boolean) {
-    for (value in defaults) {
-        Text(stringResource(R.string.review_default, stringResource(valueText(value, transfer))))
-    }
+    if (defaults.isEmpty()) return
+    val names = defaults.map { stringResource(valueText(it, transfer)) }.joinToString(", ")
+    Text(stringResource(R.string.review_default, names))
 }

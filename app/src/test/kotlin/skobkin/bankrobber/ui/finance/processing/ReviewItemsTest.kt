@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance.processing
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.storage.DecisionEntry
@@ -66,5 +67,25 @@ class ReviewItemsTest {
         val items = reviewItems(processing)
 
         assertEquals(listOf(listOf("b", "a")), items.map { it.eventIds })
+    }
+
+    @Test
+    fun `an item acts on every alert that still waits and on no other`() {
+        fun alert(id: String, state: DecisionState?, vararg reasons: String) = AlertView(
+            id,
+            state?.let { DecisionLookup.Found(it, 1, Decision(reasons = reasons.toList())) } ?: DecisionLookup.Unreadable,
+            EventLookup.Missing,
+            emptyList(),
+        )
+        val alerts = listOf(
+            alert("task", DecisionState.TASK),
+            alert("waiting", DecisionState.WAITING),
+            alert("problem", DecisionState.PROBLEM),
+            alert("placeholder", DecisionState.PROBLEM, Decision.UNREADABLE_EVENT),
+            alert("done", DecisionState.DONE),
+            alert("unreadable", null),
+        )
+
+        assertEquals(setOf("task", "waiting", "problem"), openAlerts("task", DecisionState.TASK, alerts))
     }
 }

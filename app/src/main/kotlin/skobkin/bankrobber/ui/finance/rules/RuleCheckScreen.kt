@@ -39,7 +39,6 @@ import skobkin.bankrobber.finance.rules.Outcome
 import skobkin.bankrobber.finance.rules.Reason
 import skobkin.bankrobber.finance.rules.RuleId
 import skobkin.bankrobber.finance.rules.SkipReason
-import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.storage.DecisionLookup
 import skobkin.bankrobber.storage.EventLookup
@@ -53,7 +52,6 @@ import skobkin.bankrobber.ui.finance.processing.AlertsSection
 import skobkin.bankrobber.ui.finance.processing.LinkNote
 import skobkin.bankrobber.ui.finance.processing.NotedSection
 import skobkin.bankrobber.ui.finance.processing.TargetsSection
-import skobkin.bankrobber.ui.finance.processing.differs
 import skobkin.bankrobber.ui.finance.processing.handledText
 import skobkin.bankrobber.ui.finance.transactions.amountsText
 import skobkin.bankrobber.ui.finance.transactions.id
@@ -205,22 +203,26 @@ private fun Result(
     }
     val noted = checked.noted
     if (noted is DecisionLookup.Found && noted.state == DecisionState.DONE) {
-        Text(stringResource(handledText(noted.decision)))
+        Column {
+            SectionTitle(stringResource(R.string.review_became_title))
+            Text(stringResource(handledText(noted.decision)))
+        }
     }
     if (noted == DecisionLookup.Unreadable) UnreadableDecision(model, onMarkHandled)
-    NotificationTexts(sourceText(event.text))
+    // With the list of alerts the shown one is there already.
+    if (item?.listed != true) NotificationTexts(sourceText(event.text))
     val names = checked.rules.rules.associate { it.rule.id to it.rule.name }
     // While it is read nothing of the item is to be acted on.
     val idle = !model.reading
     if (item != null) {
         NotedSection(item)
-        if (item.alerts.size > 1 || Decision.POSSIBLE_UPDATE in item.decision.reasons) {
+        if (item.listed) {
             HorizontalDivider()
             AlertsSection(item, event.id, checked.catalog, idle, model::select)
         }
         HorizontalDivider()
         SectionTitle(stringResource(R.string.review_today_title))
-        if (differs(item.decision, checked.evaluation)) Text(stringResource(R.string.review_differs))
+        if (checked.differs) Text(stringResource(R.string.review_differs))
     }
     // One rule that recognizes the notification can be named as the one to change.
     val only = checked.evaluation.matched.singleOrNull()?.let { Words(R.string.rules_named, names[it].orEmpty()) }
@@ -245,7 +247,7 @@ private fun Result(
     val enabled = idle && !readOnly
     val proposes = checked.evaluation.proposal != null
     if (proposes) {
-        val separately = item != null && (item.targets.isNotEmpty() || item.decision.reasons.any { it in BESIDE })
+        val separately = item?.separately == true
         Button(onClick = dropUnlessStarted { model.create() }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
             Text(
                 stringResource(
@@ -279,7 +281,7 @@ private fun Result(
         modifier = Modifier.fillMaxWidth(),
     ) { Text(stringResource(R.string.rules_check_new_rule)) }
     if (item != null) {
-        val noteworthy = item.decision.rules.toSet()
+        val noteworthy = item.shownDecision.rules.toSet()
         for (stored in checked.rules.rules) {
             val id = stored.rule.id
             if (id !in checked.evaluation.matched && id.value !in noteworthy) continue
@@ -307,9 +309,6 @@ private fun Result(
         Text(stringResource(R.string.review_dismiss_note), style = MaterialTheme.typography.bodySmall)
     }
 }
-
-/** With one of these there is, or was, something that the new transaction would stand beside. */
-private val BESIDE = setOf(Decision.POSSIBLE_UPDATE, Decision.POSSIBLE_COUNTERPART)
 
 /** The report of the rule editor, in the words for a notification that cannot be exchanged for another. */
 internal fun checkReport(checked: Checked, names: Map<RuleId, String>): Report {

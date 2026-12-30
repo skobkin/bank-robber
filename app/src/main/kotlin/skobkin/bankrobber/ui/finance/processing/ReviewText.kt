@@ -51,6 +51,10 @@ internal fun changedLines(previous: String?, current: String): List<Pair<String,
     return current.lines().map { it to (before != null && it !in before) }
 }
 
+/** The lines of [previous] that [current] does not have any more. */
+internal fun goneLines(previous: String?, current: String): List<String> =
+    previous?.lines().orEmpty() - current.lines().toSet()
+
 private val NO_PURCHASE = SkipReason.entries.map { it.name }.toSet()
 
 /** What became of a notification whose row is done. */
