@@ -28,6 +28,7 @@ import skobkin.bankrobber.finance.rules.rub
 import skobkin.bankrobber.finance.transactions.PartialMoney
 import skobkin.bankrobber.finance.transactions.Review
 import skobkin.bankrobber.finance.transactions.SaveAs
+import skobkin.bankrobber.finance.transactions.Side
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionType
@@ -1128,6 +1129,89 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
             val event = open.record(clone(original, 0))
             open.run()
             assertEquals(case.name, case.expected, state(event))
+        }
+    }
+
+    /** A save of line 1's proposal as [change] has it, linked to no notification. */
+    private suspend fun Open.drafts(count: Int = 1, change: (Transaction) -> Transaction) {
+        val proposal = proposal(record(1))
+        repeat(count) { save(change(proposal)) }
+    }
+
+    private fun Transaction.from(account: AccountId?) = copy(primary = primary.copy(accountId = account, cardId = null))
+
+    private fun Transaction.to(account: AccountId?) =
+        copy(destination = destination.copy(accountId = account, cardId = null))
+
+    private fun Transaction.untyped() = copy(type = null, destination = Side.EMPTY)
+
+    @Test
+    fun aDraftThatSharesNoAccountDoesNotHoldUpACompleteTransfer() = test {
+        class Case(val name: String, val count: Int, val change: (Transaction) -> Transaction)
+
+        val cases = listOf(
+            Case("untyped", 1) { it.from(null).untyped() },
+            Case("transfer", 1) { it.from(null).to(null) },
+            Case("sixty untyped", 60) { it.from(null).untyped() },
+            Case("sixty transfers", 60) { it.from(null).to(null) },
+        )
+        for (case in cases) {
+            fresh()
+            val open = stocked()
+            open.drafts(case.count, case.change)
+            open.switch(on())
+            val event = open.record(clone(SyntheticReplay.line(1), 0))
+            assertEquals(case.name, 1, open.run().created())
+            assertEquals(case.name, DecisionState.DONE, state(event))
+        }
+    }
+
+    @Test
+    fun aDraftThatSharesOneAccountIsAPossibleCounterpart() = test {
+        val cases = listOf<Pair<String, (Transaction) -> Transaction>>(
+            "untyped, paying side" to { it.untyped() },
+            "paying side" to { it.to(null) },
+            "receiving side" to { it.from(null) },
+        )
+        for ((name, change) in cases) {
+            fresh()
+            val open = stocked()
+            open.drafts(change = change)
+            open.switch(on())
+            val event = open.record(clone(SyntheticReplay.line(1), 0))
+            assertEquals(name, 0, open.run().created())
+            assertEquals(name, listOf(Decision.POSSIBLE_COUNTERPART), open.decision(event).reasons)
+        }
+    }
+
+    @Test
+    fun ofTwoDraftsWithOneAccountEachNoneIsChosen() = test {
+        val open = stocked()
+        open.drafts { it.to(null) }
+        open.drafts { it.from(null) }
+        open.switch(on())
+        val event = open.record(clone(SyntheticReplay.line(1), 0))
+        assertEquals(0, open.run().created())
+        assertEquals(DecisionState.TASK, state(event))
+        assertEquals(2, open.processing.counterparts(open.proposal(event)).entries.size)
+        assertTrue(links().isEmpty())
+    }
+
+    @Test
+    fun anUnreadableRowCountsOnlyWithASharedAccount() = test {
+        val cases = listOf<Triple<String, DecisionState, (Transaction) -> Transaction>>(
+            Triple("one account", DecisionState.TASK) { it.to(null) },
+            Triple("no account", DecisionState.DONE) { it.from(null).to(null) },
+        )
+        for ((name, expected, change) in cases) {
+            fresh()
+            val open = stocked()
+            open.drafts(change = change)
+            sql("UPDATE transactions SET payload = x'0102'")
+            open.switch(on())
+            val event = open.record(clone(SyntheticReplay.line(1), 0))
+            open.run()
+            assertEquals(name, expected, state(event))
         }
     }
 

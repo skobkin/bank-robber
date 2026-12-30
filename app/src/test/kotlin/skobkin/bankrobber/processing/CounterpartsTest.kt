@@ -54,6 +54,21 @@ class CounterpartsTest {
     }
 
     @Test
+    fun oneSideAtLeastHasToShareAKnownAccount() {
+        val proposal = transfer()
+        val nobody = side(null, "100")
+        assertFalse(isCounterpart(proposal, transfer(nobody, Side.EMPTY, type = null)))
+        assertFalse(isCounterpart(proposal, transfer(nobody, nobody)))
+        assertTrue(isCounterpart(proposal, transfer(side(one, "100"), Side.EMPTY, type = null)))
+        assertTrue(isCounterpart(proposal, transfer(side(one, "100"), nobody)))
+        assertTrue(isCounterpart(proposal, transfer(nobody, side(two, "100"))))
+        assertTrue("amount on one side, account on the other", isCounterpart(proposal, transfer(nobody, side(two, "5", usd))))
+        assertFalse("the account is on the other side", isCounterpart(proposal, transfer(side(two, "100"), Side.EMPTY, type = null)))
+        assertFalse(isCounterpart(proposal, transfer(side(one, "100"), side(three, "100"))))
+        assertFalse(isCounterpart(transfer(nobody, nobody), transfer()))
+    }
+
+    @Test
     fun anAmountAndItsCurrencyHaveToBeTheSameOnAKnownSide() {
         val proposal = transfer()
         assertFalse(isCounterpart(proposal, transfer(side(one, "101"), side(two, "101"))))
