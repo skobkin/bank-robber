@@ -84,23 +84,21 @@ data class Updates(
 
     /**
      * An event read after others were recorded. It may update, or have been updated by, any post that is
-     * known of its key, also of a closed one. A closed key stays closed.
+     * known of its key, also of a closed one. It may as well have been posted after the key was closed, so
+     * a closed entry never takes a post: without an open one a new one is opened.
      */
     fun recall(event: CapturedEvent): Recorded {
         if (event.type == EventType.REMOVED || event.isGroupSummary) return Recorded(this)
         val post = Post(event.id, event.notificationWhen, event.postTime)
         val open = keys.find { it.isOf(event) }
-        val shut = closed.filter { it.isOf(event) }
-        val mine = shut + listOfNotNull(open)
-        val covered = if (mine.isEmpty()) {
-            marks[event.packageName]?.covers(post) == true
+        val mine = closed.filter { it.isOf(event) } + listOfNotNull(open)
+        // Without an open entry the key may also have been pushed out, so the marks of its app count too.
+        val covered = mine.any { it.marks.covers(post) } ||
+            open == null && marks[event.packageName]?.covers(post) == true
+        val next = if (open == null) {
+            keeping(keys + entry(event).with(post))
         } else {
-            mine.any { it.marks.covers(post) }
-        }
-        val next = when {
-            open != null -> copy(keys = keys.map { if (it === open) it.with(post) else it })
-            shut.isNotEmpty() -> copy(closed = closed.map { if (it === shut.last()) it.with(post) else it })
-            else -> keeping(keys + entry(event).with(post))
+            copy(keys = keys.map { if (it === open) it.with(post) else it })
         }
         return Recorded(
             next,

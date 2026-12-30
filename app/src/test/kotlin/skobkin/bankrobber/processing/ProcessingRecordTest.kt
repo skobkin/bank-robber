@@ -455,11 +455,28 @@ class ProcessingRecordTest {
     }
 
     @Test
-    fun aKeyRemovedWhileThereIsAGapIsStillComparedAndStaysClosed() {
+    fun aKeyRemovedWhileThereIsAGapIsStillCompared() {
         val walked = started().walk(unread(11), seen(post(12), 12), seen(removal(13), 13)).record
         val step = walked.repair(post(11), 11)
         assertEquals(listOf(id(12)), step.decisionOf(11).related)
-        assertEquals(emptyList<String>(), step.record.walk(seen(post(14), 14)).decisionOf(14).related)
+        // It may have been posted after the removal, so it is open now: a question too many, never one too few.
+        assertEquals(listOf(id(11)), step.record.walk(seen(post(14), 14)).decisionOf(14).related)
+    }
+
+    @Test
+    fun anEventPostedAfterTheRemovalIsAmongTheOpenPostsOnceRepaired() {
+        val walked = started().walk(unread(11), seen(post(12), 12), seen(removal(13), 13), unread(14)).record
+        val repaired = walked.repair(post(14, time = 7), 14).record
+        assertEquals(listOf(id(14)), repaired.walk(seen(post(15, time = 7), 15)).decisionOf(15).related)
+    }
+
+    @Test
+    fun theMarksOfTheAppAreAskedAlsoForAKeyThatIsOnlyKnownClosed() {
+        val others = (1..Updates.MAX_KEYS).map { seen(post(20L + it, "other$it", 0), 20L + it) }
+        val walked = started()
+            .walk(unread(11), seen(post(12), 12), seen(removal(13), 13), seen(post(14, time = 100), 14), *others.toTypedArray())
+            .record
+        assertTrue(walked.repair(post(11, time = 100), 11).decisionOf(11).marked)
     }
 
     @Test
