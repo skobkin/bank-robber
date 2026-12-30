@@ -153,6 +153,13 @@ class SqliteEventRepository(
 
     override suspend fun exists(eventId: String): Boolean? = reading(null) { db -> findSeq(db, eventId) != null }
 
+    override suspend fun existing(eventIds: Set<String>): Set<String>? = reading(null) { db ->
+        val places = List(eventIds.size) { "?" }.joinToString()
+        db.query(TABLE, arrayOf(UUID), "$UUID IN ($places)", eventIds.toTypedArray(), null, null, null).use {
+            buildSet { while (it.moveToNext()) add(it.getString(0)) }
+        }
+    }
+
     /**
      * Runs [block] under the lock, or gives [failed]. A failure is not put into [status]: that is for
      * what keeps events from being recorded or listed.

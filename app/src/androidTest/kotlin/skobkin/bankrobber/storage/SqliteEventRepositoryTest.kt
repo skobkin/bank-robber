@@ -828,6 +828,9 @@ class SqliteEventRepositoryTest {
         val second = open()
         assertEquals(true, second.exists(kept.id))
         assertEquals(false, second.exists(UUID.randomUUID().toString()))
+        val others = List(80) { UUID.randomUUID().toString() }
+        assertEquals(setOf(kept.id), second.existing((others + kept.id).toSet()))
+        assertEquals(emptySet<String>(), second.existing(emptySet()))
         assertNotNull(second.position())
         assertEquals(EventRead.Unavailable, second.after(null, 16))
         assertNull("no key may be created", keys.find())
@@ -841,6 +844,7 @@ class SqliteEventRepositoryTest {
         assertNull(repository.position())
         assertNull(repository.lastKnown())
         assertNull(repository.exists(UUID.randomUUID().toString()))
+        assertNull(repository.existing(setOf(UUID.randomUUID().toString())))
         assertEquals(EventRead.Unavailable, repository.after(null, 16))
         assertEquals(status, repository.status.value)
     }

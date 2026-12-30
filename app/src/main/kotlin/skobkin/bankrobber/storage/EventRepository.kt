@@ -121,6 +121,9 @@ interface EventRepository {
     /** Whether a record with this ID is stored, readable or not. Null if unavailable. Needs no key. */
     suspend fun exists(eventId: String): Boolean?
 
+    /** Which of [eventIds] are stored, as [exists] tells it for one. For a few hundred at most. */
+    suspend fun existing(eventIds: Set<String>): Set<String>?
+
     /** A null comment removes it. An empty string is stored as is. */
     suspend fun setComment(eventId: String, comment: String?)
 

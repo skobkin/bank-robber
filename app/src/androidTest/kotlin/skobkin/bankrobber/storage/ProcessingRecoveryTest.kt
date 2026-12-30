@@ -1297,6 +1297,50 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
     }
 
     @Test
+    fun aClearedHistoryLeavesOnlyTheRowsWithALink() = test {
+        val open = started()
+        val created = open.record(22)
+        open.run()
+        val dismissed = open.record(14)
+        open.walk()
+        open.processing.dismiss(setOf(dismissed.id))
+        val handled = List(60) { open.record(event(time = it.toLong())) }
+        open.walk()
+        open.processing.dismiss(handled.map { it.id }.toSet())
+
+        open.events.delete(handled[0].id)
+        assertTrue(open.processing.sweep())
+        assertEquals(61, rows().size)
+
+        open.events.deleteAll()
+        open.events.down = true
+        assertEquals(false, open.processing.sweep())
+        assertEquals("an unavailable history drops nothing", 61, rows().size)
+        open.events.down = false
+        assertTrue(open.processing.sweep())
+
+        assertStates(created to DecisionState.DONE)
+        assertEquals(mapOf(DecisionState.DONE to 1), open.ready.counts)
+    }
+
+    /** The decision that the post was updating is gone, so it may have been about money. */
+    @Test
+    fun aPostUnderAKeyWhoseRowWasSweptIsAskedAbout() = test {
+        val open = started()
+        val first = open.record(clone(SyntheticReplay.line(22), 0, key = "kept", keepWhen = true))
+        open.walk()
+        open.processing.dismiss(setOf(first.id))
+        open.events.deleteAll()
+        assertTrue(open.processing.sweep())
+        assertTrue(rows().isEmpty())
+
+        val later = open.record(clone(SyntheticReplay.line(22), 1_000, key = "kept", keepWhen = true))
+
+        assertEquals(0, open.run().created())
+        assertEquals(DecisionState.TASK, state(later))
+    }
+
+    @Test
     fun aPageGivesTheRowsOfAStateNewestFirst() = test {
         val open = started()
         val events = List(3) { open.record(event()) }

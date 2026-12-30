@@ -281,11 +281,6 @@ internal class DecisionCommit(
         return Committed.Failed
     }
 
-    private fun linked(db: SQLiteDatabase, eventId: String): Boolean {
-        val query = "SELECT EXISTS(SELECT 1 FROM transaction_events WHERE event_id = ?)"
-        return DatabaseUtils.longForQuery(db, query, arrayOf(eventId)) > 0
-    }
-
     /** Whether an earlier post may be about money. One that is gone or cannot be read may be. */
     private fun financial(earlier: DecisionLookup): Boolean = earlier !is DecisionLookup.Found ||
         earlier.state != DecisionState.UNMATCHED && earlier.decision.result !in NOT_FINANCIAL
@@ -293,4 +288,10 @@ internal class DecisionCommit(
     private companion object {
         val NOT_FINANCIAL = setOf(Outcome.SKIPPED.name, Outcome.EXCLUDED.name, Outcome.UNMATCHED.name)
     }
+}
+
+/** Whether any transaction, also a draft or an unreadable one, names the event. */
+internal fun linked(db: SQLiteDatabase, eventId: String): Boolean {
+    val query = "SELECT EXISTS(SELECT 1 FROM transaction_events WHERE event_id = ?)"
+    return DatabaseUtils.longForQuery(db, query, arrayOf(eventId)) > 0
 }

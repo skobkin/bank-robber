@@ -86,6 +86,9 @@ internal abstract class ProcessingTestBase {
             return if (down) null else real.exists(eventId)
         }
 
+        override suspend fun existing(eventIds: Set<String>): Set<String>? =
+            if (down) null else real.existing(eventIds)
+
         suspend fun close() = real.close()
     }
 

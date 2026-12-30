@@ -186,7 +186,7 @@ interface ProcessingRepository {
     /** "Process pending now". Safe to repeat. */
     suspend fun processPending()
 
-    /** Drops the open rows of deleted events. False if the event history did not allow it. Never throws. */
+    /** Drops the rows of deleted events that no transaction links. False if the history did not allow it. Never throws. */
     suspend fun sweep(): Boolean
 
     suspend fun page(state: DecisionState, after: Long? = null, limit: Int = 50): DecisionPage

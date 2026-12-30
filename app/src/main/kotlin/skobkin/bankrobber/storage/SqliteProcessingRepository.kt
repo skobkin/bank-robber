@@ -285,17 +285,12 @@ class SqliteProcessingRepository internal constructor(
     }
 
     override suspend fun sweep(): Boolean = orElse(false) {
-        val open = locked { db -> DecisionState.entries.filter { it != DecisionState.DONE }.flatMap { decisionIds(db, it) } }
-        for (chunk in open.chunked(CHUNK)) {
+        val rows = locked { db -> DecisionState.entries.flatMap { decisionIds(db, it) } }
+        for (chunk in rows.chunked(CHUNK)) {
             val asked = locked { db ->
-                val gone = mutableMapOf<String, Judged?>()
-                for (eventId in chunk) {
-                    val exists = events.exists(eventId) ?: return@locked false
-                    if (exists) continue
-                    val row = store.readDecision(db, eventId)
-                    if ((row as? DecisionLookup.Found)?.state != DecisionState.DONE) gone[eventId] = null
-                }
-                if (gone.isNotEmpty()) store.writeDecisions(commit, gone)
+                val there = events.existing(chunk.toSet()) ?: return@locked false
+                val gone = chunk.filter { it !in there && !linked(db, it) }
+                if (gone.isNotEmpty()) store.writeDecisions(commit, gone.associateWith { null })
                 true
             }
             if (!asked) return@orElse false

@@ -1150,6 +1150,7 @@ class ProcessorTest {
             override fun lastKnown(): EventPosition? = null
             override suspend fun after(position: EventPosition?, limit: Int): EventRead = EventRead.Unavailable
             override suspend fun exists(eventId: String): Boolean? = eventId in stored
+            override suspend fun existing(eventIds: Set<String>): Set<String>? = eventIds.intersect(stored.keys)
             override suspend fun setComment(eventId: String, comment: String?) = Unit
             override suspend fun delete(eventId: String) = Unit
             override suspend fun deleteAll() = Unit
