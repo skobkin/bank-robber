@@ -469,4 +469,28 @@ internal class ProcessingScenarioTest : ProcessingTestBase() {
         }
         assertNull(open.all().firstOrNull { it.primary.accountId == savings })
     }
+
+    /** After a transaction was made separately, what is left of the item has to know it. */
+    @Test
+    fun anUpdateDecidedByItsOwnTransactionIsToldToTheOnesStillOpen() = test {
+        val open = started()
+        val first = open.record(22)
+        open.run()
+        fun update(offset: Long) = clone(first, offset, key = first.key, keepWhen = true)
+        val second = open.record(update(40_000))
+        val third = open.record(update(80_000))
+        open.run()
+        assertStates(first to DecisionState.DONE, second to DecisionState.TASK, third to DecisionState.TASK)
+        val before = open.processing.decision(second.id) as DecisionLookup.Found
+
+        open.save(open.proposal(third), third)
+
+        assertStates(first to DecisionState.DONE, second to DecisionState.TASK, third to DecisionState.DONE)
+        val after = open.processing.decision(second.id) as DecisionLookup.Found
+        assertTrue(third.id in after.decision.related)
+        assertTrue(after.revision > before.revision)
+        val alerts = open.processing.item(second.id).alerts
+        assertEquals(listOf(first.id, second.id, third.id), alerts.map { it.eventId })
+        assertEquals(1, alerts.last().links.size)
+    }
 }

@@ -42,12 +42,16 @@ private val Existing.decided get() = this == Existing.DECIDED || this == Existin
 internal data class Judged(val state: DecisionState, val decision: Decision)
 
 /**
- * This row with [done] among its related, or null if that changes nothing. Only a row that may still become
- * a transaction by itself has to learn of an event that is done, which may be the same notification.
+ * This row with [done] among its related, or null if that changes nothing. A row that may still become a
+ * transaction, by itself or by the owner's decision, has to learn of an event that is done, which may be the
+ * same notification. Only done events are told and nothing waits for those, so no circle can come of it.
  */
 internal fun Judged.knowing(done: String): Judged? {
-    val open = state == DecisionState.WAITING ||
-        state == DecisionState.PROBLEM && Decision.UNREADABLE_EVENT !in decision.reasons
+    val open = when (state) {
+        DecisionState.WAITING, DecisionState.TASK, DecisionState.UNCERTAIN -> true
+        DecisionState.PROBLEM -> Decision.UNREADABLE_EVENT !in decision.reasons
+        DecisionState.UNMATCHED, DecisionState.DONE -> false
+    }
     if (!open || done in decision.related) return null
     return copy(decision = decision.copy(related = decision.related + done))
 }
