@@ -130,7 +130,7 @@ class SqliteProcessingRepository internal constructor(
                 val notes = notedEvents(db)
                 if (null in notes) {
                     val gone: suspend (SQLiteDatabase) -> Boolean = { null !in notedEvents(it) }
-                    store.committed(db, commit, gone) { db.removeUnreadableNotes() }
+                    store.committed(db, commit, gone) { db.rewriteNotes() }
                 }
                 notes.filterNotNull()
             }
@@ -424,9 +424,10 @@ class SqliteProcessingRepository internal constructor(
 
     /**
      * What the open rows have to do with linked events: [of] gives, for each event that was compared, the rows
-     * whose event is a version of it. The rows in [unread] could not be compared.
+     * whose event is a version of it. Only the rows in [compared] were looked at: one that could not be read,
+     * or was made meanwhile, is not among them.
      */
-    private class Versions(val of: Map<String, Set<String>>, val unread: Set<String>)
+    private class Versions(val of: Map<String, Set<String>>, val compared: Set<String>)
 
     /**
      * Compares the [noted] events that the walk is not still to reach with those of the open rows: the same
@@ -455,22 +456,20 @@ class SqliteProcessingRepository internal constructor(
             }
         }
         val of = passed.associate { it.event.id to mutableSetOf<String>() }
-        val unread = mutableSetOf<String>()
+        val compared = mutableSetOf<String>()
         for (eventId in open) {
             val other = when (val found = events.find(eventId)) {
                 is EventLookup.Found -> found.event
                 EventLookup.Unavailable -> return null
-                EventLookup.Missing, EventLookup.Unreadable -> {
-                    unread += eventId
-                    continue
-                }
+                EventLookup.Missing, EventLookup.Unreadable -> continue
             }
+            compared += eventId
             for (one in passed) {
                 if (one.event.id == eventId || !sameVersion(one.event, other.event)) continue
                 if (!(removedBetween(lifetime, one, other) ?: return null)) of.getValue(one.event.id) += eventId
             }
         }
-        return Versions(of, unread)
+        return Versions(of, compared)
     }
 
     private fun sameVersion(noted: CapturedEvent, other: CapturedEvent): Boolean =
@@ -533,8 +532,8 @@ class SqliteProcessingRepository internal constructor(
         if (at.eligible.isEmpty() && at.uncertain.isEmpty()) {
             val recorded = record.updates.recall(event.event)
             next = record.copy(updates = recorded.updates)
-            // Of what the keys relate, only what could not be compared: they do not know of every removal.
-            told = told + recorded.related.filter { it in versions.unread }
+            // Of what the keys relate, only what was not compared: they do not know of every removal.
+            told = told + recorded.related.filterNot { it in versions.compared }
         }
         val rows = mutableMapOf<String, Judged?>()
         store.tell(db, rows, (told - eventId).associateWith { setOf(eventId) })

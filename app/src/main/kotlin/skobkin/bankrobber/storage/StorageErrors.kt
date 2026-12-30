@@ -2,6 +2,7 @@ package skobkin.bankrobber.storage
 
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import javax.crypto.AEADBadTagException
@@ -33,15 +34,13 @@ internal inline fun <T> keystore(block: () -> T): T = try {
     throw KeystoreUnavailableException(e)
 }
 
+/** No space, I/O, a read-only file or a lock: nothing is wrong with what the database holds. */
+internal fun SQLiteException.failsToWrite(): Boolean = this is SQLiteFullException ||
+    this is SQLiteDiskIOException || this is SQLiteReadOnlyDatabaseException || this is SQLiteDatabaseLockedException
+
 /** Other errors, such as corruption, leave the database unavailable rather than read-only. */
 internal inline fun <T> writing(block: () -> T): T = try {
     block()
-} catch (e: SQLiteFullException) {
-    throw NotWritableException(e)
-} catch (e: SQLiteDiskIOException) {
-    throw NotWritableException(e)
-} catch (e: SQLiteReadOnlyDatabaseException) {
-    throw NotWritableException(e)
-} catch (e: SQLiteDatabaseLockedException) {
-    throw NotWritableException(e)
+} catch (e: SQLiteException) {
+    throw if (e.failsToWrite()) NotWritableException(e) else e
 }
