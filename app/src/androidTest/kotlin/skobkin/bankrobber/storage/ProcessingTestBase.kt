@@ -61,6 +61,14 @@ internal abstract class ProcessingTestBase {
         @Volatile var down = false
         var asked = mutableListOf<String>()
 
+        /** Runs before an event is looked up. */
+        var beforeFind: suspend () -> Unit = {}
+
+        override suspend fun find(eventId: String): EventLookup {
+            beforeFind()
+            return real.find(eventId)
+        }
+
         /** Runs after a position was read. */
         var afterPosition: suspend () -> Unit = {}
 

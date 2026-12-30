@@ -162,8 +162,16 @@ class SqliteProcessingRepository internal constructor(
 
     override suspend fun next(limit: Int): List<String> {
         require(limit > 0)
-        // Rows are made in the order of their events, so the oldest come first.
-        val rows = locked { waitingRows(it) }
+        // Rows are made in the order of their events, so the oldest come first. Those remembered as not
+        // offered are dropped here, so that a backlog of them costs no more than this.
+        val rows = locked { db ->
+            val waiting = waitingRows(db)
+            val record = if (waiting.isEmpty()) null else recordOf(db)
+            if (record == null) return@locked emptyList()
+            val under = record.eligibility to Waiting(record, store.ready(), store.rules.value).stamp
+            val passed = passedOver?.takeIf { it.under == under }?.rows.orEmpty()
+            waiting.filterNot { (eventId, revision) -> passed[eventId] == revision }
+        }
         val found = mutableListOf<Pair<EventPosition, String>>()
         var lifetimes = emptyList<String>()
         for (chunk in rows.chunked(CHUNK)) {
@@ -304,14 +312,18 @@ class SqliteProcessingRepository internal constructor(
         }
     }
 
-    override suspend fun item(eventId: String): Item = locked { db ->
-        val component = component(db, setOf(eventId))
-        val alerts = (component.open + component.context + eventId).map {
-            Alert(it, store.readDecision(db, it), transactions.linkedTo(db, it))
+    override suspend fun item(eventId: String): Item {
+        var lifetimes = emptyList<String>()
+        val alerts = locked { db ->
+            lifetimes = recordOf(db)?.eligibility?.lifetimes.orEmpty()
+            val component = component(db, setOf(eventId))
+            (component.open + component.context + eventId).map {
+                Alert(it, store.readDecision(db, it), transactions.linkedTo(db, it))
+            }
         }
-        val lifetimes = recordOf(db)?.eligibility?.lifetimes.orEmpty()
-        // By the place in the event history: a row that the owner made before the walk has no position. A
-        // deleted event keeps the place of its row, and one without either is taken for the oldest.
+        // By the place in the event history, which is asked without the lock: a row that the owner made
+        // before the walk has no position. A deleted event keeps the place of its row, and one without
+        // either is taken for the oldest.
         val places = alerts.associate { alert ->
             val position = (alert.decision as? DecisionLookup.Found)?.decision?.position
             val found = (events.find(alert.eventId) as? EventLookup.Found)?.event
@@ -322,7 +334,7 @@ class SqliteProcessingRepository internal constructor(
             }
         }
         val order = compareBy<Alert>({ places.getValue(it.eventId).first }, { places.getValue(it.eventId).second })
-        Item(alerts.sortedWith(order))
+        return Item(alerts.sortedWith(order))
     }
 
     override suspend fun counterparts(proposal: Transaction): Counterparts =

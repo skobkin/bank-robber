@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -990,6 +991,23 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         after.open.events.delete(after.event.id)
         assertEquals(1, after.open.all().size)
         assertEquals(Committed.Handled, after.commit())
+    }
+
+    @Test
+    fun anItemAsksTheEventHistoryWithoutTheLockOfTheStore() = test {
+        val open = started()
+        val first = open.record(22)
+        open.record(update(first))
+        open.run()
+        val free = mutableListOf<Boolean>()
+        coroutineScope {
+            open.events.beforeFind = {
+                val other = async(Dispatchers.Default) { open.processing.decision(first.id) }
+                free += withTimeoutOrNull(2_000) { other.await() } != null
+            }
+            assertEquals(2, open.processing.item(first.id).alerts.size)
+        }
+        assertEquals(listOf(true, true), free)
     }
 
     // Each action of the owner is one commit
