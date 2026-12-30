@@ -32,8 +32,8 @@ that is on, or restoring an archived one: only what is recorded from then on. Wh
 made, the screen says **Starting** or **Off, checking the last notifications**. Turning something on is
 refused while the notification history cannot be read; turning off and pausing still work.
 
-**A shared app**, linked to several institutions, is prepared for if one of them is on. What matters is
-which institution the rules match. If that one was off when the notification was recorded, nothing is
+Notifications of **a shared app**, linked to several institutions, are looked at if one of them is on.
+What matters is which institution the rules match. If that one was off when the notification was recorded, nothing is
 prepared, also if you turn it on later. If rules of two institutions recognize it, you are asked.
 
 ### After Off or Pause all
@@ -41,10 +41,11 @@ prepared, also if you turn it on later. If rules of two institutions recognize i
 Turning off or pausing changes nothing that exists already. Items that wait for your decision stay.
 Notifications recorded while it was on and not decided yet are kept as **Waiting**. After you turn it on
 again, new notifications are prepared by themselves, but the waiting ones continue only when you press
-**Process pending now**. What was recorded while it was off or paused is not prepared.
+**Process pending now**, or **Try again** under **Problems**. That tries all problems and does what
+**Process pending now** does as well. What was recorded while it was off or paused is not prepared.
 
-The same button is needed after you unlink an app and link it again, or archive and restore an
-institution. It also ends what belongs to an app that is no longer linked: link the app or restore the
+The same is needed after you unlink an app and link it again, or archive and restore an institution.
+**Process pending now** also ends what belongs to an app that is no longer linked: link the app or restore the
 institution first if you want to keep it.
 
 ## What becomes of a notification
@@ -57,10 +58,13 @@ one that processing did not look at.
 | Prepared | **Transactions**, **Needs review**, marked "Prepared from a notification" | Check it and **Approve**, **Ignore**, edit or delete it. A deleted one is not prepared again. |
 | Waiting for your decision | **Transactions**, **Needs review**, above the transactions | See [Items to decide](#items-to-decide). |
 | Not recognized | **Not recognized** on the processing screen | Open it to check it and save a transaction by hand, or delete the notification. A new or changed rule is **not** applied to it by itself. |
-| Problem | **Problems** | Fix the cause (**Open the rule**, **Open the rules**), then **Try again**, which tries all of them. Or **Mark as handled**. |
+| Problem | **Problems** | Fix the cause (**Open the rule**, **Open the rules**), then **Try again**, which tries all of them and also does what **Process pending now** does. Or **Mark as handled**. |
 | Waiting | **Waiting**, which says what it waits for | **Process pending now**, after turning on what it names, or **Leave for manual use**. |
 | Recorded around a switch | **Recorded around a switch** | Open one and create, link or dismiss, or **Leave all for manual use**. |
-| Nothing | Only on the notification | Ignored by a rule, a removed notification, a group summary, or its institution was off. |
+| Nothing | Only on the notification | Ignored by a rule, a removed notification, a group summary, its institution was off, or its app was no longer linked when you pressed **Process pending now**. |
+
+**Recorded around a switch** means that it is not certain whether processing was on when the
+notification was recorded: a setting or link was just being changed, or the settings were reset.
 
 Saving a transaction from a notification by hand, or linking it to one, settles it in every case.
 
@@ -77,8 +81,8 @@ transactions it may belong to. Going back keeps the item, and so do **New rule f
 | Why | When | Example |
 | --- | --- | --- |
 | Something is missing or unclear | The rules [ask for a check](rules.md#what-the-result-means), or the result could not be saved as it was read | A transfer from Demo Bank with no source account: "Still missing: From account" |
-| **May update an earlier notification** | The same app posted again under the same notification key with the same timestamp, and the earlier one was not removed in between, whatever changed in the text | "Pay 250 ₽ at DEMO CAFE" posted again as "Pay 300 ₽ at DEMO CAFE" |
-| **May be a transfer that is already recorded** | A transfer read completely, and a transaction within 10 minutes with the same accounts, as far as both know them, and the same amount and currency on one side | The second bank reports the transfer 90 seconds after the first |
+| **May update an earlier notification** | The same app posted again under the same notification key, by which Android tells notifications apart, with the same timestamp, and the earlier one was not removed in between, whatever changed in the text, unless the earlier one was ignored or not recognized | "Pay 250 ₽ at DEMO CAFE" posted again as "Pay 300 ₽ at DEMO CAFE" |
+| **May be a transfer that is already recorded** | A transfer read completely, and another transfer, or a transaction without a type, within 10 minutes with the same accounts, as far as both know them, and the same amount and currency on one side | The second bank reports the transfer 90 seconds after the first |
 
 What you can do:
 
@@ -114,19 +118,21 @@ How soon Android runs a job is up to Android and the phone's battery management.
 **Background retry is unavailable**, work goes on only while the app runs.
 
 After a passing failure the app tries again after 5 and 30 seconds, then with the job or with later
-notifications. A notification whose result could not be stored five times is listed under **Problems**;
-while the storage or the key cannot be used at all, nothing is counted. A job that keeps
-failing without progress stops asking to be run again until you open the app.
+notifications. A notification whose result could not be stored five times is listed under **Problems**,
+usually not before a minute and often much later; while the storage or the key cannot be used at all,
+nothing is counted. After eight runs without progress the job is not repeated. Work goes on with the next
+recorded notification, or when you open the app or press **Process pending now**.
 
 ## Damaged settings, lost key, deleted history
 
 - **Damaged settings.** The screen says **Processing is stopped**, and recording goes on. **Reset to
   Off** loses the default, the settings of each institution and Pause all; transactions, rules and
-  notifications stay. What was not decided yet is listed under **Recorded around a switch**. If the app
-  cannot tell where that begins, it says **Some notifications may not have been processed**: **Look for
+  notifications stay. What was already **Waiting** stays there and continues with the button once its
+  institution is on again. What processing had not looked at yet is listed under **Recorded around a
+  switch**, possibly with notifications of institutions that were off. If the app cannot tell where
+  that begins, it says **Some notifications may not have been processed**: **Look for
   them** lists them, possibly with ones from before you turned processing on, and **Ignore** drops the
-  question. Waiting ones continue with the button once their institution is on again. A reset is refused
-  while the notification history cannot be read.
+  question. A reset is refused while the notification history cannot be read.
 - **Lost key.** Processing stops with the rest of the finances. **Erase financial data** removes its
   settings and everything it noted, so it is off again.
 - **Deleted notifications.** Items and lists lose them. Prepared transactions stay and say that the
@@ -138,7 +144,9 @@ failing without progress stops asking to be run again until you open the app.
 Everything is in `finance.db`, encrypted with the key of the financial data:
 
 - the settings, since when each institution's app is on, how far the history was read, and the
-  notification keys of up to 200 notifications that are still on the screen, to recognize updates;
+  notification keys and times of up to 200 notifications that it does not know to be removed, to
+  recognize updates. These also stay when you clear the history. While a notification cannot be read,
+  those removed meanwhile are kept too;
 - for each handled notification, codes and IDs: the institutions that were on, the result, reasons and
   rules, which values came from a default, related notifications, the app and the created transaction.
   No text, amount or pattern.
@@ -149,15 +157,16 @@ often its record and the settings were saved. Together with the
 [links](finance.md#what-the-clear-columns-reveal) this shows which transactions were prepared from which
 notification. Outside the database the app keeps one counter of failed job runs.
 
-A record stays as long as its notification is recorded or a transaction is linked to it. Turning
+A record of a notification stays as long as its notification is recorded or a transaction is linked to it. Turning
 processing off removes nothing. The [export](export.md) is unchanged.
 
 ## Known limits
 
 - A notification recorded before you turned processing on, or while it was off or paused, is not known as
   an earlier version of a later one.
-- An update that is recognized only because older notification keys were dropped (more than 200 open, or
-  after a reset) does not tell the earlier post that still waits.
+- Of very many open notifications (more than 200), of very many updates of one, and after a reset, the
+  app only remembers times. A later update is still asked about, but an earlier one that is still waiting
+  does not learn of it.
 - Either of these costs at most one extra transaction in **Needs review**. So does an earlier post that
   could not be read.
 - Updates are recognized only by key and timestamp. The same purchase announced under another key, or

@@ -105,7 +105,8 @@ turn collection on, and removing either leaves the other and all recorded events
 institution shows when a linked app is not selected or the collection switch is off.
 
 Linking or unlinking an app, and archiving or restoring an institution, also switch
-[background processing](processing.md#turn-it-on) on or off for that app.
+[background processing](processing.md#turn-it-on) on or off for that app, if the institution is set to
+prepare.
 
 ## Transactions
 
@@ -283,7 +284,7 @@ Catalog, transactions and notification rules are stored in `finance.db` in the n
 and encrypted with their own Keystore key, `finance-v1`. They share neither file nor key with the
 events, so clearing the history cannot affect them and resetting them cannot affect the history. The
 database opens when the dashboard or a screen of the finances, of the transactions or of a single
-notification first needs it; none of this creates it just by looking at the dashboard. A process started
+notification first needs it; looking at the dashboard does not create it. A process started
 only for the listener or for the background job only looks, without the key, whether processing was ever
 set up, and opens the database only if it was.
 

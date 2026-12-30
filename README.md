@@ -39,15 +39,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
 - **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
   deletes all data. Export your notifications before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
-- **Upgrading to 0.5.0** needs no export first. The database of the financial data, `finance.db`, is
+- **Upgrading to 0.5.0** changes no recorded notification, so it needs no special export. The database of the financial data, `finance.db`, is
   upgraded the first time the dashboard is shown, also if you never turn processing on. The upgrade only
   adds tables, but **0.4.0 cannot open the database afterwards**. Processing is off after the upgrade.
 - **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.4.0 cannot open
   the financial data of 0.5.0, 0.3.0 cannot open that of 0.4.0 or later, and 0.2.0 cannot open that of
-  0.3.0 or later: they say that the data cannot be read and offer "Erase financial data". **Do not erase it.** Installing the newer version
-  again brings everything back. Recorded notifications work in the older versions as before. Version
-  0.1.0 keeps the data and ignores the financial part. If processing was on, what was recorded while an
-  older version was installed is prepared after you return to 0.5.0.
+  0.3.0 or later: they say that the data cannot be read and offer "Erase financial data". **Do not erase
+  it.** Installing the newer version again brings everything back. Recorded notifications work in the
+  older versions as before. Version 0.1.0 keeps the data and ignores the financial part. If processing
+  was on, what was recorded while an older version was installed is prepared after you return to 0.5.0.
 
 The application ID is `in.skobk.bankrobber`. "About" on the dashboard names the libraries in the app and
 shows their licences.
@@ -130,8 +130,7 @@ format is JSON Lines, described in [docs/export.md](docs/export.md).
 - Some vendors' battery management stops background apps. If events go missing, set the app's battery
   usage to unrestricted.
 - Recording and background processing run when Android lets them: it connects the notification listener
-  and runs the app's one background job. After a force stop nothing happens until you open the app. See
-  [when it runs](docs/processing.md#when-it-runs).
+  and runs the app's one background job. See [when it runs](docs/processing.md#when-it-runs).
 - It does not work [from a work profile](https://developer.android.com/reference/android/service/notification/NotificationListenerService),
   nor on low-RAM devices with Android 10 or older.
 - Every update of a notification is recorded as an event of its own. Removal events lack messages and

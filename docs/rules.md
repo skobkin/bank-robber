@@ -248,7 +248,7 @@ With background processing on, the result of a new notification leads to this:
 | **not recognized** | Listed under **Not recognized** |
 | **cannot be checked** | Listed under **Problems** |
 
-Each notification is read once, with the rules saved at that moment. A rule that you add or correct later
+Each notification is decided once, with the rules saved when it is processed. A rule that you add or correct later
 is not applied to what was already decided, also not to unrecognized ones. Problems are tried again only
 with **Try again** or **Process pending now**. An item to decide shows what your rules read now, and
 waits until you act. See [processing.md](processing.md#what-becomes-of-a-notification).
