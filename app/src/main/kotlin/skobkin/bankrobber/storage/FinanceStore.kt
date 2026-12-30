@@ -150,6 +150,16 @@ internal class FinanceStore(
         }
     }
 
+    /** After decisions were committed that leave the record as it is. Never throws. */
+    fun publishCounts(db: SQLiteDatabase) {
+        val ready = mutableProcessing.value as? ProcessingState.Ready ?: return
+        mutableProcessing.value = try {
+            ready.copy(counts = decisionCounts(db))
+        } catch (e: Exception) {
+            ProcessingState.Unavailable(problemOf(e))
+        }
+    }
+
     /**
      * Runs [write] through [commit]. A commit that failed may still have reached the disk: then
      * [arrived], asked after everything was read again, makes it a success. False in that case, because

@@ -8,6 +8,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import skobkin.bankrobber.finance.rules.Evaluation
+import skobkin.bankrobber.finance.transactions.LookupSource
+import skobkin.bankrobber.finance.transactions.NoLookupSource
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
@@ -16,6 +21,7 @@ import skobkin.bankrobber.processing.Judged
 import skobkin.bankrobber.processing.ProcessingRecord
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.processing.Seen
+import skobkin.bankrobber.processing.Source
 import skobkin.bankrobber.processing.Step
 import skobkin.bankrobber.processing.changedTo
 import skobkin.bankrobber.processing.enteredLifetime
@@ -44,8 +50,12 @@ class SqliteProcessingRepository internal constructor(
     private val events: EventRepository,
     private val now: () -> Long = System::currentTimeMillis,
     private val commit: (SQLiteDatabase, () -> Unit) -> Unit = store::transaction,
+    private val lookups: LookupSource = NoLookupSource,
 ) : ProcessingRepository {
     override val state: StateFlow<ProcessingState> = store.processing
+
+    private val transactions = SqliteTransactionRepository(store, now, commit)
+    private val decisions = DecisionCommit(store, events, transactions, commit, lookups)
 
     override suspend fun open() = store.open()
 
@@ -137,6 +147,218 @@ class SqliteProcessingRepository internal constructor(
     }
 
     override suspend fun ignoreMissed() = changeRecord { it.copy(missed = null) }
+
+    override suspend fun next(limit: Int): List<String> {
+        require(limit > 0)
+        return locked { db ->
+            val record = recordOf(db) ?: return@locked emptyList()
+            val waiting = Waiting(record, store.ready(), store.rules.value)
+            val found = mutableListOf<Pair<EventPosition, String>>()
+            // Rows are made in the order of their events, so the oldest come first.
+            for (eventId in decisionIds(db, DecisionState.WAITING).asReversed()) {
+                if (found.size == limit) break
+                when (val row = store.readDecision(db, eventId)) {
+                    DecisionLookup.Unreadable -> store.block(db, eventId)
+                    is DecisionLookup.Found -> {
+                        val position = row.decision.position
+                        if (position != null && waiting.offered(row.decision) && !held(db, waiting, row.decision)) {
+                            found += position to eventId
+                        }
+                    }
+                    DecisionLookup.Missing -> Unit
+                }
+            }
+            val lifetimes = record.eligibility.lifetimes
+            found.sortedWith(compareBy({ lifetimes.indexOf(it.first.lifetime) }, { it.first.seq })).map { it.second }
+        }
+    }
+
+    override suspend fun commit(eventId: String, evaluation: Evaluation, inputs: EvaluationInputs): Committed =
+        decisions.commit(eventId, evaluation, inputs)
+
+    override suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long) = locked { db ->
+        if (store.ready().readOnly) throw ReadOnlyCatalogException()
+        requireWholeItems(db, eventIds)
+        transactions.addEvidence(db, target, revision, eventIds)
+    }
+
+    override suspend fun dismiss(eventIds: Set<String>) = locked { db ->
+        requireWholeItems(db, eventIds)
+        finish(db, eventIds, Decision.DISMISSED) { it != DecisionState.DONE }
+    }
+
+    override suspend fun leaveAllUncertain() = locked { db ->
+        finish(db, decisionIds(db, DecisionState.UNCERTAIN), Decision.LEFT_FOR_MANUAL_USE) {
+            it == DecisionState.UNCERTAIN
+        }
+    }
+
+    override suspend fun leaveWaiting(eventIds: Set<String>) = locked { db ->
+        finish(db, eventIds, Decision.LEFT_FOR_MANUAL_USE) { it == DecisionState.WAITING }
+    }
+
+    override suspend fun markHandled(eventId: String?) = locked { db ->
+        val stored = read(db) as? StoredProcessing.Stored
+        if (eventId == null) {
+            if (stored != null) {
+                write(stored, Step(stored.record.copy(gaps = stored.record.gaps.filter { it.eventId != null })))
+            }
+            return@locked
+        }
+        val row = store.readDecision(db, eventId)
+        val handled = when {
+            row == DecisionLookup.Unreadable -> Decision(result = Decision.HANDLED)
+            else -> placeholder(row)?.copy(result = Decision.HANDLED) ?: return@locked
+        }
+        val rows = mapOf(eventId to Judged(DecisionState.DONE, handled))
+        if (stored == null) {
+            store.writeDecisions(commit, rows)
+        } else {
+            val gaps = stored.record.gaps.filter { it.eventId != eventId }
+            write(stored, Step(stored.record.copy(gaps = gaps), rows))
+        }
+    }
+
+    override suspend fun processPending() = locked { db ->
+        val stored = read(db) as? StoredProcessing.Stored ?: return@locked
+        val catalog = store.ready()
+        val institutions = catalog.catalog.institutions
+        val repaired = stored.record.reconciled(
+            institutions.values,
+            !catalog.readOnly,
+            events.position(),
+            store.unmadeSwitch,
+        )
+        val record = repaired.copy(eligibility = repaired.eligibility.continued())
+        val linked = linkedSources(institutions.values)
+        val rows = mutableMapOf<String, Judged?>()
+        val open = decisionIds(db, DecisionState.WAITING) + decisionIds(db, DecisionState.PROBLEM)
+        for (eventId in open) {
+            val row = store.readDecision(db, eventId) as? DecisionLookup.Found ?: continue
+            if (placeholder(row) != null) continue
+            val old = row.decision
+            val app = old.app
+            // A bank that cannot be read is not known to have lost the app.
+            val removed = app != null && old.eligible.isNotEmpty() && old.eligible.all {
+                (!catalog.readOnly || it in institutions) && Source(it, app) !in linked
+            }
+            val cleared = old.copy(waitsFor = emptySet(), waitStamp = null)
+            val next = when {
+                removed -> Judged(DecisionState.DONE, cleared.copy(reasons = listOf(Decision.SOURCE_REMOVED)))
+                row.state == DecisionState.PROBLEM -> Judged(
+                    DecisionState.WAITING,
+                    cleared.copy(attempts = 0, result = null, reasons = emptyList(), rules = emptyList()),
+                )
+                else -> Judged(DecisionState.WAITING, cleared)
+            }
+            if (next.state != row.state || next.decision != old) rows[eventId] = next
+        }
+        write(stored, Step(record, rows))
+        store.unmadeSwitch = false
+    }
+
+    override suspend fun sweep(): Boolean = orElse(false) {
+        val open = locked { db -> DecisionState.entries.filter { it != DecisionState.DONE }.flatMap { decisionIds(db, it) } }
+        for (chunk in open.chunked(CHUNK)) {
+            val asked = locked { db ->
+                val gone = mutableMapOf<String, Judged?>()
+                for (eventId in chunk) {
+                    val exists = events.exists(eventId) ?: return@locked false
+                    val row = store.readDecision(db, eventId)
+                    if (!exists && (row as? DecisionLookup.Found)?.state != DecisionState.DONE) gone[eventId] = null
+                }
+                if (gone.isNotEmpty()) store.writeDecisions(commit, gone)
+                true
+            }
+            if (!asked) return@orElse false
+        }
+        true
+    }
+
+    override suspend fun page(state: DecisionState, after: Long?, limit: Int): DecisionPage {
+        require(limit > 0)
+        return locked { db ->
+            val found = decisionPage(db, state, after, limit + 1)
+            val entries = found.take(limit).map { DecisionEntry(it.second, store.readDecision(db, it.second)) }
+            DecisionPage(entries, found.getOrNull(limit - 1)?.first?.takeIf { found.size > limit })
+        }
+    }
+
+    override suspend fun item(eventId: String): Item = locked { db ->
+        val component = component(db, setOf(eventId))
+        val alerts = (component.open + component.context + eventId).map {
+            Alert(it, store.readDecision(db, it), transactions.linkedTo(db, it))
+        }
+        val lifetimes = recordOf(db)?.eligibility?.lifetimes.orEmpty()
+        fun Alert.position() = (decision as? DecisionLookup.Found)?.decision?.position
+        // One whose row is gone is older than those that name it.
+        val order = compareBy<Alert>(
+            { alert -> alert.position()?.let { lifetimes.indexOf(it.lifetime) } ?: -1 },
+            { alert -> alert.position()?.seq ?: 0 },
+        )
+        Item(alerts.sortedWith(order))
+    }
+
+    override suspend fun counterparts(proposal: Transaction): Counterparts =
+        locked { transactions.counterpartsOf(it, proposal) }
+
+    /** Whether an earlier post of this one is still to be decided, so that this one waits for it. */
+    private suspend fun held(db: SQLiteDatabase, waiting: Waiting, decision: Decision): Boolean =
+        decision.earlier.any {
+            val earlier = store.readDecision(db, it) as? DecisionLookup.Found
+            earlier?.state == DecisionState.WAITING && waiting.offered(earlier.decision)
+        }
+
+    /** [open] are the rows that await something and share a post, [context] the earlier posts they name. */
+    private class Component(val open: Set<String>, val context: Set<String>)
+
+    private suspend fun component(db: SQLiteDatabase, eventIds: Set<String>): Component {
+        val rows = (decisionIds(db, DecisionState.TASK) + decisionIds(db, DecisionState.WAITING)).mapNotNull {
+            val row = store.readDecision(db, it) as? DecisionLookup.Found ?: return@mapNotNull null
+            it to row.decision.earlier.toSet()
+        }
+        val named = eventIds.toMutableSet()
+        rows.filter { it.first in eventIds }.forEach { named += it.second }
+        val open = mutableSetOf<String>()
+        do {
+            val more = rows.filter { (id, earlier) -> id !in open && (id in named || earlier.any { it in named }) }
+            for ((id, earlier) in more) {
+                open += id
+                named += id
+                named += earlier
+            }
+        } while (more.isNotEmpty())
+        return Component(open, named - open - eventIds)
+    }
+
+    /** An item is acted on as it was shown: with a task among [eventIds], none of its open ones is left out. */
+    private suspend fun requireWholeItems(db: SQLiteDatabase, eventIds: Set<String>) {
+        val tasks = eventIds.filterTo(mutableSetOf()) {
+            (store.readDecision(db, it) as? DecisionLookup.Found)?.state == DecisionState.TASK
+        }
+        if (tasks.isNotEmpty() && !eventIds.containsAll(component(db, tasks).open)) throw ItemChangedException()
+    }
+
+    /** Ends the rows of [eventIds] that are in a state that [applies], in one commit. */
+    private suspend fun finish(
+        db: SQLiteDatabase,
+        eventIds: Collection<String>,
+        reason: String,
+        applies: (DecisionState) -> Boolean,
+    ) {
+        val rows = mutableMapOf<String, Judged?>()
+        for (eventId in eventIds) {
+            val row = store.readDecision(db, eventId) as? DecisionLookup.Found ?: continue
+            if (!applies(row.state)) continue
+            val decision = row.decision.copy(
+                reasons = row.decision.reasons + reason,
+                waitsFor = emptySet(),
+                waitStamp = null,
+            )
+            rows[eventId] = Judged(DecisionState.DONE, decision)
+        }
+        if (rows.isNotEmpty()) store.writeDecisions(commit, rows)
+    }
 
     /** A batch of the walk. Null if there is nothing to read, so that a search may go on. */
     private suspend fun follow(limit: Int): Walk? {

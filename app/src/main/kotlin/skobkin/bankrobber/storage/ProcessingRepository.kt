@@ -1,6 +1,10 @@
 package skobkin.bankrobber.storage
 
 import kotlinx.coroutines.flow.StateFlow
+import skobkin.bankrobber.finance.rules.Evaluation
+import skobkin.bankrobber.finance.transactions.LookupState
+import skobkin.bankrobber.finance.transactions.Transaction
+import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingSettings
@@ -56,6 +60,74 @@ class EventsUnavailableException : IllegalStateException("The event history cann
 /** The settings cannot be read; only a reset to Off replaces them. */
 class DamagedProcessingException : IllegalStateException("The processing settings cannot be read")
 
+/** What an evaluation was made from. A commit refuses it when this is not current any more. */
+class EvaluationInputs(val catalog: FinanceState.Ready, val rules: RulesState.Ready, val lookups: LookupState)
+
+/** What a [ProcessingRepository.commit] did. */
+sealed interface Committed {
+    data class Created(val transactionId: TransactionId) : Committed
+
+    /** A decision in [state] was stored, without a transaction. */
+    data class Decided(val state: DecisionState) : Committed
+
+    /** The event has a link already, so it is done. */
+    data object TakenByOwner : Committed
+
+    /** The inputs are not current: evaluate again. */
+    data object EvaluateAgain : Committed
+
+    /** The row stays waiting. */
+    data object Waits : Committed
+
+    /** The event is deleted, and its row with it. */
+    data object Dropped : Committed
+
+    /** Decided before, or there is no row. */
+    data object Handled : Committed
+
+    /** The row cannot be read; it is listed under the problems. */
+    data object Blocked : Committed
+
+    /** A failure that may pass, counted in the row. */
+    data object Failed : Committed
+
+    /** A store cannot be used; nothing was counted. */
+    data object Unavailable : Committed
+}
+
+data class DecisionEntry(val eventId: String, val decision: DecisionLookup) {
+    override fun toString(): String = "DecisionEntry($eventId)"
+}
+
+/** Newest row first; a null [next] says that there is nothing more. */
+data class DecisionPage(val entries: List<DecisionEntry>, val next: Long?) {
+    override fun toString(): String = "DecisionPage"
+}
+
+/** One notification of an item with what became of it and what it is linked to. */
+data class Alert(val eventId: String, val decision: DecisionLookup, val links: List<TransactionEntry>) {
+    override fun toString(): String = "Alert($eventId)"
+}
+
+/**
+ * The notifications that belong together as updates of one another, oldest first. Those that are still
+ * open are all acted on together.
+ */
+data class Item(val alerts: List<Alert>) {
+    override fun toString(): String = "Item"
+}
+
+/** Transactions that may be the other side of a proposed transfer. [more]: too many to look at. */
+data class Counterparts(val entries: List<TransactionEntry> = emptyList(), val more: Boolean = false) {
+    override fun toString(): String = "Counterparts"
+}
+
+/** The item has an open notification that was not among those given: show it again. */
+class ItemChangedException : IllegalStateException("The item was changed")
+
+/** The transaction that evidence was to be added to is not there any more in the form that was shown. */
+class TargetChangedException : IllegalStateException("The transaction was changed")
+
 /** Background processing: its settings and what became of each event. All functions are main-safe. */
 interface ProcessingRepository {
     val state: StateFlow<ProcessingState>
@@ -88,4 +160,38 @@ interface ProcessingRepository {
     suspend fun lookForMissed()
 
     suspend fun ignoreMissed()
+
+    /** Up to [limit] events that can be decided now, oldest first. */
+    suspend fun next(limit: Int = 16): List<String>
+
+    /** The one decision about a waiting event, checked and written under one lock. Never throws. */
+    suspend fun commit(eventId: String, evaluation: Evaluation, inputs: EvaluationInputs): Committed
+
+    /**
+     * Links the events to the transaction [target] at [revision] without changing a value of it, all of
+     * them or none. [TargetChangedException], [ItemChangedException].
+     */
+    suspend fun linkEvidence(eventIds: Set<String>, target: TransactionId, revision: Long)
+
+    /** [ItemChangedException] if an item of these has grown since. */
+    suspend fun dismiss(eventIds: Set<String>)
+
+    suspend fun leaveAllUncertain()
+
+    suspend fun leaveWaiting(eventIds: Set<String>)
+
+    /** Marks what cannot be read as handled; null stands for the unreadable events without an ID. */
+    suspend fun markHandled(eventId: String?)
+
+    /** "Process pending now". Safe to repeat. */
+    suspend fun processPending()
+
+    /** Drops the open rows of deleted events. False if the event history did not allow it. Never throws. */
+    suspend fun sweep(): Boolean
+
+    suspend fun page(state: DecisionState, after: Long? = null, limit: Int = 50): DecisionPage
+
+    suspend fun item(eventId: String): Item
+
+    suspend fun counterparts(proposal: Transaction): Counterparts
 }

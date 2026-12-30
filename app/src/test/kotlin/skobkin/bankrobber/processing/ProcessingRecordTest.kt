@@ -105,7 +105,7 @@ class ProcessingRecordTest {
         assertEquals(setOf(id(11)), step.rows.keys)
         val row = step.rows.getValue(id(11))!!
         assertEquals(DecisionState.WAITING, row.state)
-        assertEquals(Decision(eligible = setOf(a), byWalk = true, position = at(11)), row.decision)
+        assertEquals(Decision(eligible = setOf(a), byWalk = true, position = at(11), app = app), row.decision)
         assertEquals(at(12), step.record.cursor)
         assertEquals("only apps of a bank that is on", listOf(app), step.record.updates.keys.map { it.packageName })
     }

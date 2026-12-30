@@ -321,7 +321,8 @@ private fun unreadable(position: EventPosition, byWalk: Boolean) = Judged(
 )
 
 /** A removal or a group summary can never be a purchase, whatever the rules say. */
-private fun judged(event: CapturedEvent, decision: Decision): Judged {
+private fun judged(event: CapturedEvent, found: Decision): Judged {
+    val decision = found.copy(app = event.packageName)
     val skip = when {
         event.type == EventType.REMOVED -> SkipReason.REMOVAL
         event.isGroupSummary -> SkipReason.GROUP_SUMMARY

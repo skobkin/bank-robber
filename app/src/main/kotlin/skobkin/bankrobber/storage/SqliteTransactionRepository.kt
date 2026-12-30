@@ -17,12 +17,16 @@ import skobkin.bankrobber.finance.transactions.Settlement
 import skobkin.bankrobber.finance.transactions.SortKey
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
+import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.finance.transactions.checkSelections
 import skobkin.bankrobber.finance.transactions.checked
 import skobkin.bankrobber.finance.transactions.merged
 import skobkin.bankrobber.finance.transactions.reviewAfter
 import skobkin.bankrobber.finance.transactions.searchFold
 import skobkin.bankrobber.model.LosslessJson
+import skobkin.bankrobber.processing.COUNTERPART_ROWS
+import skobkin.bankrobber.processing.COUNTERPART_WINDOW
+import skobkin.bankrobber.processing.isCounterpart
 import javax.crypto.AEADBadTagException
 
 /**
@@ -87,16 +91,20 @@ class SqliteTransactionRepository internal constructor(
         TransactionLookup.Found(stored, eventsOf(db, id), readable, relations.count { it == null })
     }
 
-    override suspend fun ofEvent(eventId: String): List<TransactionEntry> = reading { db ->
+    override suspend fun ofEvent(eventId: String): List<TransactionEntry> = reading { db -> linkedTo(db, eventId) }
+
+    /** Under the lock. */
+    internal suspend fun linkedTo(db: SQLiteDatabase, eventId: String): List<TransactionEntry> {
         // As in the lists: by their place, then those without a sound one.
         val sql = "SELECT $HEADER_COLUMNS FROM $EVENTS AS e " +
             "JOIN $TRANSACTIONS ON id = e.transaction_id WHERE e.event_id = ? " +
             "ORDER BY $SOUND DESC, CASE WHEN NOT $SOUND THEN $TRANSACTIONS.rowid END DESC, " +
             "day DESC, occurred_at DESC, id DESC"
-        headers(db, sql, arrayOf(eventId)).map { header ->
-            read(db, header.rowId)?.let(TransactionEntry::Readable) ?: header.unreadable()
-        }
+        return entries(db, headers(db, sql, arrayOf(eventId)))
     }
+
+    private suspend fun entries(db: SQLiteDatabase, headers: List<Header>): List<TransactionEntry> =
+        headers.map { header -> read(db, header.rowId)?.let(TransactionEntry::Readable) ?: header.unreadable() }
 
     override suspend fun linkCount(eventId: String): Int? =
         count("SELECT COUNT(*) FROM $EVENTS WHERE event_id = ?", arrayOf(eventId))
@@ -123,7 +131,7 @@ class SqliteTransactionRepository internal constructor(
         requireUuid(eventId)
         requireRow(db, id)
         if (eventId !in eventsOf(db, id)) {
-            write(db, { eventId in eventsOf(it, id) }) { insertEvent(db, id, eventId) }
+            writeLinking(db, listOf(eventId), { eventId in eventsOf(it, id) }) { insertEvent(db, id, eventId) }
         }
     }
 
@@ -193,7 +201,7 @@ class SqliteTransactionRepository internal constructor(
             holds(it, stored) && rowId(it, gone.id) == null &&
                 eventsOf(it, kept.id) == result.events && relationsOf(it, kept.id) == result.relations
         }
-        write(db, arrived) {
+        writeLinking(db, result.events, arrived) {
             removeAssociations(db, kept.id)
             removeAssociations(db, gone.id)
             update(db, values, kept.id, survivor.revision)
@@ -225,6 +233,21 @@ class SqliteTransactionRepository internal constructor(
         store.outageOnKeyFailure { block(store.database(), current.catalog) }
     }
 
+    /** As [write], with the rows that say that the owner linked [eventIds]. */
+    private suspend fun writeLinking(
+        db: SQLiteDatabase,
+        eventIds: Collection<String>,
+        arrived: suspend (SQLiteDatabase) -> Boolean,
+        block: () -> Unit,
+    ) {
+        val rows = store.sealedDecisions(db, store.ownerRows(db, eventIds))
+        write(db, arrived) {
+            block()
+            for ((eventId, row) in rows) db.putDecision(eventId, row)
+        }
+        if (rows.isNotEmpty()) store.publishCounts(db)
+    }
+
     /** Runs one change in a transaction of the database; see [FinanceStore.committed]. */
     private suspend fun write(db: SQLiteDatabase, arrived: suspend (SQLiteDatabase) -> Boolean, block: () -> Unit) {
         if (store.committed(db, commit, arrived, block)) store.changed()
@@ -242,17 +265,8 @@ class SqliteTransactionRepository internal constructor(
             current(db, id, edit.base)
         }
         val old = stored?.transaction
-        val time = now()
-        val next = checked(
-            edit.transaction.copy(
-                createdAt = old?.createdAt ?: time,
-                editedAt = time,
-                mergedFrom = old?.mergedFrom.orEmpty(),
-            ),
-            catalog,
-        )
-        requireSelectable(next, old?.let { Associations.of(it) } ?: Associations.of(), catalog)
-        val record = next.copy(review = reviewAfter(old, next, edit.saveAs, catalog))
+        val record = record(old, edit.transaction, edit.saveAs, catalog)
+        val time = record.editedAt
 
         if (old == null) edit.evidence.forEach { requireUntaken(db, it) }
         val events = added - eventsOf(db, id)
@@ -266,10 +280,9 @@ class SqliteTransactionRepository internal constructor(
         val arrived: suspend (SQLiteDatabase) -> Boolean = {
             holds(it, result) && eventsOf(it, id).containsAll(events) && relationsOf(it, id).containsAll(relations)
         }
-        write(db, arrived) {
+        writeLinking(db, events, arrived) {
             if (stored == null) {
-                values.put("id", id.value)
-                db.insertOrThrow(TRANSACTIONS, null, values)
+                insert(db, id, values)
             } else {
                 update(db, values, id, stored.revision)
             }
@@ -277,6 +290,70 @@ class SqliteTransactionRepository internal constructor(
             relations.forEach { insertRelation(db, it) }
         }
         return result
+    }
+
+    /** [edited] as it is stored over [old]: the one set of checks for a save by hand and by processing. */
+    internal fun record(old: Transaction?, edited: Transaction, saveAs: SaveAs, catalog: FinanceCatalog): Transaction {
+        val time = now()
+        val next = checked(
+            edited.copy(createdAt = old?.createdAt ?: time, editedAt = time, mergedFrom = old?.mergedFrom.orEmpty()),
+            catalog,
+        )
+        requireSelectable(next, old?.let { Associations.of(it) } ?: Associations.of(), catalog)
+        return next.copy(review = reviewAfter(old, next, saveAs, catalog))
+    }
+
+    internal fun insert(db: SQLiteDatabase, id: TransactionId, values: ContentValues) {
+        values.put("id", id.value)
+        db.insertOrThrow(TRANSACTIONS, null, values)
+    }
+
+    /** Links the events that are not linked yet to [id], which has to be at [base]. Values stay as they are. */
+    internal suspend fun addEvidence(db: SQLiteDatabase, id: TransactionId, base: Long, eventIds: Set<String>) {
+        eventIds.forEach(::requireUuid)
+        try {
+            current(db, id, base)
+        } catch (_: TransactionGoneException) {
+            throw TargetChangedException()
+        } catch (_: UnreadableTransactionException) {
+            throw TargetChangedException()
+        } catch (_: StaleTransactionException) {
+            throw TargetChangedException()
+        }
+        val added = eventIds - eventsOf(db, id)
+        writeLinking(db, eventIds, { eventsOf(it, id).containsAll(eventIds) }) {
+            added.forEach { insertEvent(db, id, it) }
+        }
+    }
+
+    /** The transactions that may be what [proposal] would make, also drafts, ignored and unreadable ones. */
+    internal suspend fun counterpartsOf(db: SQLiteDatabase, proposal: Transaction): Counterparts {
+        val occurrence = proposal.occurrence
+        val sides = listOf("" to proposal.primary, "to_" to proposal.destination)
+        val currencies = sides.mapNotNull { (prefix, side) ->
+            side.money.currencyId?.takeIf { side.money.amount != null }?.let { "${prefix}currency_id" to it.value }
+        }
+        if (proposal.type != TransactionType.TRANSFER || occurrence == null || currencies.isEmpty()) {
+            return Counterparts()
+        }
+        val accounts = sides.mapNotNull { (prefix, side) ->
+            side.accountId?.let { "${prefix}account_id" to it.value }
+        }
+        val from = occurrence.at - COUNTERPART_WINDOW
+        val to = occurrence.at + COUNTERPART_WINDOW
+        // The days that the window can fall on with any offset, for the index. Leaves out the undated.
+        val days = Math.floorDiv(from - DAY_MILLIS, DAY_MILLIS)..Math.floorDiv(to + DAY_MILLIS, DAY_MILLIS)
+        val conditions = listOf("day BETWEEN ${days.first} AND ${days.last}", "occurred_at BETWEEN $from AND $to") +
+            accounts.map { (column, _) -> "($column IS NULL OR $column = ?)" } +
+            currencies.joinToString(" OR ", "(", ")") { (column, _) -> "$column = ?" }
+        val sql = "SELECT $HEADER_COLUMNS FROM $TRANSACTIONS WHERE ${conditions.joinToString(" AND ")} " +
+            "LIMIT ${COUNTERPART_ROWS + 1}"
+        val headers = headers(db, sql, (accounts + currencies).map { it.second }.toTypedArray())
+        if (headers.size > COUNTERPART_ROWS) return Counterparts(more = true)
+        val entries = entries(db, headers).filter {
+            it !is TransactionEntry.Readable || isCounterpart(proposal, it.stored.transaction)
+        }
+        return Counterparts(entries)
     }
 
     private fun requireUntaken(db: SQLiteDatabase, evidence: NewEvidence) {
@@ -470,7 +547,7 @@ class SqliteTransactionRepository internal constructor(
     }
 
     /** The row of [stored] without its ID. */
-    private suspend fun sealed(db: SQLiteDatabase, stored: StoredTransaction): ContentValues {
+    internal suspend fun sealed(db: SQLiteDatabase, stored: StoredTransaction): ContentValues {
         val transaction = stored.transaction
         val values = ContentValues()
         CLEAR_COLUMNS.zip(clearValues(transaction)).forEach { (column, value) -> values.put(column, value) }
@@ -516,7 +593,7 @@ class SqliteTransactionRepository internal constructor(
         }
     }
 
-    private fun insertEvent(db: SQLiteDatabase, id: TransactionId, eventId: String) {
+    internal fun insertEvent(db: SQLiteDatabase, id: TransactionId, eventId: String) {
         val values = ContentValues().apply {
             put("transaction_id", id.value)
             put("event_id", eventId)
@@ -569,6 +646,8 @@ class SqliteTransactionRepository internal constructor(
         const val TRANSACTIONS = "transactions"
         const val EVENTS = "transaction_events"
         const val RELATIONS = "transaction_relations"
+
+        const val DAY_MILLIS = 86_400_000L
 
         /** The most rows that one page decrypts, so that the lock is released between steps of a search. */
         const val SCAN = 200

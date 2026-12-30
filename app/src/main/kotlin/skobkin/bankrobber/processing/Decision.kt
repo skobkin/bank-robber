@@ -33,11 +33,33 @@ data class Decision(
     /** It may update an earlier one that is not known any more. */
     val marked: Boolean = false,
     val transactionId: String? = null,
+    /** The app of the event, which with a bank names the source. */
+    val app: String? = null,
+    /** The matched banks that the row waits for; none of them was free to go. */
+    val waitsFor: Set<InstitutionId> = emptySet(),
+    /** Stands for the settings, rules and catalog it was found to wait under. */
+    val waitStamp: String? = null,
 ) {
     override fun toString(): String = "Decision"
 
     companion object {
         /** The reason of a row that stands for an event which could not be read. */
         const val UNREADABLE_EVENT = "UNREADABLE_EVENT"
+
+        /** The [result] of a row that the owner saved or linked. */
+        const val OWNER = "OWNER"
+
+        /** The [result] of a row that could not be read and was marked as handled. */
+        const val HANDLED = "HANDLED"
+
+        // Reasons.
+        const val BANK_OFF = "BANK_OFF"
+        const val POSSIBLE_UPDATE = "POSSIBLE_UPDATE"
+        const val POSSIBLE_COUNTERPART = "POSSIBLE_COUNTERPART"
+        const val REFUSED = "REFUSED"
+        const val TEMPORARY = "TEMPORARY"
+        const val DISMISSED = "DISMISSED"
+        const val LEFT_FOR_MANUAL_USE = "LEFT_FOR_MANUAL_USE"
+        const val SOURCE_REMOVED = "SOURCE_REMOVED"
     }
 }

@@ -1,9 +1,11 @@
 package skobkin.bankrobber.storage
 
 import android.content.ContentValues
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.model.LosslessJson
@@ -141,6 +143,29 @@ internal fun decisionCounts(db: SQLiteDatabase): Map<DecisionState, Int> =
         }
     }
 
+/**
+ * Puts a row that cannot be read under the problems, where it can be marked as handled. Its payload is left
+ * as it is. A failure is passed over: the row stays blocked where it is.
+ */
+internal fun FinanceStore.block(db: SQLiteDatabase, eventId: String) {
+    try {
+        val values = ContentValues().apply { put("state", DecisionState.PROBLEM.name) }
+        transaction(db) { db.update(DECISIONS, values, "event_id = ? AND state = 'WAITING'", arrayOf(eventId)) }
+        publishCounts(db)
+        changed()
+    } catch (_: SQLiteException) {
+    }
+}
+
+/** The event IDs of the rows in [state] with their row numbers, newest first, those before [before]. */
+internal fun decisionPage(db: SQLiteDatabase, state: DecisionState, before: Long?, limit: Int): List<Pair<Long, String>> {
+    val selection = "state = '${state.name}'" + before?.let { " AND rowid < $it" }.orEmpty()
+    val columns = arrayOf("rowid", "event_id")
+    return db.query(DECISIONS, columns, selection, null, null, null, "rowid DESC", "$limit").use {
+        buildList { while (it.moveToNext()) cells { it.getLong(0) to it.getString(1) }?.let(::add) }
+    }
+}
+
 /** The record row, encrypted. */
 internal suspend fun FinanceStore.sealedRecord(
     db: SQLiteDatabase,
@@ -173,20 +198,7 @@ internal suspend fun FinanceStore.writeProcessing(
     val db = database()
     val next = StoredProcessing.Stored(old.revision + 1, record)
     val values = sealedRecord(db, next.revision, record)
-    val sealed = mutableMapOf<String, ContentValues?>()
-    if (rows.isNotEmpty()) {
-        seal(db) { cipher ->
-            for ((eventId, judged) in rows) {
-                sealed[eventId] = judged?.let {
-                    val json = LosslessJson.encode(Decision.serializer(), it.decision).toByteArray(Charsets.UTF_8)
-                    ContentValues().apply {
-                        put("state", it.state.name)
-                        put("payload", keystore { cipher.encrypt(json, RecordPurpose.DECISION, eventId) })
-                    }
-                }
-            }
-        }
-    }
+    val sealed = sealedDecisions(db, rows)
     val arrived: suspend (SQLiteDatabase) -> Boolean = {
         val stored = readProcessing(it)
         stored is StoredProcessing.Stored && stored.revision == next.revision
@@ -202,8 +214,80 @@ internal suspend fun FinanceStore.writeProcessing(
     return next
 }
 
+/** The rows of [rows], encrypted; a null one is to be removed. */
+internal suspend fun FinanceStore.sealedDecisions(
+    db: SQLiteDatabase,
+    rows: Map<String, Judged?>,
+): Map<String, ContentValues?> {
+    val sealed = mutableMapOf<String, ContentValues?>()
+    if (rows.isNotEmpty()) {
+        seal(db) { cipher ->
+            for ((eventId, judged) in rows) {
+                sealed[eventId] = judged?.let {
+                    val json = LosslessJson.encode(Decision.serializer(), it.decision).toByteArray(Charsets.UTF_8)
+                    ContentValues().apply {
+                        put("state", it.state.name)
+                        put("payload", keystore { cipher.encrypt(json, RecordPurpose.DECISION, eventId) })
+                    }
+                }
+            }
+        }
+    }
+    return sealed
+}
+
+/**
+ * Writes decision [rows] without the record, together with what [also] writes. A commit that failed
+ * arrived if the rows read as written.
+ */
+internal suspend fun FinanceStore.writeDecisions(
+    commit: (SQLiteDatabase, () -> Unit) -> Unit,
+    rows: Map<String, Judged?>,
+    also: (SQLiteDatabase) -> Unit = {},
+) {
+    val db = database()
+    val sealed = sealedDecisions(db, rows)
+    val arrived: suspend (SQLiteDatabase) -> Boolean = {
+        rows.all { (eventId, judged) ->
+            val stored = readDecision(it, eventId)
+            if (judged == null) {
+                stored == DecisionLookup.Missing
+            } else {
+                stored is DecisionLookup.Found && stored.state == judged.state && stored.decision == judged.decision
+            }
+        }
+    }
+    val published = committed(db, commit, arrived) {
+        also(db)
+        for ((eventId, row) in sealed) db.putDecision(eventId, row)
+    }
+    if (published) {
+        publishCounts(db)
+        changed()
+    }
+}
+
+/** Whether processing was ever set up, so that the owner's work is noted. A failed look is not a no. */
+internal fun processingExists(db: SQLiteDatabase): Boolean = try {
+    DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM $PROCESSING)", null) > 0
+} catch (_: SQLiteException) {
+    true
+}
+
+/**
+ * The rows that say that the owner linked these events: they are done, whatever stood there before. Empty
+ * while processing was never set up.
+ */
+internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collection<String>): Map<String, Judged> {
+    if (eventIds.isEmpty() || !processingExists(db)) return emptyMap()
+    return eventIds.associateWith { eventId ->
+        val old = (readDecision(db, eventId) as? DecisionLookup.Found)?.decision ?: Decision()
+        Judged(DecisionState.DONE, old.copy(result = Decision.OWNER, waitsFor = emptySet(), waitStamp = null))
+    }
+}
+
 /** A row that is there is updated in place: the order of the rows is what a reset goes by. */
-private fun SQLiteDatabase.putDecision(eventId: String, values: ContentValues?) {
+internal fun SQLiteDatabase.putDecision(eventId: String, values: ContentValues?) {
     val arguments = arrayOf(eventId)
     if (values == null) {
         delete(DECISIONS, "event_id = ?", arguments)
