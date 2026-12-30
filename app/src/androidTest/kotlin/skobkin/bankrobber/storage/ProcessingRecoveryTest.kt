@@ -1326,6 +1326,196 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
     private suspend fun Open.removalOf(event: CapturedEvent) =
         record(clone(event, 500, key = event.key).copy(type = EventType.REMOVED))
 
+    // Removals, and rows that the open keys do not tell of
+
+    /** As direction 2 above, with the removal walked before the owner saves. */
+    @Test
+    fun anUpdateSavedByHandAfterTheRemovalKeepsTheEarlierPostFromBeingPrepared() = test {
+        val open = started()
+        val first = open.record(22)
+        open.walk()
+        open.switch(paused())
+        val later = open.record(update(first))
+        open.switch(on())
+        open.removalOf(later)
+        open.walk()
+        open.byHand(Link.SAVE, later)
+        open.processing.processPending()
+        assertEquals(0, open.run().created())
+        assertEquals(DecisionState.TASK, state(first))
+        assertEquals(listOf(later.id), open.decision(first).related)
+        assertEquals(1, open.all().size)
+    }
+
+    @Test
+    fun whatWasSavedByHandAfterItsUpdateAndRemovalWereWalkedStillHasTheUpdateAsked() = test {
+        val open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.switch(on())
+        val later = open.record(update(first))
+        open.removalOf(later)
+        open.walk()
+        open.byHand(Link.SAVE, first)
+        open.assertOnlyAsked(later, first)
+    }
+
+    @Test
+    fun aSaveBetweenTheLookAtTheNotesAndTheBatchIsStillTold() = test {
+        val open = started()
+        open.switch(paused())
+        val first = open.record(22)
+        open.switch(on())
+        val later = open.record(update(first))
+        open.removalOf(later)
+        val proposal = open.proposal(first)
+        var saved = false
+        open.events.beforeRead = {
+            if (!saved) {
+                saved = true
+                open.byHand(Link.SAVE, first, proposal)
+            }
+        }
+        open.walk()
+        assertTrue(saved)
+        open.assertOnlyAsked(later, first)
+    }
+
+    @Test
+    fun anUpdateOfADamagedRowSavedByHandKeepsTheEarlierPostFromBeingPrepared() = test {
+        val open = started()
+        val first = open.record(22)
+        val later = open.record(update(first))
+        open.walk()
+        open.switch(paused())
+        sql("UPDATE event_decisions SET payload = x'0102' WHERE event_id = ?", later.id)
+        open.byHand(Link.SAVE, later)
+        open.switch(on())
+        open.processing.processPending()
+        assertEquals(0, open.run().created())
+        assertEquals(DecisionState.TASK, state(first))
+        assertEquals(listOf(later.id), open.decision(first).related)
+        assertEquals(1, open.all().size)
+    }
+
+    @Test
+    fun aRemovalBetweenTheEarlierPostAndTheOneSavedByHandKeepsThemApart() = test {
+        for (recordedWhileOn in listOf(true, false)) {
+            fresh()
+            val open = started()
+            val first = open.record(22)
+            open.walk()
+            if (recordedWhileOn) {
+                open.removalOf(first)
+                open.walk()
+                open.switch(paused())
+            } else {
+                open.switch(paused())
+                open.removalOf(first)
+            }
+            val later = open.record(update(first))
+            open.byHand(Link.SAVE, later)
+            open.switch(on())
+            open.walk()
+            open.processing.processPending()
+            assertEquals(1, open.run().created())
+            assertEquals(DecisionState.DONE, state(first))
+            assertEquals(2, open.all().size)
+        }
+    }
+
+    /** Found by the search after a reset, under an app that was linked only after it: no key, no mark. */
+    @Test
+    fun whatTheSearchFoundAndWasSavedByHandIsKnownToItsUpdate() = test {
+        val open = started()
+        val app = SyntheticReplay.line(22).packageName
+        val bank = SyntheticReplay.catalog.institutions.values.single { app in it.packages }.id
+        open.finance.update { it.unlinkPackage(bank, app) }
+        val first = open.record(22)
+        sql("UPDATE processing SET payload = x'0102'")
+        open.processing.resetToOff()
+        open.finance.update { it.linkPackage(bank, app) }
+        open.processing.lookForMissed()
+        open.walk()
+        assertEquals(DecisionState.UNCERTAIN, state(first))
+        open.byHand(Link.SAVE, first)
+        open.switch(on())
+        open.walk()
+        val later = open.record(update(first))
+        assertEquals(0, open.run().created())
+        assertEquals(DecisionState.TASK, state(later))
+        assertEquals(1, open.all().size)
+    }
+
+    @Test
+    fun aRowThatCouldNotBeReadAndWasMarkedAsHandledIsNotedWhenLinked() = test {
+        val open = started()
+        val first = open.record(22)
+        open.walk()
+        sql("UPDATE event_decisions SET payload = x'0102'")
+        assertEquals(Committed.Blocked, open.commit(first))
+        open.processing.markHandled(first.id)
+        open.byHand(Link.SAVE, first)
+        assertEquals(listOf(first.id), notes())
+    }
+
+    private suspend fun Open.commit(event: CapturedEvent) = commit(event.id)
+
+    @Test
+    fun whatWasNotedAndLookedAtIsNotNotedAgain() = test {
+        val open = stocked()
+        val (request, _) = open.mergeable()
+        open.switch(on())
+        open.switch(paused())
+        val first = open.record(22)
+        open.byHand(Link.SAVE, first)
+        open.run()
+        assertEquals(emptyList<String>(), notes())
+        open.transactions.link(open.save(open.proposal(first)).transaction.id, first.id)
+        assertEquals(emptyList<String>(), notes())
+        open.transactions.merge(request)
+        open.run()
+        assertEquals(emptyList<String>(), notes())
+    }
+
+    /** A row from a walk that was behind a search does not prove that the walk recorded its key. */
+    @Test
+    fun aRowTakenByItsLinkAtTheCommitIsNotedUnlessTheWalkMadeIt() = test {
+        val open = started()
+        sql("UPDATE processing SET payload = x'0102'")
+        open.processing.resetToOff()
+        open.switch(on())
+        val event = open.record(22)
+        open.walk()
+        assertEquals(false, open.decision(event).byWalk)
+        sql("PRAGMA foreign_keys = OFF")
+        sql("INSERT INTO transaction_events VALUES (?, ?)", TransactionId.random().value, event.id)
+        assertEquals(Committed.TakenByOwner, open.commit(event))
+        assertEquals(listOf(event.id), notes())
+    }
+
+    @Test
+    fun aNoteWhoseIdCannotBeReadGoesAndBlocksNothing() = test {
+        for (zeroed in listOf(false, true)) {
+            fresh()
+            var open = started()
+            open.switch(paused())
+            val first = open.record(22)
+            open.byHand(Link.SAVE, first)
+            if (zeroed) {
+                close(open)
+                zeroFirstRecordHeader(file, "manual_events")
+                open = open().also { it.processing.open() }
+            } else {
+                sql("UPDATE manual_events SET event_id = x'0102'")
+            }
+            open.switch(on())
+            open.record(clone(first, 1_000))
+            assertEquals(1, open.run().created())
+            assertEquals(0, noteCount())
+        }
+    }
+
     @Test
     fun whatOnlyResemblesANotificationSavedByHandStaysAutomatic() = test {
         savedInAPause { record(clone(it, 1_000)) }

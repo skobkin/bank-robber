@@ -694,21 +694,63 @@ class ProcessingRepositoryTest {
         assertEquals(false, restart(second).ready.switching)
     }
 
-    @Test
-    fun aMarkThatCannotBeReadCountsAsOne() = test {
+    /** A mark table that is gone, the worst that can be done to it from here. */
+    private suspend fun markUnreadable(): Open {
         val first = stocked()
         first.switch(on())
         first.record()
         first.drain()
         database { it.execSQL("ALTER TABLE unmade_switch RENAME TO hidden_mark") }
-        val open = restart(first)
-        assertTrue(open.ready.switching)
-        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
-        assertEquals(false, open.processing.completeSwitch())
-        database { it.execSQL("ALTER TABLE hidden_mark RENAME TO unmade_switch") }
-        open.finance.retry()
-        assertEquals(false, open.ready.switching)
+        return restart(first).also { assertTrue(it.ready.switching) }
     }
+
+    @Test
+    fun aMarkThatCannotBeReadCountsAsOneAndIsReplacedByTheRepair() = test {
+        val open = markUnreadable()
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        assertTrue(open.processing.completeSwitch())
+        assertEquals(false, restart(open).ready.switching)
+    }
+
+    @Test
+    fun aMarkThatCannotBeReadDoesNotKeepTheCatalogFromChanging() = test {
+        val open = markUnreadable()
+        open.finance.update { it.editInstitution(bank, "Demo Bank Two", null) }
+        assertEquals(false, open.ready.switching)
+        assertEquals(false, restart(open).ready.switching)
+    }
+
+    /** With everything [stopped], a repair finds nothing to change in the record, and still ends the mark. */
+    private fun unchangedRepair(repair: suspend (Open) -> Unit) = test {
+        for (stopped in listOf(ProcessingSettings(), on().copy(paused = true))) {
+            val first = stocked()
+            first.switch(on())
+            first.switch(stopped)
+            hideRecord()
+            first.finance.update(::archive)
+            first.finance.update(::restore)
+            showRecord()
+            val open = restart(first)
+            assertTrue(open.ready.switching)
+            repair(open)
+            assertEquals(false, open.ready.switching)
+            assertEquals(false, restart(open).ready.switching)
+            startOver()
+        }
+    }
+
+    @Test
+    fun completingASwitchEndsAMarkThatLeavesTheRecordAsItIs() = unchangedRepair { it.processing.completeSwitch() }
+
+    @Test
+    fun aChangeOfSettingsEndsAMarkThatLeavesTheRecordAsItIs() = unchangedRepair { it.processing.change { old -> old } }
+
+    @Test
+    fun aChangeOfTheCatalogEndsAMarkThatLeavesTheRecordAsItIs() =
+        unchangedRepair { open -> open.finance.update { it.editInstitution(wallet, "Demo Wallet Two", null) } }
+
+    @Test
+    fun processPendingEndsAMarkThatLeavesTheRecordAsItIs() = unchangedRepair { it.processing.processPending() }
 
     @Test
     fun anOrdinaryEditWhileTheRecordCannotBeReadLeavesNoMark() = test {

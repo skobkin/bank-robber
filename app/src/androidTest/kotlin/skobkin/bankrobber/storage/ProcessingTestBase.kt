@@ -81,8 +81,13 @@ internal abstract class ProcessingTestBase {
             return position
         }
 
-        override suspend fun after(position: EventPosition?, limit: Int): EventRead =
-            if (down) EventRead.Unavailable else real.after(position, limit)
+        /** Runs before rows are read. */
+        var beforeRead: suspend () -> Unit = {}
+
+        override suspend fun after(position: EventPosition?, limit: Int): EventRead {
+            beforeRead()
+            return if (down) EventRead.Unavailable else real.after(position, limit)
+        }
 
         override suspend fun exists(eventId: String): Boolean? {
             asked += eventId
@@ -290,6 +295,9 @@ internal abstract class ProcessingTestBase {
 
     /** The events that were linked by hand and are still to be looked at. */
     protected fun notes(): List<String> = strings("SELECT event_id FROM manual_events")
+
+    /** Also those whose ID cannot be read. */
+    protected fun noteCount(): Int = strings("SELECT COUNT(*) FROM manual_events").single().toInt()
 
     protected suspend fun Open.decision(event: CapturedEvent) =
         (processing.decision(event.id) as DecisionLookup.Found).decision
