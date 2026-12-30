@@ -3,10 +3,11 @@
 A rule reads an operation (a purchase, an income, a transfer) from the notifications of one app of one
 institution. You write it from a notification you have, and the app shows what it reads.
 
-A rule never works by itself. Nothing is read in the background, and nothing is saved until you tap
-**Check with rules** on a notification, then **Create transaction with these values**, and then save the
-transaction. Recorded notifications are never changed. Your comment on a notification is never read by
-a rule.
+Unless you turn on [background processing](processing.md), a rule never works by itself: nothing is
+saved until you tap **Check with rules** on a notification, then **Create transaction with these
+values**, and then save the transaction. With processing on, new notifications are also read in the
+background and can become transactions that need review. Recorded notifications are never changed. Your
+comment on a notification is never read by a rule.
 
 ## Before you start
 
@@ -237,6 +238,21 @@ this app cannot be read; a rule of the app that is on has mistakes; the app has 
 institution; a text of the notification is too long; a wording fits too many places; checking takes too long;
 or what was read does not make a valid transaction.
 
+With background processing on, the result of a new notification leads to this:
+
+| Result | Processing |
+| --- | --- |
+| **ready to use** | A transaction in *Needs review*, unless it may update an earlier notification or be a transfer that is already recorded |
+| **needs a check** | An item to decide |
+| **ignored**, **not read** | Nothing |
+| **not recognized** | Listed under **Not recognized** |
+| **cannot be checked** | Listed under **Problems** |
+
+Each notification is read once, with the rules saved at that moment. A rule that you add or correct later
+is not applied to what was already decided, also not to unrecognized ones. Problems are tried again only
+with **Try again** or **Process pending now**. An item to decide shows what your rules read now, and
+waits until you act. See [processing.md](processing.md#what-becomes-of-a-notification).
+
 Fields are compared with each other: if the text and the expanded text give different amounts, the
 result asks for review. Two amounts at two places of one field count as two operations.
 
@@ -384,6 +400,8 @@ Example: `\p{L}+ (?P<booked>[0-9 ,]+ ₽) в (?P<merchant>.+)` reads 1200 RUB an
 - A rule that **cannot be read** is listed as such and can only be deleted. Until then, notifications of
   all apps linked to its institution cannot be checked. If its institution cannot be told, no
   notification at all can be checked. Nothing is deleted automatically.
+- With background processing on, notifications that cannot be checked for one of these reasons become
+  [problems](processing.md#what-becomes-of-a-notification).
 - If the rules cannot be read at all, **Retry** or restart the phone.
 - If some financial records cannot be read, every check ends with "cannot be checked".
 
