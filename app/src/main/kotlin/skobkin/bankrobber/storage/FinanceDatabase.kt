@@ -73,6 +73,7 @@ internal open class FinanceDatabase(context: Context, path: String) :
         createVersion2(db)
         createVersion3(db)
         createVersion4(db)
+        createVersion5(db)
     }
 
     /** The helper runs this in one transaction with the version number, so it happens as a whole or not at all. */
@@ -80,6 +81,7 @@ internal open class FinanceDatabase(context: Context, path: String) :
         if (oldVersion < 2) createVersion2(db)
         if (oldVersion < 3) createVersion3(db)
         if (oldVersion < 4) createVersion4(db)
+        if (oldVersion < 5) createVersion5(db)
     }
 
     /** Only adds to version 1: no existing row is written. `accounts` is read to build its new index. */
@@ -157,7 +159,12 @@ internal open class FinanceDatabase(context: Context, path: String) :
         db.execSQL("CREATE INDEX event_decisions_state ON event_decisions (state)")
     }
 
+    /** A row in `unmade_switch` says that a change of the catalog was stored without its switch. */
+    private fun createVersion5(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE unmade_switch (id INTEGER PRIMARY KEY CHECK (id = 1))")
+    }
+
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
     }
 }

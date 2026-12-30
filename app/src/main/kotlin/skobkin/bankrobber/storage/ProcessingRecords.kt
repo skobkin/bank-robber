@@ -21,6 +21,7 @@ import javax.crypto.AEADBadTagException
 
 private const val PROCESSING = "processing"
 private const val DECISIONS = "event_decisions"
+private const val UNMADE = "unmade_switch"
 
 /** The ID of the only row of `processing`, also in what its payload is authenticated with. */
 private const val RECORD_ID = "1"
@@ -215,15 +216,32 @@ internal fun SQLiteDatabase.putRecord(values: ContentValues) {
     insertWithOnConflict(PROCESSING, null, values, SQLiteDatabase.CONFLICT_REPLACE)
 }
 
+/** A failure to read is a yes: a switch that may not have been made is taken for one. */
+internal fun readUnmadeSwitch(db: SQLiteDatabase): Boolean = try {
+    DatabaseUtils.queryNumEntries(db, UNMADE) > 0
+} catch (_: SQLiteException) {
+    true
+}
+
+internal fun SQLiteDatabase.putUnmadeSwitch() {
+    insertWithOnConflict(UNMADE, null, ContentValues().apply { put("id", 1) }, SQLiteDatabase.CONFLICT_REPLACE)
+}
+
+internal fun SQLiteDatabase.removeUnmadeSwitch() {
+    delete(UNMADE, null, null)
+}
+
 /**
  * Writes [record] over [old] together with the decision [rows], a null one being removed, in one
- * commit. Publishes what is stored then.
+ * commit. With [repairs] the record makes up for an unmade switch, whose mark goes with the same commit.
+ * Publishes what is stored then.
  */
 internal suspend fun FinanceStore.writeProcessing(
     commit: (SQLiteDatabase, () -> Unit) -> Unit,
     old: StoredProcessing,
     record: ProcessingRecord,
     rows: Map<String, Judged?> = emptyMap(),
+    repairs: Boolean = false,
 ): StoredProcessing.Stored {
     val db = database()
     val next = StoredProcessing.Stored(old.revision + 1, record)
@@ -236,8 +254,10 @@ internal suspend fun FinanceStore.writeProcessing(
     val published = committed(db, commit, arrived) {
         db.putRecord(values)
         for ((eventId, row) in sealed) db.putDecision(eventId, row)
+        if (repairs) db.removeUnmadeSwitch()
     }
     if (published) {
+        if (repairs) committedUnmadeSwitch(false)
         publishProcessing(db, next)
         if (rows.isNotEmpty()) changed()
     }

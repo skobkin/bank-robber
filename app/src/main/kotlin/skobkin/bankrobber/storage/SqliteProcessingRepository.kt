@@ -95,9 +95,9 @@ class SqliteProcessingRepository internal constructor(
             events.lastKnown(),
             store.unmadeSwitch,
         )
-        if (next != stored.record) {
-            val written = store.writeProcessing(commit, stored, next)
-            store.unmadeSwitch = false
+        val repairs = store.unmadeSwitch
+        if (next != stored.record || repairs) {
+            val written = store.writeProcessing(commit, stored, next, repairs = repairs)
             store.completeSwitch(commit, events, written)
         }
     }
@@ -113,8 +113,8 @@ class SqliteProcessingRepository internal constructor(
                 events.position(),
                 store.unmadeSwitch,
             )
-            if (next != stored.record) store.writeProcessing(commit, stored, next)
-            store.unmadeSwitch = false
+            val repairs = store.unmadeSwitch
+            if (next != stored.record || repairs) store.writeProcessing(commit, stored, next, repairs = repairs)
             !pending(next, catalog)
         }
     }
@@ -148,8 +148,7 @@ class SqliteProcessingRepository internal constructor(
                 position,
                 now(),
             )
-            store.writeProcessing(commit, stored, record)
-            store.unmadeSwitch = false
+            store.writeProcessing(commit, stored, record, repairs = true)
         }
     }
 
@@ -280,8 +279,7 @@ class SqliteProcessingRepository internal constructor(
             }
             if (next.state != row.state || next.decision != old) rows[eventId] = next
         }
-        write(stored, Step(record, rows))
-        store.unmadeSwitch = false
+        write(stored, Step(record, rows), repairs = store.unmadeSwitch)
     }
 
     override suspend fun sweep(): Boolean = orElse(false) {
@@ -536,9 +534,9 @@ class SqliteProcessingRepository internal constructor(
         Unit
     }
 
-    private suspend fun write(stored: StoredProcessing.Stored, step: Step) {
-        if (step.record != stored.record || step.rows.isNotEmpty()) {
-            store.writeProcessing(commit, stored, step.record, step.rows)
+    private suspend fun write(stored: StoredProcessing.Stored, step: Step, repairs: Boolean = false) {
+        if (step.record != stored.record || step.rows.isNotEmpty() || repairs) {
+            store.writeProcessing(commit, stored, step.record, step.rows, repairs)
         }
     }
 

@@ -71,7 +71,7 @@ class SqliteFinanceRepository internal constructor(
      * What the change of the catalog switches in the processing record, null if nothing. A change of links
      * or of the archive switches banks on and off; a switch that was not made is made up for first. A record
      * that is damaged, or that the database does not give, is left alone: it does not keep the catalog
-     * from changing.
+     * from changing. A switch that cannot be made for that is marked as such.
      */
     private suspend fun switchFor(db: SQLiteDatabase, old: FinanceCatalog, new: FinanceCatalog): Switch? {
         if (!store.processingRecorded) return null
@@ -84,11 +84,8 @@ class SqliteFinanceRepository internal constructor(
         } catch (e: KeystoreUnavailableException) {
             throw e
         } catch (_: Exception) {
-            // Noted before the commit: whether a failed one arrived is not known.
-            if (linkedSources(old.institutions.values) != linkedSources(new.institutions.values)) {
-                store.unmadeSwitch = true
-            }
-            return null
+            val switches = linkedSources(old.institutions.values) != linkedSources(new.institutions.values)
+            return if (switches) Switch.Unmade else null
         }
         val stored = found as? StoredProcessing.Stored ?: return null
         val next = stored.record.changedTo(
@@ -102,12 +99,17 @@ class SqliteFinanceRepository internal constructor(
             events?.lastKnown(),
             store.unmadeSwitch,
         )
-        if (next == stored.record) return null
+        // Also written unchanged after an unmade switch, whose mark goes with it.
+        if (next == stored.record && !store.unmadeSwitch) return null
         val switched = StoredProcessing.Stored(stored.revision + 1, next)
-        return Switch(switched, store.sealedRecord(db, switched.revision, next))
+        return Switch.Made(switched, store.sealedRecord(db, switched.revision, next))
     }
 
-    private class Switch(val stored: StoredProcessing.Stored, val values: ContentValues)
+    private sealed interface Switch {
+        data object Unmade : Switch
+
+        class Made(val stored: StoredProcessing.Stored, val values: ContentValues) : Switch
+    }
 
     override suspend fun retry() = store.retry()
 
@@ -201,13 +203,24 @@ class SqliteFinanceRepository internal constructor(
         val switch = switchFor(db, old, new)
         commit(db) {
             write(db, old, new, changes)
-            switch?.let { db.putRecord(it.values) }
+            when (switch) {
+                Switch.Unmade -> db.putUnmadeSwitch()
+                is Switch.Made -> {
+                    db.putRecord(switch.values)
+                    db.removeUnmadeSwitch()
+                }
+                null -> Unit
+            }
         }
-        switch?.let {
-            store.unmadeSwitch = false
-            store.publishProcessing(db, it.stored)
+        when (switch) {
+            Switch.Unmade -> store.committedUnmadeSwitch(true)
+            is Switch.Made -> {
+                store.committedUnmadeSwitch(false)
+                store.publishProcessing(db, switch.stored)
+            }
+            null -> Unit
         }
-        return switch?.stored
+        return (switch as? Switch.Made)?.stored
     }
 
     /** Adds the payload to every change. */

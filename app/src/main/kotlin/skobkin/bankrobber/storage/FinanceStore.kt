@@ -67,10 +67,17 @@ internal class FinanceStore(
 
     /**
      * A change of the catalog that switches banks was stored while the record could not be read, so that the
-     * next repair has to take every span as doubtful. Kept until that repair is committed.
+     * next repair has to take every span as doubtful. Kept until that repair is committed. A mirror of the
+     * database, read with every load.
      */
     @Volatile
     var unmadeSwitch = false
+        private set
+
+    /** Only for what has been committed. */
+    fun committedUnmadeSwitch(unmade: Boolean) {
+        unmadeSwitch = unmade
+    }
 
     private val mutableChanges = MutableStateFlow(0L)
 
@@ -100,7 +107,6 @@ internal class FinanceStore(
         cipher = null
         SQLiteDatabase.deleteDatabase(databaseFile)
         check(!databaseFile.exists()) { "The database could not be deleted" }
-        unmadeSwitch = false
         // No record is left, so a fresh key is safe and also gets rid of a broken one. Best effort.
         try {
             keys.delete()
@@ -301,6 +307,8 @@ internal class FinanceStore(
         probeKeyOnTransactions(db)
         val catalog = readCatalog(db)
         loadRules(db)
+        // Before processing is published, which tells whether a switch is pending.
+        unmadeSwitch = readUnmadeSwitch(db)
         loadProcessing(db, catalog)
         return catalog
     }
