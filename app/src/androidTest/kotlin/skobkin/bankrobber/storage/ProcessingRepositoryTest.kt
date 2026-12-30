@@ -464,6 +464,82 @@ class ProcessingRepositoryTest {
         assertTrue(open.ready.settings.paused)
     }
 
+    /** Archived and restored while the record could not be read, so that the spans still match. */
+    private suspend fun archivedAndRestoredUnseen(): Triple<Open, String, String> {
+        val open = stocked()
+        open.switch(on())
+        val walked = open.record()
+        open.drain()
+        hideRecord()
+        open.finance.update { it.setInstitutionArchived(bank, true) }
+        val during = open.record()
+        open.finance.update { it.setInstitutionArchived(bank, false) }
+        showRecord()
+        return Triple(open, walked, during)
+    }
+
+    @Test
+    fun twoOppositeChangesThatWereNotSwitchedLeaveWhatFollowedUncertain() = test {
+        val (open, walked, during) = archivedAndRestoredUnseen()
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        assertTrue(open.processing.completeSwitch())
+        val after = open.record()
+        open.drain()
+        assertEquals(
+            mapOf(
+                walked to DecisionState.WAITING,
+                during to DecisionState.UNCERTAIN,
+                after to DecisionState.WAITING,
+            ),
+            rows(),
+        )
+    }
+
+    @Test
+    fun aChangeOfSettingsRepairsAnUnmadeSwitch() = test {
+        val (open, _, during) = archivedAndRestoredUnseen()
+        open.switch(on(listOf(bank, wallet)))
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun aChangeOfTheCatalogRepairsAnUnmadeSwitch() = test {
+        val (open, _, during) = archivedAndRestoredUnseen()
+        open.finance.update { it.linkPackage(wallet, "com.example.second") }
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun anUnmadeSwitchIsRememberedUntilItsRepairIsStored() = test {
+        val (open, _, during) = archivedAndRestoredUnseen()
+        faults[commits + 1] = Fault.FAILS_INSTEAD
+        assertEquals(false, open.processing.completeSwitch())
+        assertEquals(Walk.SWITCH_OPEN, open.processing.walk())
+        open.drain()
+        assertEquals(DecisionState.UNCERTAIN, rows()[during])
+    }
+
+    @Test
+    fun aSearchThatCannotSeeEveryBankKeepsSayingThatSomeAreMissed() = test {
+        val open = stocked()
+        open.switch(on(listOf(bank, wallet)))
+        val found = open.record()
+        val unseen = open.record(event(WALLET_APP))
+        damageRecord()
+        database { it.execSQL("UPDATE institutions SET payload = x'0102' WHERE id = ?", arrayOf(wallet.value)) }
+        open.finance.retry()
+        open.processing.resetToOff()
+        open.processing.lookForMissed()
+        open.drain()
+        assertEquals(mapOf(found to DecisionState.UNCERTAIN), rows())
+        assertTrue("$unseen was not looked at", open.ready.missed)
+        val commitsAfter = commits
+        open.drain()
+        assertEquals("it does not start over", commitsAfter, commits)
+    }
+
     // Damaged cells
 
     private fun spoil(table: String, column: String, value: String, where: String = "1") =

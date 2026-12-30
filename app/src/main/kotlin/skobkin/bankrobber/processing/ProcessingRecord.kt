@@ -100,13 +100,22 @@ internal fun ProcessingRecord.switchPending(institutions: Collection<Institution
  * be. What is open ends at [now]. Spans that still differ from what is on changed at a time nobody knows,
  * so they are switched from the cursor, or else the first start, up to [now]. With neither, they start at
  * [now] and what came before may have been missed.
+ *
+ * With [unmade] a change of the catalog was stored without its switch, and the spans may look right all the
+ * same: every one that is on ends where the cursor or else the first start is, and begins anew at [now].
  */
 internal fun ProcessingRecord.reconciled(
     institutions: Collection<Institution>,
     complete: Boolean,
     now: EventPosition?,
+    unmade: Boolean = false,
 ): ProcessingRecord {
-    val record = if (now != null && eligibility.open) copy(eligibility = eligibility.complete(now)) else this
+    val begunAnew = if (unmade) restarted(institutions, complete) else this
+    val record = if (now != null && begunAnew.eligibility.open) {
+        begunAnew.copy(eligibility = begunAnew.eligibility.complete(now))
+    } else {
+        begunAnew
+    }
     val settings = record.eligibility.settings
     if (!record.differs(settings, institutions, complete)) return record
     val known = record.cursor ?: record.eligibility.readFrom(null)
@@ -120,6 +129,19 @@ internal fun ProcessingRecord.reconciled(
 }
 
 /**
+ * Every source that is on gets an open boundary that ends its span and one that begins the next, both at
+ * the cursor or else the first start.
+ */
+private fun ProcessingRecord.restarted(institutions: Collection<Institution>, complete: Boolean): ProcessingRecord {
+    val at = cursor ?: eligibility.readFrom(null)
+    if (at == null || eligibility.openSources.isEmpty()) return this
+    val settings = eligibility.settings
+    val unread = unread(settings, institutions, complete)
+    val ended = eligibility.begin(ProcessingSettings(), institutions, at)
+    return copy(eligibility = ended.begin(settings, institutions, at, unread))
+}
+
+/**
  * [reconciled] with the links as they were [from], then the change to [settings] and the links [to].
  * [last] stands for [now] if that cannot be read.
  */
@@ -130,8 +152,9 @@ internal fun ProcessingRecord.changedTo(
     to: Collection<Institution>,
     now: EventPosition?,
     last: EventPosition?,
+    unmade: Boolean = false,
 ): ProcessingRecord {
-    val repaired = reconciled(from, complete, now)
+    val repaired = reconciled(from, complete, now, unmade)
     // What could not be repaired for want of any position must not pass as switched at the last one.
     val nameless = repaired.cursor == null && repaired.eligibility.readFrom(null) == null &&
         repaired.switchPending(from, complete)
@@ -185,13 +208,17 @@ internal fun ProcessingRecord.enteredLifetime(lifetime: String): ProcessingRecor
     gaps = gaps.filter { it.position.lifetime == lifetime },
 ).pruned()
 
-/** One batch of the search for missed events: those of [linked] apps without a row, up to the reset. */
+/**
+ * One batch of the search for missed events: those of [linked] apps without a row, up to the reset. Without
+ * [complete] not every app is known, so what was missed stays noted when the search is through.
+ */
 internal fun ProcessingRecord.searched(
     seen: List<Seen>,
     end: EventPosition,
     more: Boolean,
     linked: Set<Source>,
     existing: (String) -> Existing,
+    complete: Boolean = true,
 ): Step {
     val search = missed ?: return Step(this)
     val rows = mutableMapOf<String, Judged?>()
@@ -208,7 +235,12 @@ internal fun ProcessingRecord.searched(
         rows[id] = judged(one.event, Decision(uncertain = banks, position = one.position))
     }
     val done = !more || end.seq >= search.until.seq
-    return Step(copy(missed = if (done) null else search.copy(search = end)), rows)
+    val left = when {
+        !done -> search.copy(search = end)
+        complete -> null
+        else -> search.copy(search = null)
+    }
+    return Step(copy(missed = left), rows)
 }
 
 /**

@@ -71,9 +71,12 @@ class SqliteProcessingRepository internal constructor(
             institutions,
             position,
             events.lastKnown(),
+            store.unmadeSwitch,
         )
         if (next != stored.record) {
-            store.completeSwitch(commit, events, store.writeProcessing(commit, stored, next))
+            val written = store.writeProcessing(commit, stored, next)
+            store.unmadeSwitch = false
+            store.completeSwitch(commit, events, written)
         }
     }
 
@@ -82,8 +85,14 @@ class SqliteProcessingRepository internal constructor(
             val stored = read(db) as? StoredProcessing.Stored ?: return@locked true
             val catalog = store.ready()
             val institutions = catalog.catalog.institutions.values
-            val next = stored.record.reconciled(institutions, !catalog.readOnly, events.position())
+            val next = stored.record.reconciled(
+                institutions,
+                !catalog.readOnly,
+                events.position(),
+                store.unmadeSwitch,
+            )
             if (next != stored.record) store.writeProcessing(commit, stored, next)
+            store.unmadeSwitch = false
             !pending(next, catalog)
         }
     }
@@ -118,6 +127,7 @@ class SqliteProcessingRepository internal constructor(
                 now(),
             )
             store.writeProcessing(commit, stored, record)
+            store.unmadeSwitch = false
         }
     }
 
@@ -189,14 +199,15 @@ class SqliteProcessingRepository internal constructor(
             val step = if (read is EventRead.Batch) {
                 val seen = seen(read)
                 val rows = existing(db, seen)
-                val linked = linkedSources(store.ready().catalog.institutions.values)
-                stored.record.searched(seen, read.end, read.more, linked, rows::getValue)
+                val catalog = store.ready()
+                val linked = linkedSources(catalog.catalog.institutions.values)
+                stored.record.searched(seen, read.end, read.more, linked, rows::getValue, !catalog.readOnly)
             } else {
                 // The history was cleared, so there is nothing left to find.
                 Step(stored.record.copy(missed = null))
             }
             write(stored, step)
-            if (step.record.missed == null) Walk.NOTHING else Walk.MORE
+            if (step.record.missed?.search == null) Walk.NOTHING else Walk.MORE
         }
     }
 
@@ -279,7 +290,7 @@ class SqliteProcessingRepository internal constructor(
         (read(db) as? StoredProcessing.Stored)?.record
 
     private fun pending(record: ProcessingRecord, catalog: FinanceState.Ready): Boolean =
-        record.switchPending(catalog.catalog.institutions.values, !catalog.readOnly)
+        store.unmadeSwitch || record.switchPending(catalog.catalog.institutions.values, !catalog.readOnly)
 
     private fun seen(batch: EventRead.Batch): List<Seen> = batch.rows.map { row ->
         val position = EventPosition(batch.end.lifetime, row.seq)

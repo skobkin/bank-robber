@@ -24,6 +24,7 @@ import skobkin.bankrobber.finance.RuleViolation
 import skobkin.bankrobber.finance.Violation
 import skobkin.bankrobber.model.LosslessJson
 import skobkin.bankrobber.processing.changedTo
+import skobkin.bankrobber.processing.linkedSources
 import java.io.File
 import javax.crypto.AEADBadTagException
 
@@ -83,6 +84,10 @@ class SqliteFinanceRepository internal constructor(
         } catch (e: KeystoreUnavailableException) {
             throw e
         } catch (_: Exception) {
+            // Noted before the commit: whether a failed one arrived is not known.
+            if (linkedSources(old.institutions.values) != linkedSources(new.institutions.values)) {
+                store.unmadeSwitch = true
+            }
             return null
         }
         val stored = found as? StoredProcessing.Stored ?: return null
@@ -95,6 +100,7 @@ class SqliteFinanceRepository internal constructor(
             // Read here, directly before the commit.
             events?.position(),
             events?.lastKnown(),
+            store.unmadeSwitch,
         )
         if (next == stored.record) return null
         val switched = StoredProcessing.Stored(stored.revision + 1, next)
@@ -197,7 +203,10 @@ class SqliteFinanceRepository internal constructor(
             write(db, old, new, changes)
             switch?.let { db.putRecord(it.values) }
         }
-        switch?.let { store.publishProcessing(db, it.stored) }
+        switch?.let {
+            store.unmadeSwitch = false
+            store.publishProcessing(db, it.stored)
+        }
         return switch?.stored
     }
 

@@ -266,7 +266,8 @@ class ProcessingRecordTest {
             at(13),
             more = true,
             linkedSources(banks),
-        ) { if (it == id(10)) Existing.DECIDED else Existing.NONE }
+            { if (it == id(10)) Existing.DECIDED else Existing.NONE },
+        )
         assertEquals(setOf(id(8), id(11), id(12)), step.rows.keys)
         assertEquals(DecisionState.UNCERTAIN, step.rows.getValue(id(8))!!.state)
         assertFalse("proves nothing to a later reset", step.rows.getValue(id(8))!!.decision.byWalk)
@@ -381,5 +382,50 @@ class ProcessingRecordTest {
         assertEquals(mapOf<String, Judged?>(id(11) to null), step.rows)
         assertTrue(step.record.gaps.isEmpty())
         assertTrue(gap.repaired(at(11), id(11), null, emptySet()) { Existing.DECIDED }.rows.isEmpty())
+    }
+
+    // A change of the catalog that was stored without its switch
+
+    private fun ProcessingRecord.stateOf(seq: Long) =
+        walked(listOf(seen(event(seq), seq)), at(seq), none).rows[id(seq)]?.state
+
+    @Test
+    fun afterAnUnmadeSwitchWhatFollowedTheCursorIsUncertainAlsoForABankThatLooksUnchanged() {
+        val record = started().reconciled(banks, true, at(20), unmade = true)
+        assertFalse(record.switchPending(banks, true))
+        assertEquals(DecisionState.UNCERTAIN, record.stateOf(11))
+        assertEquals(DecisionState.UNCERTAIN, record.stateOf(20))
+        assertEquals(DecisionState.WAITING, record.stateOf(21))
+    }
+
+    @Test
+    fun anUnmadeSwitchIsRepairedAlsoBeforeAPositionCanBeRead() {
+        val record = started().reconciled(banks, true, null, unmade = true)
+        assertTrue(record.switchPending(banks, true))
+        val later = record.reconciled(banks, true, at(20))
+        assertEquals(DecisionState.UNCERTAIN, later.stateOf(11))
+        assertEquals(DecisionState.WAITING, later.stateOf(21))
+    }
+
+    @Test
+    fun anUnmadeSwitchCountsFromTheFirstStartWithoutACursor() {
+        val record = started().copy(cursor = null).reconciled(banks, true, at(20), unmade = true)
+        assertEquals(DecisionState.UNCERTAIN, record.stateOf(11))
+        assertEquals(DecisionState.WAITING, record.stateOf(21))
+    }
+
+    @Test
+    fun anUnmadeSwitchTurnsNothingOn() {
+        val off = started().switched(ProcessingSettings(), banks, true, at(12))
+        val record = off.copy(eligibility = off.eligibility.complete(at(12)))
+        assertEquals(record, record.reconciled(banks, true, at(20), unmade = true))
+    }
+
+    @Test
+    fun aSearchThatCouldNotSeeEveryBankKeepsSayingThatSomeAreMissed() {
+        val record = ProcessingRecord(missed = Missed(at(8), at(0)))
+        val step = record.searched(listOf(seen(event(8), 8)), at(8), false, linkedSources(banks), none, false)
+        assertEquals(Missed(at(8)), step.record.missed)
+        assertEquals(setOf(id(8)), step.rows.keys)
     }
 }
