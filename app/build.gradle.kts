@@ -38,6 +38,7 @@ android {
     sourceSets {
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+        getByName("androidTest").resources.directories.add("src/test/resources")
     }
 
     compileOptions {
