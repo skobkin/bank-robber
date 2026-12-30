@@ -3,7 +3,6 @@ package skobkin.bankrobber.storage
 import android.content.ContentValues
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.finance.FinanceCatalog
@@ -217,46 +216,18 @@ class SqliteTransactionRepository internal constructor(
 
     private suspend fun <T> reading(block: suspend (SQLiteDatabase) -> T): T = store.locked {
         store.ready()
-        outageOnKeyFailure { block(store.database()) }
+        store.outageOnKeyFailure { block(store.database()) }
     }
 
     private suspend fun <T> changing(block: suspend (SQLiteDatabase, FinanceCatalog) -> T): T = store.locked {
         val current = store.ready()
         if (current.readOnly) throw ReadOnlyCatalogException()
-        outageOnKeyFailure { block(store.database(), current.catalog) }
+        store.outageOnKeyFailure { block(store.database(), current.catalog) }
     }
 
-    /** A key that fails says nothing about any record, so the whole store is looked at again. */
-    private suspend fun <T> outageOnKeyFailure(block: suspend () -> T): T = try {
-        block()
-    } catch (e: KeyLostException) {
-        store.recheck()
-        throw e
-    } catch (e: KeystoreUnavailableException) {
-        store.recheck()
-        throw e
-    }
-
-    /**
-     * Runs one change in a transaction of the database. A commit that failed may still have reached the
-     * disk: then [arrived], asked after everything was read again, makes the change a success.
-     */
+    /** Runs one change in a transaction of the database; see [FinanceStore.committed]. */
     private suspend fun write(db: SQLiteDatabase, arrived: suspend (SQLiteDatabase) -> Boolean, block: () -> Unit) {
-        try {
-            commit(db, block)
-        } catch (e: Exception) {
-            store.reload()
-            val saved = try {
-                arrived(store.database())
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                false
-            }
-            if (!saved) throw e
-            return
-        }
-        store.changed()
+        if (store.committed(db, commit, arrived, block)) store.changed()
     }
 
     private suspend fun save(db: SQLiteDatabase, catalog: FinanceCatalog, edit: TransactionEdit): StoredTransaction {

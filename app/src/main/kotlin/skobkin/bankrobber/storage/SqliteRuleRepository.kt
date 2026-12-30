@@ -3,7 +3,6 @@ package skobkin.bankrobber.storage
 import android.content.ContentValues
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import skobkin.bankrobber.finance.InstitutionId
@@ -99,7 +98,7 @@ class SqliteRuleRepository internal constructor(
             throw RuleGoneException()
         }
         // A failure of the key says nothing about the row, so it is thrown and nothing is deleted.
-        if (outageOnKeyFailure { store.readRule(db, row) }.rule != null) {
+        if (store.outageOnKeyFailure { store.readRule(db, row) }.rule != null) {
             store.reload()
             throw StaleRuleException()
         }
@@ -168,7 +167,7 @@ class SqliteRuleRepository internal constructor(
             put("revision", stored.revision)
         }
         val json = LosslessJson.encode(Rule.serializer(), rule).toByteArray(Charsets.UTF_8)
-        outageOnKeyFailure {
+        store.outageOnKeyFailure {
             store.seal(db) { cipher ->
                 values.put("payload", keystore { cipher.encrypt(json, RecordPurpose.RULE, id) })
             }
@@ -202,32 +201,7 @@ class SqliteRuleRepository internal constructor(
         arrived: (SQLiteDatabase) -> Boolean,
         block: () -> Unit,
     ) {
-        try {
-            commit(db, block)
-        } catch (e: Exception) {
-            store.reload()
-            val saved = try {
-                arrived(store.database())
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                false
-            }
-            if (!saved) throw e
-            return
-        }
-        store.publish(next)
-    }
-
-    /** A key that fails says nothing about any record, so the whole store is looked at again. */
-    private suspend fun <T> outageOnKeyFailure(block: suspend () -> T): T = try {
-        block()
-    } catch (e: KeyLostException) {
-        store.recheck()
-        throw e
-    } catch (e: KeystoreUnavailableException) {
-        store.recheck()
-        throw e
+        if (store.committed(db, commit, { arrived(it) }, block)) store.publish(next)
     }
 
     private fun rowId(db: SQLiteDatabase, id: RuleId): Long? =

@@ -115,6 +115,45 @@ internal class FinanceStore(
     }
 
     /**
+     * Runs [write] through [commit]. A commit that failed may still have reached the disk: then
+     * [arrived], asked after everything was read again, makes it a success. False in that case, because
+     * what was read again is already published.
+     */
+    suspend fun committed(
+        db: SQLiteDatabase,
+        commit: (SQLiteDatabase, () -> Unit) -> Unit,
+        arrived: suspend (SQLiteDatabase) -> Boolean,
+        write: () -> Unit,
+    ): Boolean {
+        try {
+            commit(db, write)
+        } catch (e: Exception) {
+            reload()
+            val saved = try {
+                arrived(database())
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                false
+            }
+            if (!saved) throw e
+            return false
+        }
+        return true
+    }
+
+    /** A key that fails says nothing about any record, so the whole store is looked at again. */
+    suspend fun <T> outageOnKeyFailure(block: suspend () -> T): T = try {
+        block()
+    } catch (e: KeyLostException) {
+        recheck()
+        throw e
+    } catch (e: KeystoreUnavailableException) {
+        recheck()
+        throw e
+    }
+
+    /**
      * Runs a change. A commit that failed may have reached the disk, so after a failure only the disk
      * knows the state, and everything is read again. A change that a rule forbids was never begun.
      */
