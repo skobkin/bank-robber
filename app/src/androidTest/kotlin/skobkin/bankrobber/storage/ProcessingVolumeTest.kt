@@ -209,6 +209,7 @@ internal class ProcessingVolumeTest : ProcessingTestBase() {
         val left = count("event_decisions", "state = 'WAITING'")
         assertTrue("the restarts found work left", left > 0)
         val failed = faults.keys.count { it <= commits }
+        assertTrue("commits failed in every round", failed >= 18)
         faults.clear()
 
         val last = Running(open)
@@ -228,7 +229,7 @@ internal class ProcessingVolumeTest : ProcessingTestBase() {
         val running = Running(open)
         running.drain()
 
-        // Idle: the processor rests before each one. The first opens the history and its key.
+        // Idle: the processor rests before each one.
         val idle = mutableListOf<Long>()
         val first = List(101) { purchase(it + 1) }
         for ((index, event) in first.withIndex()) {
@@ -236,7 +237,7 @@ internal class ProcessingVolumeTest : ProcessingTestBase() {
             open.events.append(event)
             running.processor.signal()
             val took = System.nanoTime() - start
-            if (index == 0) log("first capture of the process: ${ms(took)} ms") else idle += took
+            if (index == 0) log("first capture after the start: ${ms(took)} ms") else idle += took
             running.drain()
         }
         distribution("capture, processor at rest", idle)
@@ -427,7 +428,10 @@ internal class ProcessingVolumeTest : ProcessingTestBase() {
         keys.failing = 0
     }
 
-    /** The three screens that would be open, with what each of them reads counted and timed. */
+    /**
+     * The three screens that would be open, with what each of them reads counted and timed. What the rows in
+     * view read besides, as the list shows them, is not in it.
+     */
     private inner class Screens(private val open: Open) {
         private val list = Load("transaction list")
         private val dashboard = Load("dashboard")
