@@ -123,6 +123,8 @@ class RuleCheckViewModel(
     private val proposals: Proposals,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val processing: ProcessingRepository? = null,
+    // A screen passes the saved one; an empty one serves where nothing is restored.
+    @Suppress("VisibleForTests")
     private val saved: SavedStateHandle = SavedStateHandle(),
 ) : FinanceViewModel(finance) {
     var check: CheckState by mutableStateOf(CheckState.Loading)
