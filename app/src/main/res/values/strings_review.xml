@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Needs review -->
+    <string name="review_waiting_title">Waiting for your decision</string>
+    <string name="review_transactions_title">Transactions to review</string>
+    <string name="review_count">\u0020\u00b7 %1$d to review</string>
+    <string name="review_items_failed">What waits for your decision could not be loaded.</string>
+    <string name="review_item_unreadable">What was noted about this notification cannot be read.</string>
+    <string name="review_item_event_deleted">The notification was deleted.</string>
+    <string name="review_item_event_unreadable">The notification cannot be read.</string>
+    <string name="review_item_event_unavailable">The notification cannot be shown right now.</string>
+    <plurals name="review_item_alerts">
+        <item quantity="one">%1$d notification</item>
+        <item quantity="other">%1$d notifications</item>
+    </plurals>
+
+    <!-- Why something waits -->
+    <string name="review_reason_update">May update an earlier notification</string>
+    <string name="review_reason_counterpart">May be a transfer that is already recorded</string>
+    <string name="review_reason_refused">It could not be saved as it was read</string>
+    <string name="review_reason_missing">Something is missing or does not fit</string>
+    <string name="review_reason_additional">Possible additional amount</string>
+    <string name="review_reason_several">More than one amount could belong here</string>
+    <string name="review_reason_amount">The amount is not clear</string>
+    <string name="review_reason_currency">The currency is not clear</string>
+    <string name="review_reason_name">The account, card or name is not clear</string>
+    <string name="review_reason_rules">The rules disagree</string>
+    <string name="review_reason_rule">A rule needs a change</string>
+    <string name="review_reason_other">The rules could not settle everything</string>
+
+    <!-- The check of an item -->
+    <string name="review_title_uncertain">Recorded around a switch</string>
+    <string name="review_noted_title">When it was recorded</string>
+    <string name="review_today_title">With your rules now</string>
+    <string name="review_differs">The rules give another result now than when this was recorded.</string>
+    <string name="review_uncertain_why">It was recorded while processing was being switched, so it was not prepared by itself.</string>
+    <string name="review_event_unreadable_item">It still waits for your decision. Try again, or dismiss it.</string>
+    <string name="review_decision_unreadable">What background processing noted about this notification cannot be read.</string>
+    <string name="review_mark_handled">Mark as handled</string>
+    <string name="review_mark_handled_title">Mark as handled?</string>
+    <string name="review_mark_handled_body">Background processing will not ask about this notification again. No transaction is created or changed.</string>
+    <string name="review_alerts_title">Notifications, oldest first</string>
+    <string name="review_alert_number">Notification %1$d of %2$d, %3$s</string>
+    <string name="review_alert_changed">Changed: %1$s</string>
+    <string name="review_alert_selected">Create from this one</string>
+    <string name="review_alert_linked">Linked to: %1$s</string>
+    <string name="review_earlier_unknown">It may update an earlier notification that is not known any more.</string>
+    <string name="review_targets_title">Existing transactions</string>
+    <string name="review_targets_none">No matching transaction was found.</string>
+    <string name="review_targets_more">There are more than can be shown here. Choose with “Link to an existing one”.</string>
+    <string name="review_link">Link as evidence</string>
+    <string name="review_link_note">No value of the transaction changes.</string>
+    <plurals name="review_link_all">
+        <item quantity="one">Links the notification shown. No value of the transaction changes.</item>
+        <item quantity="other">Links all %1$d open notifications shown. No value of the transaction changes.</item>
+    </plurals>
+    <string name="review_link_existing">Link to an existing one</string>
+    <string name="review_pick_title">Choose a transaction</string>
+    <string name="review_create_separately">Create separately</string>
+    <string name="review_edit_rule">Edit rule %1$s</string>
+    <string name="review_dismiss">Dismiss</string>
+    <string name="review_dismiss_note">Dismiss closes this item without a transaction. The notifications stay in the history.</string>
+    <string name="review_changed">Something changed since this was shown, so nothing was done. Look at it, then tap again.</string>
+    <string name="review_failed">That did not work. Nothing was changed.</string>
+
+    <!-- What became of a notification -->
+    <string name="review_done_prepared">Background processing prepared a transaction from it.</string>
+    <string name="review_done_owner">You saved or linked it.</string>
+    <string name="review_done_handled">It was marked as handled.</string>
+    <string name="review_done_dismissed">It was dismissed.</string>
+    <string name="review_done_manual">It was left for manual use.</string>
+    <string name="review_done_bank_off">Its bank was off when it was recorded.</string>
+    <string name="review_done_source_removed">Its app was not linked to the bank any more.</string>
+    <string name="review_done_excluded">A rule excludes it.</string>
+    <string name="review_done_no_purchase">It only records a removal or sums up a group.</string>
+
+    <!-- Recorded around a switch -->
+    <string name="review_uncertain_intro">These notifications were recorded while processing was being switched on or off, so none of them was prepared by itself.</string>
+    <string name="review_uncertain_empty">Nothing is left here.</string>
+    <string name="review_uncertain_leave">Leave all for manual use</string>
+    <string name="review_uncertain_leave_title">Leave all for manual use?</string>
+    <plurals name="review_uncertain_leave_body">
+        <item quantity="one">%1$d notification is taken off this list. It stays in the history, and no transaction is created.</item>
+        <item quantity="other">%1$d notifications are taken off this list. They stay in the history, and no transaction is created.</item>
+    </plurals>
+    <string name="review_uncertain_more">Show more</string>
+    <string name="review_uncertain_failed">The list could not be loaded.</string>
+
+    <!-- Prepared transactions -->
+    <string name="review_prepared">Prepared from a notification</string>
+    <string name="review_prepared_source">From %1$s, %2$s</string>
+    <string name="review_prepared_source_deleted">The notification it was prepared from was deleted. The transaction is complete as it is.</string>
+    <string name="review_prepared_source_unreadable">The notification it was prepared from cannot be read.</string>
+    <string name="review_prepared_source_unavailable">The notification it was prepared from cannot be shown right now.</string>
+    <string name="review_default">%1$s from the rule’s default</string>
+</resources>
