@@ -38,8 +38,8 @@ import skobkin.bankrobber.ui.dashboard.DashboardViewModel
 class ProcessingScreenTest : ProcessingUiTestBase() {
     private companion object {
         const val NOTHING_LINKED = "Nothing that is set to prepare has a linked app. Link the app or restore the " +
-            "institution before pressing Process pending now: the button ends what waits for an app that is not " +
-            "linked."
+            "institution before pressing Process pending now."
+        const val BUTTON_ENDS = "Process pending now ends what belongs to an app that is no longer linked."
     }
 
     /**
@@ -332,6 +332,7 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
 
     private fun assertSaysToLinkFirst() {
         await(hasText(NOTHING_LINKED))
+        await(hasText(BUTTON_ENDS))
         rule.onNode(hasText("processing is off", substring = true)).assertDoesNotExist()
         rule.onNode(hasText("Turn it on", substring = true)).assertDoesNotExist()
     }
@@ -365,5 +366,30 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
         assertSaysToLinkFirst()
         await(hasText("Turn Pause all off before pressing it, too."))
         rule.onNode(hasText("It waits because", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun theButtonAlwaysSaysWhatItEnds() {
+        seedBank()
+        val processing = FixedProcessing(ProcessingState.Ready())
+        showScreen(processing)
+        await(hasText("Process pending now"))
+        rule.onNode(hasText(BUTTON_ENDS)).assertDoesNotExist()
+
+        // Another institution is on, all are off, or only problems are left.
+        val on = ProcessingSettings(default = ProcessingMode.PREPARE)
+        val waiting = mapOf(DecisionState.WAITING to 1)
+        val states = listOf(
+            ProcessingState.Ready(on, counts = waiting),
+            ProcessingState.Ready(on.copy(paused = true), counts = waiting),
+            ProcessingState.Ready(counts = waiting),
+            ProcessingState.Ready(on, counts = mapOf(DecisionState.PROBLEM to 1)),
+        )
+        for (state in states) {
+            processing.state.value = ProcessingState.Ready()
+            awaitGone(hasText(BUTTON_ENDS))
+            processing.state.value = state
+            await(hasText(BUTTON_ENDS))
+        }
     }
 }

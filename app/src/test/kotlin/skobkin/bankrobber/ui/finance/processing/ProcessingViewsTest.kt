@@ -101,14 +101,17 @@ class ProcessingViewsTest {
     fun whatIsSetToPrepareMayHaveNoLinkedApp() {
         val overridden = ProcessingSettings(institutions = mapOf(other to ProcessingMode.PREPARE))
         // Unlinked, archived, deleted, and nothing added yet.
+        assertTrue(overridden.lacksApps(catalog(institution(app = null))))
         assertTrue(on.lacksApps(catalog(institution(app = null))))
         assertTrue(on.lacksApps(catalog(institution(archived = true))))
-        assertTrue(overridden.lacksApps(catalog(institution())))
         assertTrue(on.lacksApps(catalog()))
         assertTrue(on.copy(paused = true).lacksApps(catalog(institution(app = null))))
         // What is linked but turned off is off, and what is on lacks nothing.
         val allOff = on.copy(institutions = mapOf(bank to ProcessingMode.OFF))
         assertFalse(allOff.lacksApps(catalog(institution())))
+        // Also beside an archived one that inherits the default, or a forgotten override of a deleted one.
+        assertFalse(allOff.lacksApps(catalog(institution(), institution(other, archived = true))))
+        assertFalse(overridden.lacksApps(catalog(institution())))
         assertFalse(ProcessingSettings().lacksApps(catalog(institution(app = null))))
         assertFalse(on.lacksApps(catalog(institution())))
         // What cannot be read may have the app.

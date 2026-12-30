@@ -350,6 +350,7 @@ private fun Work(
     if (processor.retryUnavailable) {
         Text(stringResource(R.string.processing_retry_unavailable), inset, color = MaterialTheme.colorScheme.error)
     }
+    if (waiting > 0 || state.problems > 0) Text(stringResource(R.string.processing_button_ends), inset)
     Button(onClick = model::processPending, enabled = !model.busy, modifier = inset) {
         Text(stringResource(R.string.processing_process))
     }

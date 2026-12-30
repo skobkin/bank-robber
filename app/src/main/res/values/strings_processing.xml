@@ -79,7 +79,8 @@
         <item quantity="other">They wait because processing is off. Turn it on, then press Process pending now.</item>
     </plurals>
     <string name="processing_waits_button">What waited while processing was off or paused continues only when you press Process pending now. What waits for an institution that is off needs it turned on first.</string>
-    <string name="processing_waits_unlinked">Nothing that is set to prepare has a linked app. Link the app or restore the institution before pressing Process pending now: the button ends what waits for an app that is not linked.</string>
+    <string name="processing_waits_unlinked">Nothing that is set to prepare has a linked app. Link the app or restore the institution before pressing Process pending now.</string>
+    <string name="processing_button_ends">Process pending now ends what belongs to an app that is no longer linked.</string>
     <string name="processing_waits_unlinked_paused">Turn Pause all off before pressing it, too.</string>
     <string name="processing_retry_unavailable">Background retry is unavailable. Processing goes on only while the app is running.</string>
     <string name="processing_process">Process pending now</string>

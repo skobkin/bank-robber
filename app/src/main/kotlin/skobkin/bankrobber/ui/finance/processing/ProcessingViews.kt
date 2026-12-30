@@ -64,12 +64,13 @@ internal fun ProcessingSettings.isOn(finance: FinanceState): Boolean {
 
 /**
  * Whether preparing is asked for, but none of what it is asked for has a linked app: unlinked, archived,
- * deleted or not added yet. Institutions that are all turned off are simply off.
+ * deleted or not added yet. With a linked institution, that one is turned off, and turning it on helps.
  */
 internal fun ProcessingSettings.lacksApps(finance: FinanceState): Boolean {
     if (isOn(finance)) return false
     // Not on although an override or the default asks to prepare, so the catalog is wholly known.
     val catalog = (finance as? FinanceState.Ready)?.takeUnless { it.readOnly }?.catalog ?: return false
+    if (catalog.institutions.values.any { !it.archived && it.packages.isNotEmpty() }) return false
     val inherited = default == ProcessingMode.PREPARE &&
         (catalog.institutions.isEmpty() || catalog.institutions.keys.any { it !in institutions })
     return inherited || ProcessingMode.PREPARE in institutions.values
