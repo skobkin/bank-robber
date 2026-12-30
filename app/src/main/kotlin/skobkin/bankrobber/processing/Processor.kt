@@ -1,0 +1,442 @@
+package skobkin.bankrobber.processing
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import skobkin.bankrobber.finance.FinanceCatalog
+import skobkin.bankrobber.finance.rules.CompiledRules
+import skobkin.bankrobber.finance.rules.Evaluation
+import skobkin.bankrobber.finance.rules.Outcome
+import skobkin.bankrobber.finance.rules.evaluate
+import skobkin.bankrobber.finance.transactions.LookupSource
+import skobkin.bankrobber.finance.transactions.LookupState
+import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.storage.Committed
+import skobkin.bankrobber.storage.EvaluationInputs
+import skobkin.bankrobber.storage.EventLookup
+import skobkin.bankrobber.storage.EventRepository
+import skobkin.bankrobber.storage.FinanceRepository
+import skobkin.bankrobber.storage.FinanceState
+import skobkin.bankrobber.storage.OptIn
+import skobkin.bankrobber.storage.ProcessingRepository
+import skobkin.bankrobber.storage.ProcessingState
+import skobkin.bankrobber.storage.RuleRepository
+import skobkin.bankrobber.storage.RulesState
+import skobkin.bankrobber.storage.StorageProblem
+import skobkin.bankrobber.storage.Walk
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+typealias Evaluator = (CapturedEvent, CompiledRules, FinanceCatalog, Boolean, LookupState, () -> Unit) -> Evaluation
+
+/** What a screen shows of the processor; counts come from [ProcessingState]. */
+data class ProcessorState(val running: Boolean = false, val retryUnavailable: Boolean = false)
+
+/** How long after a temporary failure it is tried again in the process, before it is left to the job. */
+private val RETRY_DELAYS = longArrayOf(5_000, 30_000)
+
+private const val BATCH = 16
+private const val EVALUATIONS_AGAIN = 3
+
+/** Repairs of a switch in one run; a walk that keeps asking for one gets nowhere. */
+private const val SWITCH_REPAIRS = 3
+
+// What woke the processor.
+private const val SIGNAL = 1
+private const val RECOVERY = 2
+private const val JOB = 4
+private const val CHANGE = 8
+private const val RETRY = 16
+
+/** What is a reason to load a store again that could not be used: all but a change, which a load is too. */
+private const val RELOADS = SIGNAL or RECOVERY or JOB or RETRY
+
+/**
+ * The only one that drives the walk over new events, their evaluation and the commit of each decision. One
+ * consumer in [scope], which must live as long as the process, takes the signals one run at a time.
+ *
+ * While background processing was never set up, finance.db is neither created nor opened here.
+ */
+class Processor(
+    private val processing: ProcessingRepository,
+    private val events: EventRepository,
+    private val finance: FinanceRepository,
+    private val rules: RuleRepository,
+    private val lookups: LookupSource,
+    /** Rises with every write of the finance store, also with those of the processor. */
+    private val changes: StateFlow<Long>,
+    private val optIn: suspend () -> OptIn,
+    private val gate: JobGate,
+    private val scope: CoroutineScope,
+    private val evaluator: Evaluator = ::evaluate,
+) : JobWork {
+    private val wakes = Channel<Unit>(Channel.CONFLATED)
+    private val causes = AtomicInteger()
+    private val running = MutableStateFlow(false)
+
+    val state: StateFlow<ProcessorState> = combine(running, gate.retryUnavailable, ::ProcessorState)
+        .stateIn(scope, SharingStarted.Eagerly, ProcessorState())
+
+    /** What need not be asked again until the next switch. Null if nothing is known. */
+    private enum class Known { SET_UP, IDLE }
+
+    private var known: Known? = null
+    private var switches = 0
+    private val sweepDue = AtomicBoolean(true)
+
+    /** The job was stopped and was the only reason to go on. */
+    @Volatile
+    private var stopped = false
+
+    // [wanted] and [atRest] go together with the causes, under the lock of this processor.
+
+    /** There was a signal since the processor came to rest, so the job is not the only reason to run. */
+    private var wanted = false
+
+    /** Nothing is left: the last run ended well and no other began. */
+    private var atRest = false
+
+    /** The [changes] up to here were seen by a walk. */
+    @Volatile
+    private var seen = 0L
+
+    private var compiled: Pair<RulesState.Ready, CompiledRules>? = null
+
+    private class Run {
+        var failed = false
+        var progressed = false
+
+        /** The stores cannot be used, so no further event is tried. */
+        var unusable = false
+
+        /** Events that were tried and stay as they are. */
+        val held = mutableSetOf<String>()
+    }
+
+    private class Stopped : RuntimeException()
+
+    init {
+        gate.work = this
+        watch(finance.state, { it is FinanceState.Loading }) { switched() }
+        watch(rules.state, { it is RulesState.Loading }) { signal() }
+        watch(lookups.state, { false }) { signal() }
+        // The owner's work on one event can free another. The state tells whether the store is usable.
+        scope.launch {
+            changes.drop(1).collect { if (it > seen && finance.state.value is FinanceState.Ready) wake(CHANGE) }
+        }
+        scope.launch { consume() }
+    }
+
+    /** A notification was saved, or the owner changed or asked for something. Never throws or waits. */
+    @Synchronized
+    fun signal() {
+        atRest = false
+        wanted = true
+        stopped = false
+        wake(SIGNAL)
+    }
+
+    /** The look for left work when the process starts or the listener connects. */
+    @Synchronized
+    fun recover() {
+        atRest = false
+        stopped = false
+        wake(RECOVERY)
+    }
+
+    /** As [signal], after something that can switch banks on or off, or set processing up or back. */
+    fun switched() {
+        forget()
+        signal()
+    }
+
+    /** As [signal], after events were deleted. */
+    fun deleted() {
+        sweepDue.set(true)
+        switched()
+    }
+
+    /** The owner opened the app or asked for the work: the job's count of fruitless runs starts anew. */
+    fun opened() {
+        gate.reset()
+        signal()
+    }
+
+    @Synchronized
+    override fun jobStarted() {
+        atRest = false
+        stopped = false
+        wake(JOB)
+    }
+
+    @Synchronized
+    override fun jobStopped(): Boolean {
+        if (!wanted) stopped = true
+        return !atRest
+    }
+
+    private fun wake(cause: Int) {
+        causes.getAndUpdate { it or cause }
+        wakes.trySend(Unit)
+    }
+
+    @Synchronized
+    private fun forget() {
+        switches++
+        known = null
+    }
+
+    @Synchronized
+    private fun remember(what: Known, at: Int) {
+        if (switches == at) known = what
+    }
+
+    /** Signals every change of [flow], but not the first opening of the storage. */
+    private fun <T> watch(flow: StateFlow<T>, loading: (T) -> Boolean, changed: () -> Unit) {
+        var previous = flow.value
+        scope.launch {
+            flow.collect {
+                if (it != previous && !loading(previous)) changed()
+                previous = it
+            }
+        }
+    }
+
+    private suspend fun consume() {
+        var progressed = false
+        for (wake in wakes) {
+            var causes = causes.getAndSet(0)
+            if (!due(causes)) continue
+            busy()
+            running.value = true
+            var fresh = causes
+            var attempt = 0
+            var run: Run
+            while (true) {
+                run = round(causes, fresh)
+                progressed = progressed || run.progressed
+                if (!run.failed || stopped || attempt == RETRY_DELAYS.size) break
+                // At once, so that the work is not lost with the process.
+                gate.ensure(recovery = causes and SIGNAL == 0)
+                running.value = false
+                val early = withTimeoutOrNull(RETRY_DELAYS[attempt]) { wakes.receive() }
+                running.value = true
+                if (early == null) attempt++
+                fresh = this.causes.getAndSet(0) or if (early == null) RETRY else 0
+                causes = causes or fresh
+            }
+            if (run.failed && !stopped) gate.ensure(recovery = causes and SIGNAL == 0)
+            running.value = false
+            // With another signal waiting, the work is not at rest yet.
+            if (!rest(clean = !run.failed)) continue
+            if (!stopped) gate.finished(run.failed, progressed)
+            progressed = false
+        }
+    }
+
+    @Synchronized
+    private fun busy() {
+        atRest = false
+    }
+
+    /** Whether there is something to do for [causes]; a change that a walk has seen already is nothing. */
+    private fun due(causes: Int): Boolean = causes != 0 && !(causes == CHANGE && changes.value <= seen)
+
+    @Synchronized
+    private fun rest(clean: Boolean): Boolean {
+        if (due(causes.get())) return false
+        wanted = false
+        atRest = clean && !stopped
+        return true
+    }
+
+    /** Never throws, unless the processor itself is cancelled. */
+    private suspend fun round(causes: Int, fresh: Int): Run {
+        val run = Run()
+        try {
+            run(causes, fresh, run)
+        } catch (e: Throwable) {
+            // A CancellationException that leaked out of a callee must not end the only consumer.
+            currentCoroutineContext().ensureActive()
+            run.failed = !keyLost()
+        }
+        return run
+    }
+
+    private suspend fun run(causes: Int, fresh: Int, run: Run) {
+        if (stopped) return
+        val at: Int
+        val before: Known?
+        synchronized(this) {
+            at = switches
+            before = known
+        }
+        when (before) {
+            Known.IDLE -> return
+            Known.SET_UP -> Unit
+            null -> when (optIn()) {
+                OptIn.NO -> {
+                    remember(Known.IDLE, at)
+                    return
+                }
+                OptIn.UNKNOWN -> {
+                    ensureJob(causes)
+                    run.failed = true
+                    return
+                }
+                OptIn.YES -> remember(Known.SET_UP, at)
+            }
+        }
+        ensureJob(causes)
+        if (!openStore(fresh, run)) return
+        if (processing.state.value == ProcessingState.Damaged) return
+        var repairs = 0
+        while (!stopped && !run.unusable) {
+            val mark = changes.value
+            while (!stopped) {
+                when (processing.walk()) {
+                    Walk.MORE -> run.progressed = true
+                    Walk.NOTHING -> break
+                    Walk.SWITCH_OPEN -> if (++repairs > SWITCH_REPAIRS || !processing.completeSwitch()) {
+                        return fail(run)
+                    }
+                    Walk.UNAVAILABLE -> return fail(run)
+                }
+            }
+            if (stopped) return
+            seen = mark
+            if (sweepDue.getAndSet(false) && !processing.sweep()) {
+                sweepDue.set(true)
+                fail(run)
+            }
+            val found = processing.next(BATCH + run.held.size).filterNot { it in run.held }
+            if (found.isEmpty()) break
+            for (eventId in found) {
+                if (stopped || run.unusable) break
+                decide(eventId, run)
+            }
+        }
+        if (!run.failed && !stopped && allOff()) remember(Known.IDLE, at)
+    }
+
+    /** The job is there before the work, so that a process that dies in it is started again. */
+    private fun ensureJob(causes: Int) {
+        when {
+            causes and SIGNAL != 0 -> gate.ensure()
+            causes and RECOVERY != 0 -> gate.ensure(recovery = true)
+        }
+    }
+
+    private suspend fun openStore(fresh: Int, run: Run): Boolean {
+        processing.open()
+        finance.open()
+        val usable = { finance.state.value is FinanceState.Ready && rules.state.value !is RulesState.Unavailable }
+        if (fresh and RELOADS != 0 && !usable() && !keyLost()) {
+            finance.retry()
+            // Its own reload is nothing new.
+            seen = changes.value
+        }
+        val ready = finance.state.value is FinanceState.Ready && rules.state.value is RulesState.Ready
+        if (!ready) fail(run)
+        return ready
+    }
+
+    private fun fail(run: Run) {
+        // A lost key stays lost, so there is nothing to try again.
+        if (!keyLost()) run.failed = true
+    }
+
+    private fun keyLost(): Boolean =
+        finance.state.value == FinanceState.Unavailable(StorageProblem.KEY_LOST) ||
+            events.status.value.problem == StorageProblem.KEY_LOST
+
+    private suspend fun decide(eventId: String, run: Run) {
+        try {
+            var again = 0
+            while (!stopped) {
+                val inputs = inputs() ?: return unusable(run)
+                val evaluation = evaluation(eventId, inputs) ?: return unusable(run)
+                when (processing.commit(eventId, evaluation, inputs)) {
+                    Committed.EvaluateAgain -> if (++again > EVALUATIONS_AGAIN) break
+                    Committed.Waits -> {
+                        run.held += eventId
+                        return
+                    }
+                    Committed.Failed -> break
+                    Committed.Unavailable -> return unusable(run)
+                    is Committed.Created, is Committed.Decided, Committed.TakenByOwner, Committed.Dropped,
+                    Committed.Handled, Committed.Blocked -> {
+                        run.progressed = true
+                        return
+                    }
+                }
+            }
+            if (stopped) return
+        } catch (_: Stopped) {
+            return
+        } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
+        }
+        run.held += eventId
+        fail(run)
+    }
+
+    private fun unusable(run: Run) {
+        run.unusable = true
+        fail(run)
+    }
+
+    private fun inputs(): EvaluationInputs? {
+        val catalog = finance.state.value as? FinanceState.Ready ?: return null
+        val ready = rules.state.value as? RulesState.Ready ?: return null
+        return EvaluationInputs(catalog, ready, lookups.state.value)
+    }
+
+    /**
+     * What [inputs] make of the event, without any lock. Null if the event history cannot be used. One that
+     * cannot be read, or whose evaluation failed in a way it does not name, is a problem of that event;
+     * one that is gone gets the same, and the commit drops it.
+     */
+    private suspend fun evaluation(eventId: String, inputs: EvaluationInputs): Evaluation? {
+        val event = when (val found = events.find(eventId)) {
+            is EventLookup.Found -> found.event.event
+            EventLookup.Missing, EventLookup.Unreadable -> return Evaluation(Outcome.ERROR)
+            EventLookup.Unavailable -> return null
+        }
+        return try {
+            val catalog = inputs.catalog
+            evaluator(event, compiled(inputs.rules), catalog.catalog, !catalog.readOnly, inputs.lookups) {
+                if (stopped || !scope.isActive) throw Stopped()
+            }
+        } catch (e: Stopped) {
+            throw e
+        } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
+            Evaluation(Outcome.ERROR)
+        }
+    }
+
+    private fun compiled(state: RulesState.Ready): CompiledRules {
+        compiled?.let { (of, rules) -> if (of == state) return rules }
+        val rules = state.rules.map { it.rule }
+        return CompiledRules.of(rules, state.unreadable.map { it.institutionId }).also { compiled = state to it }
+    }
+
+    /** No bank is on and no switch is open, so only a switch can bring work. */
+    private fun allOff(): Boolean {
+        val ready = processing.state.value as? ProcessingState.Ready ?: return false
+        val settings = ready.settings
+        val on = settings.default == ProcessingMode.PREPARE || ProcessingMode.PREPARE in settings.institutions.values
+        return !ready.switching && (settings.paused || !on)
+    }
+}

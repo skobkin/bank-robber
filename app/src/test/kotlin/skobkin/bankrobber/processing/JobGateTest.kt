@@ -300,25 +300,6 @@ class JobGateTest {
         assertEquals(listOf(true), finishes)
     }
 
-    private class FakeJobs : JobPlatform {
-        var listed = false
-        var result = true
-        var failure: Exception? = null
-        var scheduled = 0
-
-        override fun pending(): Boolean {
-            failure?.let { throw it }
-            return listed
-        }
-
-        override fun schedule(): Boolean {
-            failure?.let { throw it }
-            scheduled++
-            if (result) listed = true
-            return result
-        }
-    }
-
     private class FakeWork : JobWork {
         var started = 0
         var stopped = 0
