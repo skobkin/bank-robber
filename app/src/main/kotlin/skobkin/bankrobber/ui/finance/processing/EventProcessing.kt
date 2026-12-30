@@ -19,7 +19,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.rules.RuleId
-import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionLookup
 import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.ProcessingState
@@ -42,7 +41,6 @@ internal fun EventProcessing(eventId: String, container: AppContainer, onRule: (
     val finance by container.finance.state.collectAsStateWithLifecycle()
     val processing by model.processingState.collectAsStateWithLifecycle()
     val rules by container.rules.state.collectAsStateWithLifecycle()
-    val settings = (processing as? ProcessingState.Ready)?.settings ?: ProcessingSettings()
     val lookup = model.decision
     val failed = model.failed
     val line = lookup?.let(::decisionLine)
@@ -69,8 +67,9 @@ internal fun EventProcessing(eventId: String, container: AppContainer, onRule: (
             DecisionLine.Removal -> stringResource(R.string.processing_line_removal)
             DecisionLine.GroupSummary -> stringResource(R.string.processing_line_summary)
             DecisionLine.SourceRemoved -> stringResource(R.string.processing_line_source_removed)
-            is DecisionLine.Waiting -> {
-                if (ready == null) return
+            is DecisionLine.Waiting -> notReadyText(processing) ?: run {
+                val settings = (processing as? ProcessingState.Ready)?.settings
+                if (settings == null || ready == null) return
                 val waiting = waitingFor(line.decision, settings, ready.catalog.institutions, !ready.readOnly)
                 waitingText(waiting, ready.catalog)
             }

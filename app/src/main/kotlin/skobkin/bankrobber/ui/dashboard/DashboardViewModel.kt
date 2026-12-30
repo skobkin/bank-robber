@@ -21,8 +21,11 @@ class DashboardViewModel(val container: AppContainer, private val financeFile: F
     fun checkProcessing() {
         viewModelScope.launch {
             val exists = withContext(Dispatchers.IO) { financeFile.exists() }
-            // The outcome is in the state of processing.
-            if (exists) container.processing.open()
+            // The outcomes are in the states. The catalog says whether anything is on.
+            if (exists) {
+                container.finance.open()
+                container.processing.open()
+            }
             financeData = exists
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -37,7 +38,6 @@ import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.rules.ErrorReason
 import skobkin.bankrobber.finance.rules.RuleId
 import skobkin.bankrobber.processing.DecisionState
-import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionLookup
 import skobkin.bankrobber.storage.EventLookup
 import skobkin.bankrobber.storage.ProcessingState
@@ -90,6 +90,9 @@ fun NotificationListScreen(
                         }
                         if (problems && (!rows.isNullOrEmpty() || withoutId > 0)) {
                             Text(stringResource(R.string.processing_problems_body), inset)
+                            if (settings != null && (settings.paused || !settings.isOn(finance))) {
+                                Text(stringResource(R.string.processing_problems_held), inset)
+                            }
                             TextButton(onClick = model::tryAgain, enabled = !model.busy) {
                                 Text(stringResource(R.string.processing_try_again))
                             }
@@ -135,15 +138,19 @@ fun NotificationListScreen(
                         }
                         when (model.shown) {
                             DecisionState.PROBLEM -> Problem(row, onRule, onRules)
-                            DecisionState.WAITING -> Waiting(row, settings, finance.catalog, !finance.readOnly)
+                            DecisionState.WAITING -> Waiting(row, state, finance.catalog, !finance.readOnly)
                             else -> Unit
                         }
                         FlowRow(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp)) {
                             // What has no other way out: a notification that cannot be opened or decided.
-                            val unreadable = row.decision == DecisionLookup.Unreadable
-                            if (problems || unreadable || model.shown == DecisionState.UNMATCHED && stored == null) {
-                                RowAction(R.string.processing_handle, R.string.processing_handle_named, name, model) {
-                                    asked = row.eventId
+                            val stuck = problems || row.decision == DecisionLookup.Unreadable ||
+                                model.shown == DecisionState.UNMATCHED && stored == null
+                            if (stuck) {
+                                // One that cannot be read just now may be readable later.
+                                if (row.event != EventLookup.Unavailable) {
+                                    RowAction(R.string.processing_handle, R.string.processing_handle_named, name, model) {
+                                        asked = row.eventId
+                                    }
                                 }
                             } else if (model.shown == DecisionState.WAITING) {
                                 RowAction(R.string.processing_leave, R.string.processing_leave_named, name, model) {
@@ -163,6 +170,11 @@ fun NotificationListScreen(
         }
     }
 
+    // A question goes away with its subject, and does not come back with it.
+    LaunchedEffect(state, model.rows) {
+        if (model.rows?.none { it.eventId == asked } == true) asked = null
+        if ((state as? ProcessingState.Ready)?.unreadableWithoutId == 0) askedWithoutId = false
+    }
     model.rows?.find { it.eventId == asked }?.let { row ->
         ConfirmDialog(
             title = stringResource(R.string.processing_handle_title),
@@ -250,12 +262,13 @@ private fun Problem(row: NotificationRow, onRule: (RuleId) -> Unit, onRules: () 
 @Composable
 private fun Waiting(
     row: NotificationRow,
-    settings: ProcessingSettings?,
+    state: ProcessingState,
     catalog: FinanceCatalog,
     complete: Boolean,
 ) {
     val decision = (row.decision as? DecisionLookup.Found)?.decision
-    val text = if (decision == null || settings == null) {
+    val settings = (state as? ProcessingState.Ready)?.settings
+    val text = notReadyText(state) ?: if (decision == null || settings == null) {
         stringResource(R.string.processing_cause_decision)
     } else {
         waitingText(waitingFor(decision, settings, catalog.institutions, complete), catalog)

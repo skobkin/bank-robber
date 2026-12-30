@@ -12,6 +12,7 @@ import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.ProcessingState
 
 /** What the dashboard says of background processing, the most pressing first. */
@@ -27,13 +28,13 @@ internal sealed interface DashboardStatus {
     data object Off : DashboardStatus
 }
 
-internal fun dashboardStatus(state: ProcessingState): DashboardStatus = when (state) {
+internal fun dashboardStatus(state: ProcessingState, finance: FinanceState): DashboardStatus = when (state) {
     ProcessingState.Loading -> DashboardStatus.Loading
     ProcessingState.Damaged -> DashboardStatus.Stopped
     is ProcessingState.Unavailable -> DashboardStatus.Unavailable
     is ProcessingState.Ready -> {
         val waiting = state.counts[DecisionState.WAITING] ?: 0
-        val on = state.settings.anyOn()
+        val on = state.settings.isOn(finance)
         when {
             state.problems > 0 -> DashboardStatus.Problems(state.problems)
             state.settings.paused -> DashboardStatus.Paused
@@ -49,9 +50,17 @@ internal fun dashboardStatus(state: ProcessingState): DashboardStatus = when (st
 internal val ProcessingState.Ready.problems: Int
     get() = (counts[DecisionState.PROBLEM] ?: 0) + unreadableWithoutId
 
-/** Whether the default or some bank asks to prepare, paused or not. */
-internal fun ProcessingSettings.anyOn(): Boolean =
-    default == ProcessingMode.PREPARE || ProcessingMode.PREPARE in institutions.values
+/**
+ * Whether some linked app is prepared for, pause aside. Where the catalog is not wholly known, what the
+ * settings ask for is all there is to go by.
+ */
+internal fun ProcessingSettings.isOn(finance: FinanceState): Boolean {
+    val ready = finance as? FinanceState.Ready
+    if (ready == null || ready.readOnly) {
+        return default == ProcessingMode.PREPARE || ProcessingMode.PREPARE in institutions.values
+    }
+    return copy(paused = false).sources(ready.catalog.institutions.values).isNotEmpty()
+}
 
 /** What the settings of one bank come to. */
 internal enum class Effective { OFF, PREPARES, PAUSED, ARCHIVED }
@@ -156,14 +165,15 @@ internal fun decisionLine(lookup: DecisionLookup): DecisionLine? = when (lookup)
 
 private fun doneLine(decision: Decision): DecisionLine = with(decision) {
     when {
+        // First: what the owner saved by hand keeps the reasons that were noted before.
+        transactionId != null -> DecisionLine.Created
+        result == Decision.OWNER -> DecisionLine.SavedByOwner
         // Marking a problem as handled dismisses its row.
         Decision.DISMISSED in reasons ->
             if (result == Outcome.ERROR.name) DecisionLine.MarkedHandled else DecisionLine.Dismissed
         Decision.LEFT_FOR_MANUAL_USE in reasons -> DecisionLine.LeftForManualUse
         Decision.SOURCE_REMOVED in reasons -> DecisionLine.SourceRemoved
         result == Decision.HANDLED -> DecisionLine.MarkedHandled
-        transactionId != null -> DecisionLine.Created
-        result == Decision.OWNER -> DecisionLine.SavedByOwner
         SkipReason.REMOVAL.name in reasons -> DecisionLine.Removal
         SkipReason.GROUP_SUMMARY.name in reasons -> DecisionLine.GroupSummary
         Decision.BANK_OFF in reasons -> DecisionLine.BankOff

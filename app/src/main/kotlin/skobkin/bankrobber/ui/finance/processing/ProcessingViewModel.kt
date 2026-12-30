@@ -15,6 +15,7 @@ import skobkin.bankrobber.storage.DamagedProcessingException
 import skobkin.bankrobber.storage.EventsUnavailableException
 import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.ProcessingRepository
+import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.ui.finance.FinanceViewModel
 
 /** The settings of background processing and what it is doing. Collection settings are only read. */
@@ -65,6 +66,8 @@ class ProcessingViewModel(
     fun retryProcessing() = attempt(R.string.finance_failed_retry) {
         finance.retry()
         processing.open()
+        // As a retry of the financial data: a problem that is still there makes a failed tap.
+        check(processing.state.value !is ProcessingState.Unavailable)
     }
 
     private fun attempt(

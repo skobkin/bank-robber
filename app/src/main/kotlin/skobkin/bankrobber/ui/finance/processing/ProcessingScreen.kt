@@ -2,11 +2,13 @@ package skobkin.bankrobber.ui.finance.processing
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +55,7 @@ import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.processing.ProcessorState
 import skobkin.bankrobber.settings.AppSettings
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.ui.AttentionCard
 import skobkin.bankrobber.ui.ConfirmDialog
@@ -82,51 +86,63 @@ fun ProcessingScreen(model: ProcessingViewModel, onBack: () -> Unit, links: Proc
 
     Screen(title = stringResource(R.string.processing_title), onBack = onBack) { padding ->
         FinanceContent(model, padding, R.string.processing_read_only_body) { finance ->
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (model.busy) {
-                    val saving = stringResource(R.string.processing_saving)
-                    LinearProgressIndicator(Modifier.fillMaxWidth().semantics { stateDescription = saving })
+            Column(Modifier.fillMaxSize()) {
+                // Above what scrolls and always as high, so that nothing moves when work starts.
+                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    if (model.busy) {
+                        val saving = stringResource(R.string.processing_saving)
+                        LinearProgressIndicator(Modifier.fillMaxSize().semantics { stateDescription = saving })
+                    }
                 }
-                val inset = Modifier.padding(horizontal = 16.dp)
-                when (val current = state) {
-                    ProcessingState.Loading -> CircularProgressIndicator(inset)
-                    is ProcessingState.Unavailable -> AttentionCard(
-                        problemTitle(current.problem),
-                        R.string.processing_unavailable_body,
-                        inset,
-                    ) {
-                        TextButton(onClick = model::retryProcessing, enabled = !model.busy) {
-                            Text(stringResource(R.string.retry))
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val inset = Modifier.padding(horizontal = 16.dp)
+                    when (val current = state) {
+                        ProcessingState.Loading -> CircularProgressIndicator(inset)
+                        is ProcessingState.Unavailable -> AttentionCard(
+                            problemTitle(current.problem),
+                            R.string.processing_unavailable_body,
+                            inset,
+                        ) {
+                            TextButton(onClick = model::retryProcessing, enabled = !model.busy) {
+                                Text(stringResource(R.string.retry))
+                            }
                         }
-                    }
-                    ProcessingState.Damaged -> AttentionCard(
-                        R.string.processing_damaged_title,
-                        R.string.processing_damaged_body,
-                        inset,
-                    ) {
-                        TextButton(onClick = { resetAsked = true }, enabled = !model.busy) {
-                            Text(stringResource(R.string.processing_reset))
+                        ProcessingState.Damaged -> AttentionCard(
+                            R.string.processing_damaged_title,
+                            R.string.processing_damaged_body,
+                            inset,
+                        ) {
+                            TextButton(onClick = { resetAsked = true }, enabled = !model.busy) {
+                                Text(stringResource(R.string.processing_reset))
+                            }
                         }
-                    }
-                    is ProcessingState.Ready -> {
-                        if (current.missed) Missed(model, inset) { ignoreAsked = true }
-                        Default(model, current.settings)
-                        PauseAll(model, current.settings.paused)
-                        HorizontalDivider()
-                        Banks(model, finance.catalog, current.settings, appSettings, links.linkedApps)
-                        HorizontalDivider()
-                        Work(model, current, processor)
-                        HorizontalDivider()
-                        Lists(current, links)
+                        is ProcessingState.Ready -> {
+                            if (current.missed) Missed(model, inset) { ignoreAsked = true }
+                            Default(model, current.settings)
+                            PauseAll(model, current.settings.paused)
+                            HorizontalDivider()
+                            Banks(model, finance.catalog, current.settings, appSettings, links.linkedApps)
+                            HorizontalDivider()
+                            Work(model, finance, current, processor)
+                            HorizontalDivider()
+                            Lists(current, links)
+                        }
                     }
                 }
             }
         }
     }
 
+    // A question goes away with its subject, and does not come back with it.
+    LaunchedEffect(state) {
+        val current = state
+        if (current != ProcessingState.Loading && current != ProcessingState.Damaged) resetAsked = false
+        if (current is ProcessingState.Ready && !current.missed) ignoreAsked = false
+    }
     if (resetAsked && state == ProcessingState.Damaged) {
         ConfirmDialog(
             title = stringResource(R.string.processing_reset_title),
@@ -297,10 +313,16 @@ private fun Bank(
 }
 
 @Composable
-private fun Work(model: ProcessingViewModel, state: ProcessingState.Ready, processor: ProcessorState) {
+private fun Work(
+    model: ProcessingViewModel,
+    finance: FinanceState.Ready,
+    state: ProcessingState.Ready,
+    processor: ProcessorState,
+) {
     val inset = Modifier.padding(horizontal = 16.dp)
     SectionTitle(stringResource(R.string.processing_work_title), inset)
-    val on = state.settings.anyOn() && !state.settings.paused
+    val off = !state.settings.isOn(finance)
+    val on = !off && !state.settings.paused
     if (processor.running) Text(stringResource(R.string.processing_running), inset)
     if (state.switching) {
         val switching = if (on) R.string.processing_switch_starting else R.string.processing_switch_stopping
@@ -313,11 +335,11 @@ private fun Work(model: ProcessingViewModel, state: ProcessingState.Ready, proce
     } else {
         Text(pluralStringResource(R.plurals.processing_waiting_count, waiting, waiting), inset)
         val why = when {
-            state.settings.paused -> R.string.processing_waits_paused
-            !state.settings.anyOn() -> R.string.processing_waits_off
-            else -> R.string.processing_waits_button
+            state.settings.paused -> pluralStringResource(R.plurals.processing_waits_paused, waiting)
+            off -> pluralStringResource(R.plurals.processing_waits_off, waiting)
+            else -> stringResource(R.string.processing_waits_button)
         }
-        Text(stringResource(why), inset)
+        Text(why, inset)
     }
     if (processor.retryUnavailable) {
         Text(stringResource(R.string.processing_retry_unavailable), inset, color = MaterialTheme.colorScheme.error)

@@ -3,6 +3,7 @@ package skobkin.bankrobber.ui.finance.processing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.Institution
 import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.rules.ErrorReason
@@ -12,6 +13,7 @@ import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.FinanceState
 import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.storage.StorageProblem
 
@@ -42,27 +44,30 @@ class ProcessingViewsTest {
         Decision(result = result, reasons = reasons, rules = rules, transactionId = transaction),
     )
 
+    private fun catalog(vararg institutions: Institution, unreadable: Int = 0) =
+        FinanceState.Ready(FinanceCatalog(institutions = institutions.associateBy { it.id }), unreadable = unreadable)
+
+    private fun status(state: ProcessingState, finance: FinanceState = catalog(institution())) =
+        dashboardStatus(state, finance)
+
     @Test
     fun theDashboardNamesTheMostPressingState() {
-        assertEquals(DashboardStatus.Loading, dashboardStatus(ProcessingState.Loading))
-        assertEquals(DashboardStatus.Stopped, dashboardStatus(ProcessingState.Damaged))
-        assertEquals(
-            DashboardStatus.Unavailable,
-            dashboardStatus(ProcessingState.Unavailable(StorageProblem.KEY_LOST)),
-        )
-        assertEquals(DashboardStatus.Off, dashboardStatus(ready()))
-        assertEquals(DashboardStatus.Prepares, dashboardStatus(ready(on)))
+        assertEquals(DashboardStatus.Loading, status(ProcessingState.Loading))
+        assertEquals(DashboardStatus.Stopped, status(ProcessingState.Damaged))
+        assertEquals(DashboardStatus.Unavailable, status(ProcessingState.Unavailable(StorageProblem.KEY_LOST)))
+        assertEquals(DashboardStatus.Off, status(ready()))
+        assertEquals(DashboardStatus.Prepares, status(ready(on)))
         assertEquals(
             DashboardStatus.Prepares,
-            dashboardStatus(ready(ProcessingSettings(institutions = mapOf(bank to ProcessingMode.PREPARE)))),
+            status(ready(ProcessingSettings(institutions = mapOf(bank to ProcessingMode.PREPARE)))),
         )
-        assertEquals(DashboardStatus.Paused, dashboardStatus(ready(on.copy(paused = true))))
-        assertEquals(DashboardStatus.Starting, dashboardStatus(ready(on, switching = true)))
-        assertEquals(DashboardStatus.Off, dashboardStatus(ready(switching = true)))
-        assertEquals(DashboardStatus.Waiting(2), dashboardStatus(ready(counts = arrayOf(DecisionState.WAITING to 2))))
+        assertEquals(DashboardStatus.Paused, status(ready(on.copy(paused = true))))
+        assertEquals(DashboardStatus.Starting, status(ready(on, switching = true)))
+        assertEquals(DashboardStatus.Off, status(ready(switching = true)))
+        assertEquals(DashboardStatus.Waiting(2), status(ready(counts = arrayOf(DecisionState.WAITING to 2))))
         assertEquals(
             DashboardStatus.Problems(3),
-            dashboardStatus(
+            status(
                 ready(
                     on.copy(paused = true),
                     withoutId = 1,
@@ -70,6 +75,24 @@ class ProcessingViewsTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun itIsOnOnlyIfSomeLinkedAppIsPreparedFor() {
+        val overridden = ProcessingSettings(institutions = mapOf(other to ProcessingMode.PREPARE))
+        // The override of an institution that was deleted, or is archived.
+        assertEquals(DashboardStatus.Off, status(ready(overridden)))
+        assertEquals(
+            DashboardStatus.Off,
+            status(ready(overridden), catalog(institution(), institution(other, archived = true))),
+        )
+        val allOff = on.copy(institutions = mapOf(bank to ProcessingMode.OFF))
+        assertEquals(DashboardStatus.Off, status(ready(allOff, switching = true)))
+        assertEquals(DashboardStatus.Off, status(ready(on), catalog(institution(app = null))))
+        assertEquals(DashboardStatus.Off, status(ready(on), catalog()))
+        // What cannot be read may be what is on.
+        assertEquals(DashboardStatus.Prepares, status(ready(overridden), catalog(unreadable = 1)))
+        assertEquals(DashboardStatus.Prepares, status(ready(on), FinanceState.Loading))
     }
 
     @Test
@@ -135,6 +158,10 @@ class ProcessingViewsTest {
         // Another transaction saved by hand does not undo the one that was created.
         assertEquals(DecisionLine.Created, decisionLine(done(Decision.OWNER, transaction = "id")))
         assertEquals(DecisionLine.SavedByOwner, decisionLine(done(Decision.OWNER)))
+        // Saved by hand afterwards: the reasons of before are still noted.
+        for (reason in listOf(Decision.LEFT_FOR_MANUAL_USE, Decision.DISMISSED, Decision.SOURCE_REMOVED)) {
+            assertEquals(DecisionLine.SavedByOwner, decisionLine(done(Decision.OWNER, listOf(reason))))
+        }
         assertEquals(DecisionLine.MarkedHandled, decisionLine(done(Decision.HANDLED)))
         assertEquals(
             DecisionLine.MarkedHandled,

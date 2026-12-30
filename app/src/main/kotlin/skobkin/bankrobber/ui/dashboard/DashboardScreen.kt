@@ -82,6 +82,7 @@ fun DashboardScreen(
     val storage by container.events.status.collectAsStateWithLifecycle()
     val issues by container.issues.issues.collectAsStateWithLifecycle()
     val processing by container.processing.state.collectAsStateWithLifecycle()
+    val finance by container.finance.state.collectAsStateWithLifecycle()
     var settingsFailed by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
@@ -186,7 +187,7 @@ fun DashboardScreen(
             val status = when (model.financeData) {
                 null -> DashboardStatus.Loading
                 false -> DashboardStatus.Off
-                true -> dashboardStatus(processing)
+                true -> dashboardStatus(processing, finance)
             }
             Column(
                 Modifier

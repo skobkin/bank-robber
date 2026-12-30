@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import skobkin.bankrobber.R
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.ui.finance.rules.errorReasonText
 
 @Composable
@@ -61,3 +62,12 @@ internal fun causeText(cause: ProblemCause): String = stringResource(
         ProblemCause.Unknown -> R.string.processing_cause_unknown
     },
 )
+
+/** Said in place of why something waits while processing is not ready; null if it is. */
+@Composable
+internal fun notReadyText(state: ProcessingState): String? = when (state) {
+    ProcessingState.Loading -> stringResource(R.string.loading)
+    ProcessingState.Damaged -> stringResource(R.string.processing_stopped_damaged)
+    is ProcessingState.Unavailable -> stringResource(R.string.processing_stopped_unavailable)
+    is ProcessingState.Ready -> null
+}

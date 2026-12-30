@@ -94,6 +94,12 @@ class NotificationListViewModel(
     }
 
     fun markHandled(row: NotificationRow) = exclusive(R.string.processing_failed_action) {
+        // The question was about what was shown, which another write may have replaced.
+        if (!processing.decision(row.eventId).isStill(row.decision)) {
+            error = R.string.processing_row_changed
+            refresh()
+            return@exclusive
+        }
         // Only what cannot be read is marked; anything else is dismissed.
         val unreadable = row.decision == DecisionLookup.Unreadable ||
             problemCause(row.decision) == ProblemCause.UnreadableEvent
@@ -107,3 +113,10 @@ class NotificationListViewModel(
         processing.leaveWaiting(setOf(eventId))
     }
 }
+
+private fun DecisionLookup.isStill(shown: DecisionLookup): Boolean =
+    if (this is DecisionLookup.Found && shown is DecisionLookup.Found) {
+        state == shown.state && revision == shown.revision
+    } else {
+        this == shown
+    }

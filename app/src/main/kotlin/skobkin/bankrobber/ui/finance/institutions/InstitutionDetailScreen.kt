@@ -269,7 +269,8 @@ private fun InstitutionBody(
 @Composable
 private fun processingText(processing: ProcessingState, institution: Institution): String = when (processing) {
     is ProcessingState.Ready -> effectiveText(effective(processing.settings, institution))
-    else -> dashboardText(dashboardStatus(processing))
+    // The catalog matters only while the state is ready.
+    else -> dashboardText(dashboardStatus(processing, FinanceState.Loading))
 }
 
 /** A few lines of the notes, and all of them on request, so that they do not push the rest away. */
