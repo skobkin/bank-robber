@@ -842,6 +842,19 @@ class DocumentedExamplesTest {
     }
 
     @Test
+    fun aMaskedCardWithACurrencyUnderTheAnything() {
+        val rule = rule("Покупка: {booked}", "{any}\n{merchant}")
+        review("Покупка: 250 ₽, карта *1234 RUB\nSHOP", rule, Reason.ADDITIONAL_AMOUNT)
+    }
+
+    @Test
+    fun anEmojiMarkBeforeOtherSignsAndATime() {
+        val rule = rule("{booked} {any}")
+        for (sign in listOf("=", "(")) complete("12\uFE0F${sign}34 ₽", rule, "34")
+        review("250 ₽\uFE0F 14:05", rule, Reason.MALFORMED_NUMBER)
+    }
+
+    @Test
     fun anAnythingOverAnotherFieldThanTheOneRead() {
         val rule = rule("Pay {booked}").let { rule ->
             val title = Read(setOf(SourceField.TITLE), listOf(Bank.template("Pay {booked}")))

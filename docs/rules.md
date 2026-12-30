@@ -292,6 +292,7 @@ When a result no longer holds, tap **Compare again**.
 | What `{any}` takes is not searched for a second operation, unless it also takes the amount that is read, or stands directly before an amount. | `{booked}. Pay {any}` on `100 ₽. Pay 200 ₽` reads 100. `Topped up by {booked}. Balance {any}` on `Topped up by 500 ₽. Balance 900 ₽. Fee 30 ₽` reads 500 and does not see the fee. Before a word that leads to the amount it is not searched either: `{any}. Итого {booked}` on `540,50 USD в COFFEE. Итого 900 ₽` reads 900. |
 | An amount that the app does not take for money is not noticed under an `{any}` that takes the amount. | `Покупка: {booked}` with `{any}` and `{merchant}` on the next line reads 250 from `Покупка: 250 ₽, fee 30 коп.`, `250 ₽, 30 (₽)` and `250 ₽, 30 zł`. |
 | The `{any}` that runs over another amount is not noticed if the amount was read from another field, also if this one repeats it. | `Pay {booked}` for the title and `{any}` for the message, with the title `Pay 250 ₽` and the message `250 ₽, fee 30 ₽`, reads 250. |
+| The invisible mark (U+FE0F) splits a number unnoticed if a sign other than those above follows it. | `{booked} {any}` on `12<mark>=34 ₽` or `12<mark>(34 ₽` reads 34. |
 | A skipped line is not searched either. | With `Balance` under **Lines to skip**, `Topped up by {booked}` on `Topped up by 500 ₽`, then the line `Balance 900 ₽. Fee 30 ₽`, reads 500. |
 | With an assumed currency, a second amount without a currency is not seen. | `Перевод {booked}` on `Перевод 1 000. Комиссия 30` reads 1000. |
 | A number without cents in a shop or description behind the amount is not looked at. | `{any} {booked} {merchant}` on `Карта 1234 RUB 540 SHOP` reads 1234. |
@@ -324,6 +325,8 @@ When a result no longer holds, tap **Compare again**.
 | One `{any}` takes the amount that is read and a balance on its line. | `Покупка: {booked}` as one pattern and, as another, `{any}` with `{merchant}` on the next line, on `Покупка: 250 ₽. Баланс 5 000 ₽` with a shop below. In the second pattern write what stands before the balance: `Баланс {any}`. |
 | The invisible mark that makes an emoji (U+FE0F) stands between the amount and other digits, with only spaces, separators and one currency between. It is so also with a keycap. | `{booked} at {merchant}` on `Pay 12<mark>34 ₽ at Cafe` and `Pay 12<mark>:34 ₽ at Cafe`, and `Room 1<mark>, {booked}` on `Room 1<mark>, 250 ₽`. |
 | A shop under an `{any}` that takes the amount has a word like a currency beside a number. | `Покупка: {booked}` with `{any}` and `{merchant}` on the next line, on `Покупка: 250 ₽ SHOP 24 TOP` or `250 ₽ BAR 5 ALL` with a shop below. |
+| A masked card with a currency code stands under an `{any}` that takes the amount. | `Покупка: {booked}` with `{any}` and `{merchant}` on the next line, on `Покупка: 250 ₽, карта *1234 RUB` with a shop below. |
+| A currency sign with the invisible mark (U+FE0F) stands between the amount and a time. | `{booked} {any}` on `250 ₽<mark> 14:05`. |
 | A shop directly behind the amount looks like money. | `100 ₽ МИЛЛИОН РОЗ`, `100 ₽ 5 КОПЕЕК` |
 | A shop name has a currency code or word beside a number. | `at SHOP 24 TOP`, `at Кафе Сом 24`, `at Кафе 5 Сом`, `at SHOP TOP 200` |
 | A shop starts with a currency code in brackets. | `250 ₽ (TOP) SHOP` |

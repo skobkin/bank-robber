@@ -211,8 +211,22 @@ class SafetyCasesTest {
     }
 
     @Test
-    fun `the digits of a masked card with a currency are no amount`() {
-        assertComplete(Bank.evaluate("Покупка: 250 ₽, карта *1234 RUB\nSHOP", rule()), "250")
+    fun `the digits of a masked card with a currency ask as an amount does`() {
+        assertKept(Bank.evaluate("Покупка: 250 ₽, карта *1234 RUB\nSHOP", rule()), "250", "1234 RUB")
         assertKept(Bank.evaluate("Покупка: 250 ₽, карта *1234 30 ₽\nSHOP", rule()), "250", "1234 30 ₽")
+    }
+
+    @Test
+    fun `an amount in digits of two chars or behind a mark of a mask asks for review`() {
+        val bold = "\uD835\uDFD1\uD835\uDFCE"
+        for (rest in listOf(
+            ", комиссия $bold ₽", " • 1000 ₽", " •1000 ₽", " • 1500 RUB", " * 1500 ₽", ", fee *1500 ₽",
+        )) {
+            val result = Bank.evaluate("Покупка: 250 ₽$rest\nSHOP", rule())
+
+            assertEquals(rest, Outcome.REVIEW, result.outcome)
+            assertEquals(rest, listOf(Reason.ADDITIONAL_AMOUNT), result.openPoints.map { it.reason })
+            assertEquals(rest, 0, BigDecimal("250").compareTo(result.proposal!!.primary.money.amount))
+        }
     }
 }

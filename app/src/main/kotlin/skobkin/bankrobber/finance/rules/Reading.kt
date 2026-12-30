@@ -414,15 +414,9 @@ internal class Reader(
                     Span(start, minOf(any.end, end))
                 }.toList()
         }
-        return lines.distinct().flatMap { amountsOutside(money, text, it, skipped) }.filterNot { span ->
-            // The currency of a read amount is not that of digits in front of it, as in "22.12 $25".
-            read[span.end - 1] || isMasked(text, span)
-        }
+        // The currency of a read amount is not that of digits in front of it, as in "22.12 $25".
+        return lines.distinct().flatMap { amountsOutside(money, text, it, skipped) }.filterNot { read[it.end - 1] }
     }
-
-    /** Whether the number of [span] is that of a card, as in "*1234 RUB". */
-    private fun isMasked(text: String, span: Span): Boolean =
-        maskEndsAt(text, (span.end - 1 downTo span.start).first { text[it].isDigit() } + 1)
 
     /** The amounts in [span] of [text], each between what is [covered]. */
     private fun amountsOutside(money: MoneyRules, text: String, span: Span, covered: BitSet): List<Span> = buildList {
