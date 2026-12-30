@@ -39,9 +39,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk   # install or update, 
 - **Do not uninstall to update.** Uninstalling, or clearing the app's storage in the Android settings,
   deletes all data. Export your notifications before an update to be safe.
 - **Keep `~/.android/debug.keystore`.** An APK signed with another key cannot update the installed app.
-- **Upgrading to 0.5.0** changes no recorded notification, so it needs no special export. The database of the financial data, `finance.db`, is
-  upgraded the first time the dashboard is shown, also if you never turn processing on. The upgrade only
-  adds tables, but **0.4.0 cannot open the database afterwards**. Processing is off after the upgrade.
+- **Upgrading to 0.5.0** changes no recorded notification, so it needs no special export. The database
+  of the financial data, `finance.db`, is upgraded the first time the dashboard is shown, also if you
+  never turn processing on. The upgrade only adds tables, but **0.4.0 cannot open the database
+  afterwards**. Processing is off after the upgrade.
 - **To go back to an older version**, use `adb install -r -d` with its APK. Version 0.4.0 cannot open
   the financial data of 0.5.0, 0.3.0 cannot open that of 0.4.0 or later, and 0.2.0 cannot open that of
   0.3.0 or later: they say that the data cannot be read and offer "Erase financial data". **Do not erase

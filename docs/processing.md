@@ -33,8 +33,9 @@ made, the screen says **Starting** or **Off, checking the last notifications**. 
 refused while the notification history cannot be read; turning off and pausing still work.
 
 Notifications of **a shared app**, linked to several institutions, are looked at if one of them is on.
-What matters is which institution the rules match. If that one was off when the notification was recorded, nothing is
-prepared, also if you turn it on later. If rules of two institutions recognize it, you are asked.
+What matters is which institution the rules match. If that one was off when the notification was
+recorded, nothing is prepared, also if you turn it on later. If rules of two institutions recognize it,
+you are asked.
 
 ### After Off or Pause all
 
