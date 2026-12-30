@@ -898,6 +898,21 @@ class ProcessorTest {
         wait(30)
 
         assertEquals(listOf(true), finishes)
+        assertEquals("the signal has a run of its own", 4, world.count("walk"))
+    }
+
+    /** With the event key gone nothing is tried again later, so what such a round wrote must be no news either. */
+    @Test
+    fun aFailedWriteDoesNotRepeatWhereTheEventKeyIsLost() = runTest {
+        (world.events.status as MutableStateFlow).value = StorageStatus(problem = StorageProblem.KEY_LOST)
+        world.switching = true
+        world.completes = false
+        // Ends the loop that this is about, so that the test fails instead of hanging.
+        world.hooks += { if (it == "completeSwitch" && world.count("completeSwitch") > 300) world.completes = true }
+
+        signalled(processor())
+
+        assertEquals(1, world.count("completeSwitch"))
     }
 
     @Test

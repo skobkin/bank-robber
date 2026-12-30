@@ -294,7 +294,7 @@ class Processor(
             run.failed = !keyLost()
         }
         // What a failed round wrote is nothing new.
-        if (run.failed) seen = changes.value
+        if (run.failed || keyLost()) seen = changes.value
         return run
     }
 
