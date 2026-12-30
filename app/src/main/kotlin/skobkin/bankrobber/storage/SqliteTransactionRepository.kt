@@ -241,11 +241,15 @@ class SqliteTransactionRepository internal constructor(
         block: () -> Unit,
     ) {
         val rows = store.sealedDecisions(db, store.ownerRows(db, eventIds))
-        write(db, arrived) {
+        val published = store.committed(db, commit, arrived) {
             block()
             for ((eventId, row) in rows) db.putDecision(eventId, row)
         }
-        if (rows.isNotEmpty()) store.publishCounts(db)
+        // After a commit that failed the store has been read again, and [db] with it.
+        if (published) {
+            if (rows.isNotEmpty()) store.publishCounts(db)
+            store.changed()
+        }
     }
 
     /** Runs one change in a transaction of the database; see [FinanceStore.committed]. */

@@ -46,45 +46,98 @@ data class OpenKey(
     override fun toString(): String = "OpenKey"
 }
 
-/** What an event means for the open keys: [earlier] are event IDs, oldest first. */
-data class Recorded(val updates: Updates, val earlier: List<String> = emptyList(), val marked: Boolean = false) {
+/** What an event means for the open keys: [related] are event IDs, oldest first. */
+data class Recorded(val updates: Updates, val related: List<String> = emptyList(), val marked: Boolean = false) {
     override fun toString(): String = "Recorded"
 }
 
 /**
  * The open notification keys, the one posted longest ago first, and by app the marks of the keys that
  * were pushed out. Events are to be recorded in insertion order.
+ *
+ * While an event could not be read, the keys [closed] by a removal are kept as well, for [recall] only;
+ * [lostClosed] says that there were too many of them.
  */
 @Serializable
-data class Updates(val keys: List<OpenKey> = emptyList(), val marks: Map<String, Marks> = emptyMap()) {
-    fun record(event: CapturedEvent): Recorded {
-        val open = keys.find { it.packageName == event.packageName && it.key == event.key }
+data class Updates(
+    val keys: List<OpenKey> = emptyList(),
+    val marks: Map<String, Marks> = emptyMap(),
+    val closed: List<OpenKey> = emptyList(),
+    val lostClosed: Boolean = false,
+) {
+    fun record(event: CapturedEvent, keepClosed: Boolean = false): Recorded {
+        val open = keys.find { it.isOf(event) }
         if (event.type == EventType.REMOVED) {
-            return Recorded(if (open == null) this else copy(keys = keys - open))
+            return Recorded(if (open == null) this else close(open, keepClosed))
         }
         if (event.isGroupSummary) return Recorded(this)
 
         val post = Post(event.id, event.notificationWhen, event.postTime)
-        // A key that is not open may have been pushed out, so it takes over the marks of its app, and
-        // its later posts are held against them too.
-        val entry = open ?: OpenKey(event.packageName, event.key, emptyList(), marks[event.packageName] ?: Marks())
-        val posts = entry.posts + post
-        val dropped = posts.dropLast(MAX_POSTS)
-        val updated = entry.copy(posts = posts.takeLast(MAX_POSTS), marks = dropped.fold(entry.marks, Marks::raised))
-
-        var kept = if (open == null) keys + updated else keys - open + updated
-        var appMarks = marks
-        if (kept.size > MAX_KEYS) {
-            val out = kept.first()
-            val raised = out.posts.fold(out.marks.raised(appMarks[out.packageName] ?: Marks()), Marks::raised)
-            if (raised != Marks()) appMarks = appMarks + (out.packageName to raised)
-            kept = kept.drop(1)
-        }
+        val entry = open ?: entry(event)
+        val updated = entry.with(post)
         return Recorded(
-            Updates(kept, appMarks),
-            earlier = entry.posts.filter(post::sharesTimestamp).map { it.eventId },
+            keeping(if (open == null) keys + updated else keys - open + updated),
+            related = entry.posts.filter(post::sharesTimestamp).map { it.eventId },
             marked = entry.marks.covers(post),
         )
+    }
+
+    /**
+     * An event read after others were recorded. It may update, or have been updated by, any post that is
+     * known of its key, also of a closed one. A closed key stays closed.
+     */
+    fun recall(event: CapturedEvent): Recorded {
+        if (event.type == EventType.REMOVED || event.isGroupSummary) return Recorded(this)
+        val post = Post(event.id, event.notificationWhen, event.postTime)
+        val open = keys.find { it.isOf(event) }
+        val shut = closed.filter { it.isOf(event) }
+        val mine = shut + listOfNotNull(open)
+        val covered = if (mine.isEmpty()) {
+            marks[event.packageName]?.covers(post) == true
+        } else {
+            mine.any { it.marks.covers(post) }
+        }
+        val next = when {
+            open != null -> copy(keys = keys.map { if (it === open) it.with(post) else it })
+            shut.isNotEmpty() -> copy(closed = closed.map { if (it === shut.last()) it.with(post) else it })
+            else -> keeping(keys + entry(event).with(post))
+        }
+        return Recorded(
+            next,
+            related = mine.flatMap { it.posts }.filter(post::sharesTimestamp).map { it.eventId },
+            marked = lostClosed || covered,
+        )
+    }
+
+    /** With every event read, the closed keys are of no further use. */
+    fun forgetClosed(): Updates = copy(closed = emptyList(), lostClosed = false)
+
+    private fun OpenKey.isOf(event: CapturedEvent) = packageName == event.packageName && key == event.key
+
+    /**
+     * A key that is not open may have been pushed out, so it takes over the marks of its app, and its
+     * later posts are held against them too.
+     */
+    private fun entry(event: CapturedEvent) =
+        OpenKey(event.packageName, event.key, emptyList(), marks[event.packageName] ?: Marks())
+
+    private fun OpenKey.with(post: Post): OpenKey {
+        val all = posts + post
+        return copy(posts = all.takeLast(MAX_POSTS), marks = all.dropLast(MAX_POSTS).fold(marks, Marks::raised))
+    }
+
+    private fun keeping(open: List<OpenKey>): Updates {
+        if (open.size <= MAX_KEYS) return copy(keys = open)
+        val out = open.first()
+        val raised = out.posts.fold(out.marks.raised(marks[out.packageName] ?: Marks()), Marks::raised)
+        val appMarks = if (raised != Marks()) marks + (out.packageName to raised) else marks
+        return copy(keys = open.drop(1), marks = appMarks)
+    }
+
+    private fun close(open: OpenKey, keep: Boolean): Updates {
+        if (!keep) return copy(keys = keys - open)
+        val all = closed + open
+        return copy(keys = keys - open, closed = all.takeLast(MAX_KEYS), lostClosed = lostClosed || all.size > MAX_KEYS)
     }
 
     override fun toString(): String = "Updates"

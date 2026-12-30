@@ -30,6 +30,7 @@ import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.finance.transactions.TransactionType
 import skobkin.bankrobber.model.CapturedEvent
+import skobkin.bankrobber.model.EventType
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingSettings
@@ -242,6 +243,7 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertEquals(listOf<Committed>(Committed.Decided(DecisionState.UNCERTAIN)), open.run())
         assertStates(event!! to DecisionState.UNCERTAIN)
         assertTrue(open.all().isEmpty())
+        assertEquals(null, open.decision(event!!).result)
     }
 
     /** Check 10c; the review table's shared app with the bank off and on again. */
@@ -322,6 +324,104 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         open.walk()
         sql("DELETE FROM event_decisions WHERE event_id = ?", first.id)
         assertEquals(Committed.Decided(DecisionState.TASK), open.commit(update.id))
+    }
+
+    // The owner acts on a later post than the one that would be created
+
+    private fun update(of: CapturedEvent, offset: Long = 1_000) =
+        clone(of, offset, key = of.key, keepWhen = true)
+
+    private suspend fun Open.assertAsksAbout(earlier: CapturedEvent, done: CapturedEvent) {
+        assertStates(earlier to DecisionState.TASK, done to DecisionState.DONE)
+        assertEquals(listOf(done.id), decision(earlier).related)
+        assertEquals(listOf(Decision.POSSIBLE_UPDATE), decision(earlier).reasons)
+        val alerts = processing.item(earlier.id).alerts
+        assertEquals(listOf(earlier.id, done.id), alerts.map { it.eventId })
+        assertEquals(1, alerts.last().links.size)
+        assertEquals(1, all().size)
+    }
+
+    /** Check 11, the other way round: the owner saves or links the later of two waiting posts. */
+    @Test
+    fun theOwnersLaterPostMakesTheEarlierOneAsk() = test {
+        val actions: List<suspend (Open, CapturedEvent) -> Unit> = listOf(
+            { open, event -> open.save(open.proposal(event), event) },
+            { open, event ->
+                val saved = open.save(open.proposal(event))
+                open.transactions.link(saved.transaction.id, event.id)
+            },
+            { open, event ->
+                val saved = open.save(open.proposal(event))
+                open.processing.linkEvidence(setOf(event.id), saved.transaction.id, saved.revision)
+            },
+        )
+        for (act in actions) {
+            fresh()
+            val open = started()
+            val first = open.record(22)
+            val later = open.record(update(first))
+            open.walk()
+            act(open, later)
+            open.run()
+            open.assertAsksAbout(first, later)
+        }
+    }
+
+    @Test
+    fun aLaterPostSavedBeforeTheWalkReachedItMakesTheEarlierOneAsk() = test {
+        for (walkedFirst in listOf(false, true)) {
+            fresh()
+            val open = started()
+            val first = open.record(22)
+            if (walkedFirst) open.walk()
+            val later = open.record(update(first))
+            open.save(open.proposal(later), later)
+            open.run()
+            open.assertAsksAbout(first, later)
+        }
+    }
+
+    @Test
+    fun createSeparatelyOnAnUpdateMakesTheEarlierPostThatWaitsAsk() = test {
+        val open = started()
+        val first = open.record(22)
+        open.walk()
+        open.switch(on().copy(paused = true))
+        open.switch(on())
+        val later = open.record(update(first))
+        open.run()
+        assertStates(first to DecisionState.WAITING, later to DecisionState.TASK)
+        open.save(open.proposal(later), later)
+        open.processing.processPending()
+        assertEquals(0, open.run().created())
+        open.assertAsksAbout(first, later)
+    }
+
+    @Test
+    fun anEarlierPostThatIsAProblemIsPartOfTheItemAndAsks() = test {
+        val open = started()
+        sql("UPDATE rules SET payload = x'0102' WHERE id = ?", SyntheticReplay.services.id.value)
+        open.finance.retry()
+        val first = open.record(22)
+        open.run()
+        assertStates(first to DecisionState.PROBLEM)
+        open.rules.deleteUnreadable((open.rules.state.value as RulesState.Ready).unreadable.single().row)
+        open.rules.save(SyntheticReplay.services, null)
+        val later = open.record(update(first))
+        open.run()
+        assertStates(first to DecisionState.PROBLEM, later to DecisionState.TASK)
+        assertEquals(listOf(first.id, later.id), open.processing.item(later.id).alerts.map { it.eventId })
+        val saved = open.save(open.proposal(later))
+        for (refused in listOf(
+            runCatching { open.processing.dismiss(setOf(later.id)) },
+            runCatching { open.processing.linkEvidence(setOf(later.id), saved.transaction.id, saved.revision) },
+        )) {
+            assertTrue("${refused.exceptionOrNull()}", refused.exceptionOrNull() is ItemChangedException)
+        }
+        open.transactions.link(saved.transaction.id, later.id)
+        open.processing.processPending()
+        assertEquals(0, open.run().created())
+        open.assertAsksAbout(first, later)
     }
 
     /** Check 12 */
@@ -564,12 +664,9 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         return { database(eventFile) { it.execSQL("UPDATE events SET payload = ? WHERE seq = $seq", arrayOf(payload)) } }
     }
 
-    /**
-     * S27. A repaired event counts as possibly updating an earlier one, as its place among the open keys is
-     * not known, so it becomes an item and the owner makes the third transaction.
-     */
+    /** S27 */
     @Test
-    fun anUnreadableEventDoesNotHoldUpTheLaterOneAndIsAskedAboutAfterItsRepair() = test {
+    fun anUnreadableEventDoesNotHoldUpTheLaterOneAndIsPreparedAfterItsRepair() = test {
         val open = started()
         val first = open.record(14)
         val gap = open.record(22)
@@ -579,11 +676,57 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertStates(first to DecisionState.DONE, gap to DecisionState.PROBLEM, last to DecisionState.DONE)
         repair()
         assertTrue(open.processing.retryUnreadable())
-        assertEquals(listOf<Committed>(Committed.Decided(DecisionState.TASK)), open.run())
-        open.save(open.proposal(gap), gap)
+        assertEquals(1, open.run().created())
         assertEquals(3, open.all().size)
         assertEquals(3, links().size)
         assertEquals(mapOf(DecisionState.DONE to 3), open.ready.counts)
+    }
+
+    /** S27, when an update of the unreadable event was read meanwhile. */
+    @Test
+    fun aRepairedEventWithAnUpdateNeverBecomesASecondTransaction() = test {
+        for (case in listOf("created", "waiting", "removed since")) {
+            fresh()
+            val open = started()
+            val gap = open.record(22)
+            val repair = damageEvent(gap.id)
+            val update = open.record(clone(gap, 1_000, key = gap.key, keepWhen = true))
+            if (case == "removed since") open.record(clone(gap, 2_000, key = gap.key).copy(type = EventType.REMOVED))
+            if (case == "waiting") open.walk() else open.run()
+            repair()
+            assertTrue(open.processing.retryUnreadable())
+            // Of the two only one waits for the other.
+            if (case == "waiting") assertEquals(listOf(update.id), open.processing.next())
+            open.run()
+            assertEquals(case, 1, open.all().size)
+            assertEquals(case, DecisionState.DONE, state(update))
+            assertEquals(case, DecisionState.TASK, state(gap))
+        }
+    }
+
+    /** S27, with another notification of the key that says nothing about it. */
+    @Test
+    fun aRepairedEventWhoseKeyTellsNothingIsPrepared() = test {
+        val later = started()
+        val gap = later.record(22)
+        val repair = damageEvent(gap.id)
+        later.record(clone(gap, 1_000, key = gap.key, keepWhen = true, body = "Processing"))
+        later.run()
+        repair()
+        assertTrue(later.processing.retryUnreadable())
+        assertEquals(1, later.run().created())
+
+        fresh()
+        val closed = started()
+        val before = closed.record(22)
+        closed.record(clone(before, 1_000, key = before.key).copy(type = EventType.REMOVED))
+        val reused = closed.record(clone(before, 2_000, key = before.key, keepWhen = true))
+        val mend = damageEvent(reused.id)
+        closed.run()
+        mend()
+        assertTrue(closed.processing.retryUnreadable())
+        assertEquals(1, closed.run().created())
+        assertEquals(2, closed.all().size)
     }
 
     /** The review table's Off during an outage, in a running process. */
@@ -849,6 +992,146 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertEquals(Committed.Handled, after.commit())
     }
 
+    // Each action of the owner is one commit
+
+    private fun decisionRows(): List<String> = database { db ->
+        val query = "SELECT event_id, state, revision, hex(payload) FROM event_decisions ORDER BY event_id"
+        db.rawQuery(query, null).use {
+            buildList { while (it.moveToNext()) add("${it.getString(0)} ${it.getString(1)} ${it.getString(2)} ${it.getString(3)}") }
+        }
+    }
+
+    private fun failDecisionWrites(of: String? = null) {
+        val only = of?.let { "WHEN NEW.event_id = '$it' " }.orEmpty()
+        for (write in listOf("INSERT", "UPDATE")) {
+            sql("CREATE TRIGGER fails_$write BEFORE $write ON event_decisions ${only}BEGIN SELECT RAISE(ABORT, 'fails'); END")
+        }
+    }
+
+    /** [action] fails as a whole: no transaction, no link and no row changes. */
+    private suspend fun Open.assertLeavesNothing(of: String? = null, action: suspend () -> Unit) {
+        val transactions = all()
+        val linked = links()
+        val rows = decisionRows()
+        failDecisionWrites(of)
+        assertTrue(runCatching { action() }.isFailure)
+        assertEquals(transactions, all())
+        assertEquals(linked, links())
+        assertEquals(rows, decisionRows())
+        for (write in listOf("INSERT", "UPDATE")) sql("DROP TRIGGER fails_$write")
+    }
+
+    @Test
+    fun aSaveOrALinkThatCannotMarkTheEventWritesNothing() = test {
+        val open = started()
+        val walked = open.record(22)
+        open.walk()
+        val unwalked = open.record(27)
+        for (event in listOf(walked, unwalked)) {
+            val proposal = open.proposal(event)
+            open.assertLeavesNothing { open.save(proposal, event) }
+            val saved = open.save(proposal)
+            open.assertLeavesNothing { open.transactions.link(saved.transaction.id, event.id) }
+        }
+    }
+
+    @Test
+    fun aMergeThatCannotMarkItsEventsWritesNothing() = test {
+        val open = stocked()
+        val (request, _) = open.mergeable()
+        open.switch(on())
+        open.assertLeavesNothing { open.transactions.merge(request) }
+    }
+
+    @Test
+    fun evidenceForThreeAlertsThatCannotBeMarkedLinksNone() = test {
+        val open = started()
+        val first = open.record(22)
+        val later = (1..3).map { open.record(update(first, it * 1_000L)) }
+        open.run()
+        val target = open.one(first)
+        open.assertLeavesNothing {
+            open.processing.linkEvidence(later.map { it.id }.toSet(), target.id, 1)
+        }
+        assertEquals(1, links().size)
+    }
+
+    @Test
+    fun aSaveThatCannotTellTheEarlierPostWritesNothing() = test {
+        val open = started()
+        val first = open.record(22)
+        val later = open.record(update(first))
+        open.walk()
+        val proposal = open.proposal(later)
+        open.assertLeavesNothing(of = first.id) { open.save(proposal, later) }
+        open.save(proposal, later)
+        assertEquals(listOf(later.id), open.decision(first).related)
+    }
+
+    /** The commit arrived although it failed: the counts are not read from the database that was given up. */
+    @Test
+    fun anUncertainSaveLeavesTheStateReadable() = test {
+        val open = started()
+        val event = open.record(22)
+        val proposal = open.proposal(event)
+        faults[commits + 1] = Fault.FAILS_AFTERWARDS
+        open.save(proposal, event)
+        assertEquals(mapOf(DecisionState.DONE to 1), open.ready.counts)
+    }
+
+    @Test
+    fun aRowWhoseBankLostTheAppIsUncertainWhileOneThatMayHaveBeenOnStillHasIt() = test {
+        val open = shared()
+        open.switch(on(listOf(bank)))
+        var event: CapturedEvent? = null
+        open.events.afterPosition = {
+            if (event == null) event = open.record(event("Second 10 ₽"))
+        }
+        open.switch(on(listOf(bank, second)))
+        open.events.afterPosition = {}
+        // Recorded while Demo Bank was on and Demo Second was being switched on.
+        open.walk()
+        assertStates(event!! to DecisionState.WAITING)
+        open.finance.update { it.unlinkPackage(bank, app) }
+        open.processing.processPending()
+        assertStates(event!! to DecisionState.UNCERTAIN)
+    }
+
+    @Test
+    fun leavingAllUncertainOnesChangesTheirStateOnly() = test {
+        val open = stocked()
+        faults[commits + 2] = Fault.FAILS_INSTEAD
+        open.switch(on())
+        val events = List(2) { open.record(clone(SyntheticReplay.line(22), it * 60_000L)) }
+        open.walk()
+        sql("UPDATE event_decisions SET payload = x'0102' WHERE event_id = ?", events[1].id)
+        val before = decisionRows()
+        open.processing.leaveAllUncertain()
+        assertEquals(before.map { it.replace(" UNCERTAIN 1 ", " DONE 2 ") }, decisionRows())
+        assertEquals(mapOf(DecisionState.DONE to 2), open.ready.counts)
+        assertEquals(null, open.decision(events[0]).result)
+    }
+
+    @Test
+    fun rowsThatAreNotOfferedAreNotReadAgainUntilSomethingChanges() = test {
+        val open = started()
+        val events = List(3) { open.record(event()) }
+        open.walk()
+        open.switch(on().copy(paused = true))
+        assertEquals(emptyList<String>(), open.processing.next())
+        // Read again, these would be found to be damaged.
+        sql("UPDATE event_decisions SET payload = x'0102'")
+        assertEquals(emptyList<String>(), open.processing.next())
+        assertEquals(mapOf(DecisionState.WAITING to 3), rows().values.groupingBy { it }.eachCount())
+        sql("UPDATE event_decisions SET revision = revision + 1 WHERE event_id = ?", events[0].id)
+        open.processing.next()
+        assertEquals(DecisionState.PROBLEM, state(events[0]))
+        assertEquals(DecisionState.WAITING, state(events[1]))
+        open.switch(on())
+        open.processing.next()
+        assertEquals(mapOf(DecisionState.PROBLEM to 3), rows().values.groupingBy { it }.eachCount())
+    }
+
     @Test
     fun theSearchForACounterpartReadsTheDaysAroundItOnly() = test {
         val open = stocked()
@@ -892,37 +1175,34 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
         assertTrue(rows().isEmpty())
     }
 
+    /** Two saved halves of one transfer and what merges them. */
+    private suspend fun Open.mergeable(): Pair<MergeRequest, List<CapturedEvent>> {
+        val expense = record(14)
+        val income = record(27)
+        val paying = save(proposal(expense), expense)
+        val receiving = save(
+            proposal(income).copy(type = TransactionType.INCOME, original = PartialMoney.NONE, merchant = null),
+            income,
+        )
+        fun source(stored: StoredTransaction, event: CapturedEvent) =
+            MergeSource(stored.transaction.id, stored.revision, setOf(event.id), emptySet())
+        val choices = skobkin.bankrobber.finance.transactions.MergeChoices(
+            skobkin.bankrobber.finance.transactions.MergeField.entries.associateWith {
+                skobkin.bankrobber.finance.transactions.Pick.FIRST
+            },
+            true,
+        )
+        val request = MergeRequest(source(paying, expense), source(receiving, income), choices, approve = false)
+        return request to listOf(expense, income)
+    }
+
     @Test
     fun aMergeDecidesTheEventsOfBothSides() = test {
         val open = stocked()
-        val expense = open.record(14)
-        val income = open.record(27)
-        val paying = open.save(open.proposal(expense), expense)
-        val receiving = open.save(
-            open.proposal(income).copy(
-                type = TransactionType.INCOME,
-                original = PartialMoney.NONE,
-                merchant = null,
-            ),
-            income,
-        )
+        val (request, events) = open.mergeable()
         open.switch(on())
-        fun source(stored: StoredTransaction, event: CapturedEvent) =
-            MergeSource(stored.transaction.id, stored.revision, setOf(event.id), emptySet())
-        open.transactions.merge(
-            MergeRequest(
-                source(paying, expense),
-                source(receiving, income),
-                skobkin.bankrobber.finance.transactions.MergeChoices(
-                    skobkin.bankrobber.finance.transactions.MergeField.entries.associateWith {
-                        skobkin.bankrobber.finance.transactions.Pick.FIRST
-                    },
-                    true,
-                ),
-                approve = false,
-            ),
-        )
-        assertStates(expense to DecisionState.DONE, income to DecisionState.DONE)
+        open.transactions.merge(request)
+        assertStates(events[0] to DecisionState.DONE, events[1] to DecisionState.DONE)
     }
 
     @Test

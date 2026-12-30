@@ -46,26 +46,26 @@ class UpdatesTest {
     @Test
     fun aPostWithAnEqualTimestampOfEitherKindMayUpdateTheEarlierOne() {
         record(post("k", 100, 200))
-        assertEquals(listOf("event-1"), updates.record(post("k", 100, 300)).earlier)
-        assertEquals(listOf("event-1"), updates.record(post("k", 150, 200)).earlier)
-        assertEquals(emptyList<String>(), updates.record(post("k", 150, 300)).earlier)
+        assertEquals(listOf("event-1"), updates.record(post("k", 100, 300)).related)
+        assertEquals(listOf("event-1"), updates.record(post("k", 150, 200)).related)
+        assertEquals(emptyList<String>(), updates.record(post("k", 150, 300)).related)
         // The same number in the other field is not the same timestamp.
-        assertEquals(emptyList<String>(), updates.record(post("k", 200, 100)).earlier)
+        assertEquals(emptyList<String>(), updates.record(post("k", 200, 100)).related)
     }
 
     @Test
     fun aZeroIsNoTimestamp() {
         record(post("k", 0, 200))
-        assertEquals(emptyList<String>(), record(post("k", 0, 300)).earlier)
+        assertEquals(emptyList<String>(), record(post("k", 0, 300)).related)
         record(post("l", 100, 0))
-        assertEquals(emptyList<String>(), record(post("l", 150, 0)).earlier)
+        assertEquals(emptyList<String>(), record(post("l", 150, 0)).related)
     }
 
     @Test
     fun severalUpdatesListAllEarlierPostsOldestFirst() {
         record(post("k", 100, 200))
         record(post("k", 100, 300))
-        assertEquals(listOf("event-1", "event-2"), record(post("k", 100, 400)).earlier)
+        assertEquals(listOf("event-1", "event-2"), record(post("k", 100, 400)).related)
     }
 
     @Test
@@ -73,16 +73,16 @@ class UpdatesTest {
         record(post("k", 100, 200))
         removal("k")
         val again = record(post("k", 100, 200))
-        assertEquals(emptyList<String>(), again.earlier)
+        assertEquals(emptyList<String>(), again.related)
         assertFalse(again.marked)
     }
 
     @Test
     fun twoAppsWithOneKeyStayApart() {
         record(post("k", 100, 200))
-        assertEquals(emptyList<String>(), record(post("k", 100, 200, "com.example.wallet")).earlier)
+        assertEquals(emptyList<String>(), record(post("k", 100, 200, "com.example.wallet")).related)
         removal("k", "com.example.wallet")
-        assertEquals(listOf("event-1"), record(post("k", 100, 200)).earlier)
+        assertEquals(listOf("event-1"), record(post("k", 100, 200)).related)
     }
 
     @Test
@@ -161,7 +161,7 @@ class UpdatesTest {
         assertEquals(Updates.MAX_POSTS, updates.keys.single().posts.size)
         assertEquals(emptyMap<String, Marks>(), updates.marks)
         val again = updates.record(post("k", 100, 3_000))
-        assertEquals(emptyList<String>(), again.earlier)
+        assertEquals(emptyList<String>(), again.related)
         assertTrue(again.marked)
         assertTrue(updates.record(post("k", 3_000, 200)).marked)
         assertFalse(updates.record(post("k", 3_000, 3_000)).marked)

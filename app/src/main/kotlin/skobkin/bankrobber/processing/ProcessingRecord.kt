@@ -35,12 +35,29 @@ internal data class ProcessingRecord(
 internal class Seen(val position: EventPosition, val eventId: String?, val event: CapturedEvent?)
 
 /** The row an event has already: none, one that only stands for an unreadable event, or a decision. */
-internal enum class Existing { NONE, UNREAD, DECIDED }
+internal enum class Existing { NONE, UNREAD, DECIDED, DONE }
+
+private val Existing.decided get() = this == Existing.DECIDED || this == Existing.DONE
 
 internal data class Judged(val state: DecisionState, val decision: Decision)
 
-/** What to store together. A null row is removed. */
-internal class Step(val record: ProcessingRecord, val rows: Map<String, Judged?> = emptyMap())
+/**
+ * This row with [done] among its related, or null if that changes nothing. Only a row that may still become
+ * a transaction by itself has to learn of an event that is done, which may be the same notification.
+ */
+internal fun Judged.knowing(done: String): Judged? {
+    val open = state == DecisionState.WAITING ||
+        state == DecisionState.PROBLEM && Decision.UNREADABLE_EVENT !in decision.reasons
+    if (!open || done in decision.related) return null
+    return copy(decision = decision.copy(related = decision.related + done))
+}
+
+/** What to store together. A null row is removed; [related] are done events that other rows have to know. */
+internal class Step(
+    val record: ProcessingRecord,
+    val rows: Map<String, Judged?> = emptyMap(),
+    val related: Map<String, Set<String>> = emptyMap(),
+)
 
 /** The apps linked to the institutions that are not archived. */
 internal fun linkedSources(institutions: Collection<Institution>): Set<Source> =
@@ -173,32 +190,42 @@ internal fun ProcessingRecord.walked(seen: List<Seen>, end: EventPosition, exist
     var keys = updates
     val unread = gaps.toMutableList()
     val rows = mutableMapOf<String, Judged?>()
+    val told = mutableMapOf<String, MutableSet<String>>()
     for (one in seen) {
         val event = one.event
         if (event == null) {
             val row = one.eventId?.let(existing)
-            if (!eligibility.covers(one.position) || row == Existing.DECIDED) continue
+            if (!eligibility.covers(one.position) || row?.decided == true) continue
             unread += Gap(one.position, one.eventId)
             if (row == Existing.NONE) rows[one.eventId] = unreadable(one.position, byWalk = missed == null)
             continue
         }
         val at = eligibility.atRecording(event.packageName, one.position)
         if (at.eligible.isEmpty() && at.uncertain.isEmpty()) continue
-        val recorded = keys.record(event)
+        val recorded = keys.record(event, keepClosed = unread.isNotEmpty())
         keys = recorded.updates
-        if (existing(event.id) == Existing.DECIDED) continue
+        val row = existing(event.id)
+        // Saved or linked by the owner before the walk came here.
+        if (row == Existing.DONE) recorded.related.forEach { told.getOrPut(it) { mutableSetOf() } += event.id }
+        if (row.decided) continue
         val decision = Decision(
             at.eligible,
             at.uncertain,
             byWalk = missed == null,
             position = one.position,
-            earlier = recorded.earlier,
+            related = recorded.related,
             marked = recorded.marked,
         )
         rows[event.id] = judged(event, decision)
     }
+    // Those of this batch are told at once, the rest are for who has their rows.
+    for ((older, done) in told.entries.toList()) {
+        val row = rows[older] ?: continue
+        rows[older] = done.fold(row) { known, id -> known.knowing(id) ?: known }
+        told -= older
+    }
     val next = copy(eligibility = eligibility.noted(end.lifetime), updates = keys, cursor = end, gaps = unread)
-    return Step(next.pruned(), rows)
+    return Step(next.pruned(), rows, told)
 }
 
 /** The event database was made anew. Its events are gone, but a notification may be posted again. */
@@ -225,7 +252,7 @@ internal fun ProcessingRecord.searched(
     for (one in seen.filter { it.position.seq <= search.until.seq }) {
         val id = one.eventId ?: continue
         val row = existing(id)
-        if (row == Existing.DECIDED) continue
+        if (row.decided) continue
         if (one.event == null) {
             if (row == Existing.NONE) rows[id] = unreadable(one.position, byWalk = false)
             continue
@@ -245,9 +272,9 @@ internal fun ProcessingRecord.searched(
 
 /**
  * Another attempt at the unreadable event at [position], known as [eventId] if it has a row; [seen] is null
- * if it was deleted. A readable one is judged by its own position and counts as marked, because its place
- * among the open keys is not known. Without a gap its eligibility was lost with the settings, so it is
- * uncertain.
+ * if it was deleted. A readable one is judged by its own position and compared with all that is known of
+ * its key. Without a gap its eligibility was lost with the settings, so it is uncertain and counts as
+ * marked.
  */
 internal fun ProcessingRecord.repaired(
     position: EventPosition,
@@ -257,13 +284,23 @@ internal fun ProcessingRecord.repaired(
     existing: (String) -> Existing,
 ): Step {
     val gap = gaps.any { it.position == position }
-    fun closed(rows: Map<String, Judged?> = emptyMap()) =
-        Step(copy(gaps = gaps.filterNot { it.position == position }).pruned(), rows)
+    fun closed(
+        rows: Map<String, Judged?> = emptyMap(),
+        updates: Updates = this.updates,
+        related: Map<String, Set<String>> = emptyMap(),
+    ) = Step(copy(updates = updates, gaps = gaps.filterNot { it.position == position }).pruned(), rows, related)
 
     val id = seen?.eventId ?: eventId
     val row = id?.let(existing)
     if (seen == null) return closed(if (row == Existing.UNREAD) mapOf(id to null) else emptyMap())
-    if (row == Existing.DECIDED) return closed()
+    if (row?.decided == true) {
+        val known = seen.event ?: return closed()
+        val at = eligibility.atRecording(known.packageName, position)
+        if (!gap || at.eligible.isEmpty() && at.uncertain.isEmpty()) return closed()
+        val recorded = updates.recall(known)
+        val told = if (row == Existing.DONE) recorded.related.associateWith { setOf(checkNotNull(id)) } else emptyMap()
+        return closed(updates = recorded.updates, related = told)
+    }
     val proves = gap && missed == null
     val event = seen.event
     if (event == null || id == null) {
@@ -280,8 +317,16 @@ internal fun ProcessingRecord.repaired(
     if (gap && at.eligible.isEmpty() && at.uncertain.isEmpty()) {
         return closed(if (row == Existing.UNREAD) mapOf(id to null) else emptyMap())
     }
-    val decision = Decision(at.eligible, at.uncertain, byWalk = proves, position = position, marked = true)
-    return closed(mapOf(id to judged(event, decision)))
+    val keys = if (gap) updates.recall(event) else Recorded(updates, marked = true)
+    val decision = Decision(
+        at.eligible,
+        at.uncertain,
+        byWalk = proves,
+        position = position,
+        related = keys.related,
+        marked = keys.marked,
+    )
+    return closed(mapOf(id to judged(event, decision)), keys.updates)
 }
 
 /**
@@ -309,8 +354,14 @@ internal fun resetRecord(
     return ProcessingRecord(eligibility, updates, cursor = boundary, missed = if (complete) null else Missed(until))
 }
 
-private fun ProcessingRecord.pruned() =
-    copy(eligibility = eligibility.pruned(cursor, gaps.map { it.position }))
+/** The record with only the gaps that [keep] is true for: those marked as handled go. */
+internal fun ProcessingRecord.withGaps(keep: (Gap) -> Boolean): ProcessingRecord =
+    copy(gaps = gaps.filter(keep)).pruned()
+
+private fun ProcessingRecord.pruned() = copy(
+    eligibility = eligibility.pruned(cursor, gaps.map { it.position }),
+    updates = if (gaps.isEmpty()) updates.forgetClosed() else updates,
+)
 
 private fun Set<Source>.banksOf(event: CapturedEvent) =
     filter { it.packageName == event.packageName }.mapTo(mutableSetOf()) { it.institutionId }

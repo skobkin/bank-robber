@@ -8,14 +8,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.finance.rules.Evaluation
 import skobkin.bankrobber.finance.transactions.LookupSource
-import skobkin.bankrobber.finance.transactions.NoLookupSource
 import skobkin.bankrobber.finance.transactions.Transaction
 import skobkin.bankrobber.finance.transactions.TransactionId
 import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.processing.Eligibility
 import skobkin.bankrobber.processing.Existing
 import skobkin.bankrobber.processing.Judged
 import skobkin.bankrobber.processing.ProcessingRecord
@@ -32,6 +33,7 @@ import skobkin.bankrobber.processing.resetRecord
 import skobkin.bankrobber.processing.searched
 import skobkin.bankrobber.processing.switchPending
 import skobkin.bankrobber.processing.walked
+import skobkin.bankrobber.processing.withGaps
 import java.io.File
 
 /** The most rows that a reset decrypts in one hold of the lock. */
@@ -48,14 +50,24 @@ private const val PROCESSING_VERSION = 4
 class SqliteProcessingRepository internal constructor(
     private val store: FinanceStore,
     private val events: EventRepository,
+    private val lookups: LookupSource,
     private val now: () -> Long = System::currentTimeMillis,
     private val commit: (SQLiteDatabase, () -> Unit) -> Unit = store::transaction,
-    private val lookups: LookupSource = NoLookupSource,
 ) : ProcessingRepository {
     override val state: StateFlow<ProcessingState> = store.processing
 
     private val transactions = SqliteTransactionRepository(store, now, commit)
     private val decisions = DecisionCommit(store, events, transactions, commit, lookups)
+
+    /**
+     * Waiting rows that were found not to be offered, by the revision they had, for as long as [under] is
+     * what decides it. Touched only under the lock of the store.
+     */
+    private class PassedOver(val under: Pair<Eligibility, String>) {
+        val rows = mutableMapOf<String, Long>()
+    }
+
+    private var passedOver: PassedOver? = null
 
     override suspend fun open() = store.open()
 
@@ -150,27 +162,38 @@ class SqliteProcessingRepository internal constructor(
 
     override suspend fun next(limit: Int): List<String> {
         require(limit > 0)
-        return locked { db ->
-            val record = recordOf(db) ?: return@locked emptyList()
-            val waiting = Waiting(record, store.ready(), store.rules.value)
-            val found = mutableListOf<Pair<EventPosition, String>>()
-            // Rows are made in the order of their events, so the oldest come first.
-            for (eventId in decisionIds(db, DecisionState.WAITING).asReversed()) {
-                if (found.size == limit) break
-                when (val row = store.readDecision(db, eventId)) {
-                    DecisionLookup.Unreadable -> store.block(db, eventId)
-                    is DecisionLookup.Found -> {
-                        val position = row.decision.position
-                        if (position != null && waiting.offered(row.decision) && !held(db, waiting, row.decision)) {
-                            found += position to eventId
+        // Rows are made in the order of their events, so the oldest come first.
+        val rows = locked { waitingRows(it) }
+        val found = mutableListOf<Pair<EventPosition, String>>()
+        var lifetimes = emptyList<String>()
+        for (chunk in rows.chunked(CHUNK)) {
+            if (found.size == limit) break
+            locked { db ->
+                val record = recordOf(db) ?: return@locked
+                lifetimes = record.eligibility.lifetimes
+                val waiting = Waiting(record, store.ready(), store.rules.value)
+                val under = record.eligibility to waiting.stamp
+                val passed = passedOver?.takeIf { it.under == under } ?: PassedOver(under).also { passedOver = it }
+                for ((eventId, revision) in chunk) {
+                    if (found.size == limit) break
+                    if (passed.rows[eventId] == revision) continue
+                    when (val row = store.readDecision(db, eventId)) {
+                        DecisionLookup.Unreadable -> store.block(db, eventId)
+                        is DecisionLookup.Found -> {
+                            val position = row.decision.position
+                            if (row.state != DecisionState.WAITING) continue
+                            if (position == null || !waiting.offered(row.decision)) {
+                                passed.rows[eventId] = revision
+                            } else if (!held(db, waiting, row.decision)) {
+                                found += position to eventId
+                            }
                         }
+                        DecisionLookup.Missing -> Unit
                     }
-                    DecisionLookup.Missing -> Unit
                 }
             }
-            val lifetimes = record.eligibility.lifetimes
-            found.sortedWith(compareBy({ lifetimes.indexOf(it.first.lifetime) }, { it.first.seq })).map { it.second }
         }
+        return found.sortedWith(compareBy({ lifetimes.indexOf(it.first.lifetime) }, { it.first.seq })).map { it.second }
     }
 
     override suspend fun commit(eventId: String, evaluation: Evaluation, inputs: EvaluationInputs): Committed =
@@ -187,11 +210,7 @@ class SqliteProcessingRepository internal constructor(
         finish(db, eventIds, Decision.DISMISSED) { it != DecisionState.DONE }
     }
 
-    override suspend fun leaveAllUncertain() = locked { db ->
-        finish(db, decisionIds(db, DecisionState.UNCERTAIN), Decision.LEFT_FOR_MANUAL_USE) {
-            it == DecisionState.UNCERTAIN
-        }
-    }
+    override suspend fun leaveAllUncertain() = locked { store.finishUncertain(commit) }
 
     override suspend fun leaveWaiting(eventIds: Set<String>) = locked { db ->
         finish(db, eventIds, Decision.LEFT_FOR_MANUAL_USE) { it == DecisionState.WAITING }
@@ -201,7 +220,7 @@ class SqliteProcessingRepository internal constructor(
         val stored = read(db) as? StoredProcessing.Stored
         if (eventId == null) {
             if (stored != null) {
-                write(stored, Step(stored.record.copy(gaps = stored.record.gaps.filter { it.eventId != null })))
+                write(stored, Step(stored.record.withGaps { it.eventId != null }))
             }
             return@locked
         }
@@ -214,8 +233,7 @@ class SqliteProcessingRepository internal constructor(
         if (stored == null) {
             store.writeDecisions(commit, rows)
         } else {
-            val gaps = stored.record.gaps.filter { it.eventId != eventId }
-            write(stored, Step(stored.record.copy(gaps = gaps), rows))
+            write(stored, Step(stored.record.withGaps { it.eventId != eventId }, rows))
         }
     }
 
@@ -239,16 +257,17 @@ class SqliteProcessingRepository internal constructor(
             val old = row.decision
             val app = old.app
             // A bank that cannot be read is not known to have lost the app.
-            val removed = app != null && old.eligible.isNotEmpty() && old.eligible.all {
-                (!catalog.readOnly || it in institutions) && Source(it, app) !in linked
-            }
+            fun lost(bank: InstitutionId) = app != null &&
+                (!catalog.readOnly || bank in institutions) && Source(bank, app) !in linked
+
+            val removed = old.eligible.isNotEmpty() && old.eligible.all(::lost)
             val cleared = old.copy(waitsFor = emptySet(), waitStamp = null)
+            val anew = cleared.copy(attempts = 0, result = null, reasons = emptyList(), rules = emptyList())
             val next = when {
+                // A bank that may have been on still has the app.
+                removed && !old.uncertain.all(::lost) -> Judged(DecisionState.UNCERTAIN, anew)
                 removed -> Judged(DecisionState.DONE, cleared.copy(reasons = listOf(Decision.SOURCE_REMOVED)))
-                row.state == DecisionState.PROBLEM -> Judged(
-                    DecisionState.WAITING,
-                    cleared.copy(attempts = 0, result = null, reasons = emptyList(), rules = emptyList()),
-                )
+                row.state == DecisionState.PROBLEM -> Judged(DecisionState.WAITING, anew)
                 else -> Judged(DecisionState.WAITING, cleared)
             }
             if (next.state != row.state || next.decision != old) rows[eventId] = next
@@ -264,8 +283,9 @@ class SqliteProcessingRepository internal constructor(
                 val gone = mutableMapOf<String, Judged?>()
                 for (eventId in chunk) {
                     val exists = events.exists(eventId) ?: return@locked false
+                    if (exists) continue
                     val row = store.readDecision(db, eventId)
-                    if (!exists && (row as? DecisionLookup.Found)?.state != DecisionState.DONE) gone[eventId] = null
+                    if ((row as? DecisionLookup.Found)?.state != DecisionState.DONE) gone[eventId] = null
                 }
                 if (gone.isNotEmpty()) store.writeDecisions(commit, gone)
                 true
@@ -290,12 +310,18 @@ class SqliteProcessingRepository internal constructor(
             Alert(it, store.readDecision(db, it), transactions.linkedTo(db, it))
         }
         val lifetimes = recordOf(db)?.eligibility?.lifetimes.orEmpty()
-        fun Alert.position() = (decision as? DecisionLookup.Found)?.decision?.position
-        // One whose row is gone is older than those that name it.
-        val order = compareBy<Alert>(
-            { alert -> alert.position()?.let { lifetimes.indexOf(it.lifetime) } ?: -1 },
-            { alert -> alert.position()?.seq ?: 0 },
-        )
+        // By the place in the event history: a row that the owner made before the walk has no position. A
+        // deleted event keeps the place of its row, and one without either is taken for the oldest.
+        val places = alerts.associate { alert ->
+            val position = (alert.decision as? DecisionLookup.Found)?.decision?.position
+            val found = (events.find(alert.eventId) as? EventLookup.Found)?.event
+            alert.eventId to when {
+                found != null -> lifetimes.lastIndex to found.seq
+                position != null -> lifetimes.indexOf(position.lifetime) to position.seq
+                else -> -1 to 0L
+            }
+        }
+        val order = compareBy<Alert>({ places.getValue(it.eventId).first }, { places.getValue(it.eventId).second })
         Item(alerts.sortedWith(order))
     }
 
@@ -304,7 +330,7 @@ class SqliteProcessingRepository internal constructor(
 
     /** Whether an earlier post of this one is still to be decided, so that this one waits for it. */
     private suspend fun held(db: SQLiteDatabase, waiting: Waiting, decision: Decision): Boolean =
-        decision.earlier.any {
+        decision.related.any {
             val earlier = store.readDecision(db, it) as? DecisionLookup.Found
             earlier?.state == DecisionState.WAITING && waiting.offered(earlier.decision)
         }
@@ -313,9 +339,11 @@ class SqliteProcessingRepository internal constructor(
     private class Component(val open: Set<String>, val context: Set<String>)
 
     private suspend fun component(db: SQLiteDatabase, eventIds: Set<String>): Component {
-        val rows = (decisionIds(db, DecisionState.TASK) + decisionIds(db, DecisionState.WAITING)).mapNotNull {
+        val states = listOf(DecisionState.TASK, DecisionState.WAITING, DecisionState.PROBLEM)
+        val rows = states.flatMap { decisionIds(db, it) }.mapNotNull {
             val row = store.readDecision(db, it) as? DecisionLookup.Found ?: return@mapNotNull null
-            it to row.decision.earlier.toSet()
+            if (placeholder(row) != null) return@mapNotNull null
+            it to row.decision.related.toSet()
         }
         val named = eventIds.toMutableSet()
         rows.filter { it.first in eventIds }.forEach { named += it.second }
@@ -395,7 +423,9 @@ class SqliteProcessingRepository internal constructor(
                     val seen = seen(read)
                     val rows = existing(db, seen)
                     val step = record.walked(seen, read.end, rows::getValue)
-                    write(stored, step)
+                    val written = step.rows.toMutableMap()
+                    store.tell(db, written, step.related)
+                    write(stored, Step(step.record, written))
                     val next = step.record
                     when {
                         read.more && next.eligibility.readFrom(next.cursor) != null -> Walk.MORE
@@ -466,6 +496,7 @@ class SqliteProcessingRepository internal constructor(
                 val step = record.repaired(position, known, one, linked) { checkNotNull(row) }
                 record = step.record
                 rows += step.rows
+                store.tell(db, rows, step.related)
             }
             write(stored, Step(record, rows))
         }
@@ -528,6 +559,7 @@ class SqliteProcessingRepository internal constructor(
     private fun existingOf(row: DecisionLookup): Existing = when {
         row == DecisionLookup.Missing -> Existing.NONE
         placeholder(row) != null -> Existing.UNREAD
+        row is DecisionLookup.Found && row.state == DecisionState.DONE -> Existing.DONE
         else -> Existing.DECIDED
     }
 

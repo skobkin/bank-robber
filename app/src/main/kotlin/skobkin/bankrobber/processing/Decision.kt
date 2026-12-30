@@ -23,13 +23,22 @@ data class Decision(
      */
     val byWalk: Boolean = false,
     val position: EventPosition? = null,
+    /**
+     * The outcome of the evaluation, or [OWNER] or [HANDLED]. A DONE row without it and without one of the
+     * reasons REMOVAL, GROUP_SUMMARY and SOURCE_REMOVED was left for manual use.
+     */
     val result: String? = null,
     val reasons: List<String> = emptyList(),
     val rules: List<String> = emptyList(),
     val defaults: List<String> = emptyList(),
     val attempts: Int = 0,
-    /** Events that this one may update, oldest first. */
-    val earlier: List<String> = emptyList(),
+    /**
+     * Events of the same notification key that share a timestamp, so that one may update the other. An open
+     * row waits for a related open one, so these must not form a circle: a row names only events whose posts
+     * were known when it was made (those before it, or for a repaired event also those after it), and later
+     * only ones that are done.
+     */
+    val related: List<String> = emptyList(),
     /** It may update an earlier one that is not known any more. */
     val marked: Boolean = false,
     val transactionId: String? = null,

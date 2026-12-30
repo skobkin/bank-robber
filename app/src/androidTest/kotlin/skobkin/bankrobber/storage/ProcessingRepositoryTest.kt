@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.InstitutionId
+import skobkin.bankrobber.finance.transactions.NoLookupSource
 import skobkin.bankrobber.model.CapturedEvent
 import skobkin.bankrobber.model.EventPosition
 import skobkin.bankrobber.model.EventType
@@ -126,7 +127,7 @@ class ProcessingRepositoryTest {
             }
         }
         val finance = SqliteFinanceRepository(store, events, commit)
-        val processing = SqliteProcessingRepository(store, events, { RESET_TIME }, commit)
+        val processing = SqliteProcessingRepository(store, events, NoLookupSource, { RESET_TIME }, commit)
         return Open(store, finance, processing, events).also { opened += it }
     }
 
@@ -870,7 +871,7 @@ class ProcessingRepositoryTest {
         val again = open.record(event(key = "k"))
         open.drain()
         assertEquals(DecisionState.WAITING, rows()[again])
-        assertEquals(listOf(first), open.found(again).decision.earlier)
+        assertEquals(listOf(first), open.found(again).decision.related)
     }
 
     @Test
@@ -879,7 +880,7 @@ class ProcessingRepositoryTest {
         open.switch(on())
         val posts = List(3) { open.record(event(key = "k")) }
         open.drain(limit = 1)
-        assertEquals(posts.take(2), open.found(posts[2]).decision.earlier)
+        assertEquals(posts.take(2), open.found(posts[2]).decision.related)
     }
 
     // Which bank was on
@@ -985,7 +986,7 @@ class ProcessingRepositoryTest {
         assertEquals(DecisionState.WAITING, rows()[damaged])
         val row = open.found(damaged)
         assertEquals(setOf(bank), row.decision.eligible)
-        assertTrue(row.decision.marked)
+        assertEquals(false, row.decision.marked)
         assertEquals(2L, row.revision)
     }
 
@@ -1515,7 +1516,7 @@ class ProcessingRepositoryTest {
         open.events.afterRead = {}
         open.drain()
         assertEquals(ids.associateWith { DecisionState.WAITING }, rows())
-        assertEquals("each post counted once", ids.take(4), open.found(ids[4]).decision.earlier)
+        assertEquals("each post counted once", ids.take(4), open.found(ids[4]).decision.related)
     }
 
     // The check before anything is started

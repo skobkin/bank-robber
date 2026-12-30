@@ -13,6 +13,7 @@ import skobkin.bankrobber.processing.Decision
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.Judged
 import skobkin.bankrobber.processing.ProcessingRecord
+import skobkin.bankrobber.processing.knowing
 import javax.crypto.AEADBadTagException
 
 /*
@@ -166,6 +167,30 @@ internal fun decisionPage(db: SQLiteDatabase, state: DecisionState, before: Long
     }
 }
 
+/** The rows that wait, the oldest first, each with its revision, which every write of it raises. */
+internal fun waitingRows(db: SQLiteDatabase): List<Pair<String, Long>> {
+    val selection = "state = '${DecisionState.WAITING.name}'"
+    val columns = arrayOf("event_id", "revision")
+    return db.query(DECISIONS, columns, selection, null, null, null, "rowid").use {
+        buildList { while (it.moveToNext()) cells { it.getString(0) to it.getLong(1) }?.let(::add) }
+    }
+}
+
+/** Ends every uncertain row by its state alone: no payload is read or written. */
+internal suspend fun FinanceStore.finishUncertain(commit: (SQLiteDatabase, () -> Unit) -> Unit) {
+    val db = database()
+    val uncertain = "state = '${DecisionState.UNCERTAIN.name}'"
+    if (decisionCounts(db)[DecisionState.UNCERTAIN] == null) return
+    val arrived: suspend (SQLiteDatabase) -> Boolean = { decisionCounts(it)[DecisionState.UNCERTAIN] == null }
+    val published = committed(db, commit, arrived) {
+        db.execSQL("UPDATE $DECISIONS SET state = '${DecisionState.DONE.name}', revision = revision + 1 WHERE $uncertain")
+    }
+    if (published) {
+        publishCounts(db)
+        changed()
+    }
+}
+
 /** The record row, encrypted. */
 internal suspend fun FinanceStore.sealedRecord(
     db: SQLiteDatabase,
@@ -278,11 +303,37 @@ internal fun processingExists(db: SQLiteDatabase): Boolean = try {
  * The rows that say that the owner linked these events: they are done, whatever stood there before. Empty
  * while processing was never set up.
  */
-internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collection<String>): Map<String, Judged> {
+internal suspend fun FinanceStore.ownerRows(db: SQLiteDatabase, eventIds: Collection<String>): Map<String, Judged?> {
     if (eventIds.isEmpty() || !processingExists(db)) return emptyMap()
-    return eventIds.associateWith { eventId ->
+    val rows = mutableMapOf<String, Judged?>()
+    val related = mutableMapOf<String, MutableSet<String>>()
+    for (eventId in eventIds) {
         val old = (readDecision(db, eventId) as? DecisionLookup.Found)?.decision ?: Decision()
-        Judged(DecisionState.DONE, old.copy(result = Decision.OWNER, waitsFor = emptySet(), waitStamp = null))
+        val done = old.copy(result = Decision.OWNER, waitsFor = emptySet(), waitStamp = null)
+        rows[eventId] = Judged(DecisionState.DONE, done)
+        old.related.filter { it !in eventIds }.forEach { related.getOrPut(it) { mutableSetOf() } += eventId }
+    }
+    tell(db, rows, related)
+    return rows
+}
+
+/**
+ * Adds to [rows], which are to be written, those that have to learn of a done event in [related]. A row
+ * that is not among them is read.
+ */
+internal suspend fun FinanceStore.tell(
+    db: SQLiteDatabase,
+    rows: MutableMap<String, Judged?>,
+    related: Map<String, Set<String>>,
+) {
+    for ((eventId, done) in related) {
+        val row = if (eventId in rows) {
+            rows[eventId]
+        } else {
+            (readDecision(db, eventId) as? DecisionLookup.Found)?.let { Judged(it.state, it.decision) }
+        } ?: continue
+        val knowing = done.fold(row) { known, id -> known.knowing(id) ?: known }
+        if (knowing != row) rows[eventId] = knowing
     }
 }
 

@@ -142,7 +142,7 @@ internal abstract class ProcessingTestBase {
             SqliteFinanceRepository(store, events, commit),
             SqliteRuleRepository(store, commit = commit),
             SqliteTransactionRepository(store, commit = commit),
-            SqliteProcessingRepository(store, events, { RESET_TIME }, commit),
+            SqliteProcessingRepository(store, events, NoLookupSource, { RESET_TIME }, commit),
             events,
         )
         return open.also { opened += it }

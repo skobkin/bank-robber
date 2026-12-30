@@ -156,7 +156,7 @@ internal class ProcessingScenarioTest : ProcessingTestBase() {
         assertEquals(listOf<Committed>(Committed.Decided(DecisionState.TASK)), open.run())
         val task = open.decision(later)
         assertEquals(listOf(Decision.POSSIBLE_UPDATE), task.reasons)
-        assertEquals(listOf(first.id), task.earlier)
+        assertEquals(listOf(first.id), task.related)
         val item = open.processing.item(later.id)
         assertEquals(listOf(first.id, later.id), item.alerts.map { it.eventId })
         assertEquals(1, item.alerts.first().links.size)

@@ -145,7 +145,7 @@ class ProcessingRecordTest {
             at(12),
             none,
         )
-        assertEquals(listOf(id(11)), step.rows.getValue(id(12))!!.decision.earlier)
+        assertEquals(listOf(id(11)), step.rows.getValue(id(12))!!.decision.related)
     }
 
     @Test
@@ -166,7 +166,7 @@ class ProcessingRecordTest {
     }
 
     @Test
-    fun aRepairedEventIsJudgedByItsOwnPositionAndCountsAsMarked() {
+    fun aRepairedEventIsJudgedByItsOwnPositionAsAnyOther() {
         val gap = started().walked(listOf(unread(11)), at(11), none).record
         val off = gap.switched(ProcessingSettings(), banks, true, at(20))
             .let { it.copy(eligibility = it.eligibility.complete(at(20))) }
@@ -174,7 +174,7 @@ class ProcessingRecordTest {
         val row = step.rows.getValue(id(11))!!
         assertEquals(DecisionState.WAITING, row.state)
         assertEquals(setOf(a), row.decision.eligible)
-        assertTrue(row.decision.marked)
+        assertFalse(row.decision.marked)
         assertTrue(step.record.gaps.isEmpty())
     }
 
@@ -189,6 +189,7 @@ class ProcessingRecordTest {
     fun aRepairedEventWhoseGapWasLostIsUncertain() {
         val step = started().repaired(at(11), id(11), seen(event(11), 11), linkedSources(banks)) { Existing.UNREAD }
         assertEquals(DecisionState.UNCERTAIN, step.rows.getValue(id(11))!!.state)
+        assertTrue(step.rows.getValue(id(11))!!.decision.marked)
     }
 
     @Test
@@ -293,7 +294,7 @@ class ProcessingRecordTest {
         assertEquals("ProcessingRecord", record.toString())
         assertEquals("Gap", record.gaps.single().toString())
         assertEquals("Missed", record.missed.toString())
-        assertEquals("Decision", Decision(earlier = listOf(id(1))).toString())
+        assertEquals("Decision", Decision(related = listOf(id(1))).toString())
     }
 
     /** Bank A on from behind 10, the cursor at 10, and the app unlinked without a switch. */
@@ -427,5 +428,120 @@ class ProcessingRecordTest {
         val step = record.searched(listOf(seen(event(8), 8)), at(8), false, linkedSources(banks), none, false)
         assertEquals(Missed(at(8)), step.record.missed)
         assertEquals(setOf(id(8)), step.rows.keys)
+    }
+
+    // A repaired event among the posts of its key
+
+    private fun post(number: Long, key: String = "k", time: Long = 5) = event(number, key = key, time = time)
+
+    private fun removal(number: Long, key: String = "k") = event(number, key = key, type = EventType.REMOVED)
+
+    private fun ProcessingRecord.walk(vararg seen: Seen, existing: (String) -> Existing = none) =
+        walked(seen.toList(), at(seen.maxOf { it.position.seq }), existing)
+
+    private fun ProcessingRecord.repair(event: CapturedEvent, seq: Long, existing: Existing = Existing.UNREAD) =
+        repaired(at(seq), event.id, seen(event, seq), emptySet()) { existing }
+
+    private fun Step.decisionOf(number: Long) = rows.getValue(id(number))!!.decision
+
+    @Test
+    fun aRepairedEventNamesThePostsOfItsKeyBeforeAndAfterIt() {
+        val walked = started().walk(seen(post(11), 11), unread(12), seen(post(13), 13)).record
+        val step = walked.repair(post(12), 12)
+        assertEquals(listOf(id(11), id(13)), step.decisionOf(12).related)
+        assertFalse(step.decisionOf(12).marked)
+        val later = step.record.walk(seen(post(14), 14))
+        assertTrue("it is among the posts of its key", id(12) in later.decisionOf(14).related)
+    }
+
+    @Test
+    fun aKeyRemovedWhileThereIsAGapIsStillComparedAndStaysClosed() {
+        val walked = started().walk(unread(11), seen(post(12), 12), seen(removal(13), 13)).record
+        val step = walked.repair(post(11), 11)
+        assertEquals(listOf(id(12)), step.decisionOf(11).related)
+        assertEquals(emptyList<String>(), step.record.walk(seen(post(14), 14)).decisionOf(14).related)
+    }
+
+    @Test
+    fun aRemovalStillEndsItsKeyForOrdinaryPostsWhileThereIsAGap() {
+        val step = started().walk(unread(11), seen(post(12), 12), seen(removal(13), 13), seen(post(14), 14))
+        assertEquals(emptyList<String>(), step.decisionOf(14).related)
+        assertFalse(step.decisionOf(14).marked)
+    }
+
+    @Test
+    fun aKeyClosedBeforeTheGapIsNotCompared() {
+        val walked = started().walk(seen(post(11), 11), seen(removal(12), 12), unread(13)).record
+        val step = walked.repair(post(13), 13)
+        assertEquals(emptyList<String>(), step.decisionOf(13).related)
+        assertFalse(step.decisionOf(13).marked)
+    }
+
+    @Test
+    fun twoRepairedEventsOfAClosedKeyFindEachOther() {
+        val walked = started().walk(unread(11), seen(post(12), 12), unread(13), seen(removal(14), 14)).record
+        val first = walked.repair(post(11), 11)
+        val second = first.record.repair(post(13), 13)
+        assertEquals(listOf(id(12)), first.decisionOf(11).related)
+        assertEquals(listOf(id(12), id(11)), second.decisionOf(13).related)
+    }
+
+    @Test
+    fun aClosedKeyThatHadToBeDroppedMarksWhatIsRepaired() {
+        for (closed in listOf(Updates.MAX_KEYS, Updates.MAX_KEYS + 1)) {
+            val seen = (0 until closed).flatMap { number ->
+                val seq = 12L + 2 * number
+                listOf(seen(post(seq, "key$number", 0), seq), seen(removal(seq + 1, "key$number"), seq + 1))
+            }
+            val walked = started().walk(unread(11), *seen.toTypedArray()).record
+            assertEquals("$closed", closed > Updates.MAX_KEYS, walked.repair(post(11), 11).decisionOf(11).marked)
+        }
+    }
+
+    @Test
+    fun aRepairedEventUnderTheMarksOfItsAppIsMarked() {
+        val seen = (0..Updates.MAX_KEYS).map { seen(post(12L + it, "key$it", 100), 12L + it) }
+        val walked = started().walk(unread(11), *seen.toTypedArray()).record
+        assertTrue(walked.repair(post(11, "gone", 100), 11).decisionOf(11).marked)
+    }
+
+    // A decided event and the rows that may be about the same notification
+
+    @Test
+    fun aDoneEventIsToldToTheOpenRowsThatItMayRepeat() {
+        val done = { it: String -> if (it == id(12)) Existing.DONE else Existing.NONE }
+        val together = started().walk(seen(post(11), 11), seen(post(12), 12), existing = done)
+        assertEquals(listOf(id(12)), together.decisionOf(11).related)
+        val first = started().walk(seen(post(11), 11)).record
+        val later = first.walk(seen(post(12), 12), existing = done)
+        assertEquals(mapOf(id(11) to setOf(id(12))), later.related)
+    }
+
+    @Test
+    fun anEventThatIsNotDoneIsNeverAddedToAnOlderRow() {
+        val open = { it: String -> if (it == id(12)) Existing.DECIDED else Existing.NONE }
+        val step = started().walk(seen(post(11), 11), seen(post(12), 12), existing = open)
+        assertEquals(emptyList<String>(), step.decisionOf(11).related)
+        assertTrue(step.related.isEmpty())
+    }
+
+    @Test
+    fun aRepairedEventThatIsDoneAlreadyIsToldToTheOthers() {
+        val walked = started().walk(seen(post(11), 11), unread(12), seen(post(13), 13)).record
+        val step = walked.repair(post(12), 12, Existing.DONE)
+        assertEquals(mapOf(id(11) to setOf(id(12)), id(13) to setOf(id(12))), step.related)
+        assertTrue(step.rows.isEmpty())
+    }
+
+    @Test
+    fun onlyARowStillToBeDecidedTakesAnother() {
+        fun row(state: DecisionState, vararg reasons: String) =
+            Judged(state, Decision(reasons = reasons.toList())).knowing(id(1))?.decision?.related
+        assertEquals(listOf(id(1)), row(DecisionState.WAITING))
+        assertEquals(listOf(id(1)), row(DecisionState.PROBLEM, "TOO_MUCH_WORK"))
+        assertEquals(null, row(DecisionState.PROBLEM, Decision.UNREADABLE_EVENT))
+        for (state in listOf(DecisionState.TASK, DecisionState.UNCERTAIN, DecisionState.DONE, DecisionState.UNMATCHED)) {
+            assertEquals(null, row(state))
+        }
     }
 }

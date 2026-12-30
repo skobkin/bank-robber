@@ -172,7 +172,9 @@ internal class DecisionCommit(
 
         // 4
         if (linked(db, eventId)) {
-            return write(DecisionState.DONE, base.copy(result = Decision.OWNER), Committed.TakenByOwner)
+            return Plan(Committed.TakenByOwner) {
+                store.writeDecisions(commit, store.ownerRows(db, listOf(eventId)))
+            }
         }
         // 5
         val catalog = store.ready()
@@ -217,7 +219,10 @@ internal class DecisionCommit(
         if (matched.none { it in decision.eligible || it in decision.uncertain }) {
             return write(DecisionState.DONE, judged.copy(reasons = listOf(Decision.BANK_OFF)))
         }
-        if (matched.none { it in decision.eligible }) return write(DecisionState.UNCERTAIN, proposed)
+        // Without a result, as every uncertain row: ending it leaves it as left for manual use.
+        if (matched.none { it in decision.eligible }) {
+            return write(DecisionState.UNCERTAIN, proposed.copy(result = null))
+        }
         if (matched.none { it in free }) {
             val next = decision.copy(waitsFor = matched intersect decision.eligible, waitStamp = waiting.stamp)
             if (next == decision) return Plan(Committed.Waits)
@@ -226,11 +231,11 @@ internal class DecisionCommit(
         fun task(reason: String) =
             write(DecisionState.TASK, proposed.copy(reasons = listOf(reason) + proposed.reasons))
         // 11
-        val earlier = decision.earlier.map { store.readDecision(db, it) }
-        if (earlier.any { it is DecisionLookup.Found && it.state == DecisionState.WAITING && waiting.offered(it.decision) }) {
+        val related = decision.related.map { store.readDecision(db, it) }
+        if (related.any { it is DecisionLookup.Found && it.state == DecisionState.WAITING && waiting.offered(it.decision) }) {
             return Plan(Committed.Waits)
         }
-        if (decision.marked || earlier.any(::financial)) return task(Decision.POSSIBLE_UPDATE)
+        if (decision.marked || related.any(::financial)) return task(Decision.POSSIBLE_UPDATE)
         // 12
         if (evaluation.outcome == Outcome.REVIEW) return write(DecisionState.TASK, proposed)
         val proposal = checkNotNull(evaluation.proposal)
