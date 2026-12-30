@@ -75,6 +75,9 @@ class SqliteFinanceRepository internal constructor(
      */
     private suspend fun switchFor(db: SQLiteDatabase, old: FinanceCatalog, new: FinanceCatalog): Switch? {
         if (!store.processingRecorded) return null
+        fun unmade() = Switch.Unmade.takeIf {
+            linkedSources(old.institutions.values) != linkedSources(new.institutions.values)
+        }
         val found = try {
             store.readProcessing(db)
         } catch (e: CancellationException) {
@@ -84,10 +87,14 @@ class SqliteFinanceRepository internal constructor(
         } catch (e: KeystoreUnavailableException) {
             throw e
         } catch (_: Exception) {
-            val switches = linkedSources(old.institutions.values) != linkedSources(new.institutions.values)
-            return if (switches) Switch.Unmade else null
+            return unmade()
         }
-        val stored = found as? StoredProcessing.Stored ?: return null
+        val stored = when (found) {
+            is StoredProcessing.Stored -> found
+            // The damage may pass, with the record as it was before this change.
+            is StoredProcessing.Damaged -> return unmade()
+            StoredProcessing.None -> return null
+        }
         val next = stored.record.changedTo(
             stored.record.eligibility.settings,
             old.institutions.values,

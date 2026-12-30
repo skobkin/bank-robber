@@ -607,6 +607,40 @@ class ProcessingRepositoryTest {
         assertRememberedOverARestart(unlinkedAndRelinkedUnseen())
     }
 
+    /** The damage may pass, and the record then says what it said before the changes. */
+    @Test
+    fun aSwitchNotMadeOverADamagedRecordIsRememberedOverARestart() = test {
+        val open = stocked()
+        open.switch(on())
+        val walked = open.record()
+        open.drain()
+        val payload = database { db ->
+            db.rawQuery("SELECT payload FROM processing", null).use {
+                check(it.moveToFirst())
+                it.getBlob(0)
+            }
+        }
+        damageRecord()
+        open.finance.update(::archive)
+        val during = open.record()
+        open.finance.update(::restore)
+        database { it.execSQL("UPDATE processing SET payload = ?", arrayOf<Any>(payload)) }
+        assertRememberedOverARestart(Triple(open, walked, during))
+    }
+
+    @Test
+    fun aResetToOffLeavesNoMarkOfASwitchNotMadeOverADamagedRecord() = test {
+        val open = stocked()
+        open.switch(on())
+        damageRecord()
+        open.finance.update(::archive)
+        open.finance.update(::restore)
+        assertEquals(1L, database { DatabaseUtils.queryNumEntries(it, "unmade_switch") })
+        open.processing.resetToOff()
+        assertEquals(0L, database { DatabaseUtils.queryNumEntries(it, "unmade_switch") })
+        assertEquals(false, restart(open).ready.switching)
+    }
+
     @Test
     fun aRestartBetweenTheTwoOppositeChangesKeepsTheFirstInMind() = test {
         val first = stocked()
