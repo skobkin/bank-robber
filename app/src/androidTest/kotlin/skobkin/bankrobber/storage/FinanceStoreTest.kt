@@ -677,6 +677,8 @@ class FinanceStoreTest {
     /** The catalog is the same after it, so only the signal can tell that the rules are there again. */
     @Test
     fun rulesThatCanBeReadAgainRaiseTheChangeSignal() = test {
+        // A table that cannot be read may hold records, which without a key would be a lost one.
+        keys.create()
         val store = store()
         store.open()
         database { it.execSQL("ALTER TABLE rules RENAME TO rules_away") }
