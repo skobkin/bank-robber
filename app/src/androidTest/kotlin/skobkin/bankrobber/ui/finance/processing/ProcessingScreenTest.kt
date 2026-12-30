@@ -188,6 +188,9 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
         awaitCount(DecisionState.UNCERTAIN, 1)
         await(hasText("Recorded around a switch: 1"))
         awaitGone(hasText("Some notifications may not have been processed"))
+
+        tap("Recorded around a switch: 1")
+        await(hasText("Leave all for manual use"))
     }
 
     @Test
