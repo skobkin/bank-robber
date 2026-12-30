@@ -362,7 +362,8 @@ internal fun TransactionRow(
             Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (origin != null) {
-            Text(stringResource(R.string.review_prepared))
+            val several = origin.sources.size > 1
+            Text(stringResource(if (several) R.string.review_prepared_several else R.string.review_prepared))
             DefaultLines(origin.defaults)
         }
         if (showReview && !ignored) Text(stringResource(reviewText(transaction.review)), color = muted)

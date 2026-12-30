@@ -421,6 +421,9 @@ class ReviewScenariosTest : ReviewUiTestBase() {
         awaitText("Prepared from notifications")
         awaitThat { rule.onAllNodes(hasText("From Demo", substring = true)).fetchSemanticsNodes().size == 2 }
         screenshot("merged-detail")
+        tapIcon("Back")
+        node(hasText("Prepared from notifications", substring = true) and hasClickAction())
+        screenshot("merged-list")
 
         rest()
 
