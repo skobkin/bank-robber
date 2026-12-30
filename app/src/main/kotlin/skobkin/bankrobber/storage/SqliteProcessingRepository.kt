@@ -596,19 +596,24 @@ class SqliteProcessingRepository internal constructor(
     }
 }
 
-/** Reads [databaseFile] as it is: creates and upgrades nothing and needs no key. */
+/**
+ * Reads [databaseFile] as it is: creates and upgrades nothing and needs no key. A commit that the process
+ * died in leaves a journal that only a writer can roll back, so a failed read is tried once more as one.
+ */
 internal suspend fun optIn(databaseFile: File, io: CoroutineDispatcher = Dispatchers.IO): OptIn = withContext(io) {
     if (!databaseFile.exists()) return@withContext OptIn.NO
-    try {
-        val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
-        // The default error handler would delete a corrupt database.
-        val keep = DatabaseErrorHandler { }
-        SQLiteDatabase.openDatabase(databaseFile.path, null, flags, keep).use { db ->
-            val recorded = db.version >= PROCESSING_VERSION &&
-                DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM processing)", null) > 0
-            if (recorded) OptIn.YES else OptIn.NO
+    for (access in intArrayOf(SQLiteDatabase.OPEN_READONLY, SQLiteDatabase.OPEN_READWRITE)) {
+        try {
+            val flags = access or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            // The default error handler would delete a corrupt database.
+            val keep = DatabaseErrorHandler { }
+            SQLiteDatabase.openDatabase(databaseFile.path, null, flags, keep).use { db ->
+                val recorded = db.version >= PROCESSING_VERSION &&
+                    DatabaseUtils.longForQuery(db, "SELECT EXISTS(SELECT 1 FROM processing)", null) > 0
+                return@withContext if (recorded) OptIn.YES else OptIn.NO
+            }
+        } catch (_: Exception) {
         }
-    } catch (_: Exception) {
-        OptIn.UNKNOWN
     }
+    OptIn.UNKNOWN
 }

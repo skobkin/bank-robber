@@ -1,5 +1,8 @@
 package skobkin.bankrobber.storage
 
+import org.junit.Assert.assertThrows
+import android.database.sqlite.SQLiteException
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDiskIOException
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -1573,6 +1576,58 @@ class ProcessingRepositoryTest {
         opened -= open
         keys.delete()
         assertEquals(OptIn.YES, optIn(file))
+    }
+
+    /** A kill in the middle of a commit leaves a journal that only a writer can roll back. */
+    @Test
+    fun theOptInCheckRollsBackWhatAKillLeft() = test {
+        val open = stocked()
+        open.switch(on())
+        close(open)
+        leaveAsKilledInACommit()
+
+        assertEquals(OptIn.YES, optIn(file))
+
+        database { assertEquals(FinanceDatabase.VERSION, it.version) }
+        assertEquals("ok", database { it.strings("PRAGMA integrity_check") }.single())
+    }
+
+    @Test
+    fun theOptInCheckUpgradesNothingWhereItRollsBack() = test {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 3 }
+        leaveAsKilledInACommit()
+
+        assertEquals(OptIn.NO, optIn(file))
+
+        database { assertEquals(3, it.version) }
+        assertTrue(database { it.strings("SELECT name FROM sqlite_master WHERE name = 'processing'") }.isEmpty())
+    }
+
+    /** The database and its journal as they are while a commit is under way, in place of the whole ones. */
+    private fun leaveAsKilledInACommit() {
+        val journal = File("${file.path}-journal")
+        val torn = File("${file.path}-torn")
+        val tornJournal = File("${file.path}-torn-journal")
+        database { db ->
+            db.disableWriteAheadLogging()
+            db.execSQL("CREATE TABLE ballast (bytes BLOB)")
+            db.rawQuery("PRAGMA cache_size = 1", null).use { it.moveToFirst() }
+            db.beginTransaction()
+            // More than the cache holds, so that pages reach the file before the commit.
+            repeat(200) { db.execSQL("INSERT INTO ballast VALUES (randomblob(4000))") }
+            file.copyTo(torn)
+            journal.copyTo(tornJournal)
+            db.endTransaction()
+        }
+        torn.copyTo(file, overwrite = true)
+        tornJournal.copyTo(journal, overwrite = true)
+        torn.delete()
+        tornJournal.delete()
+        assertThrows(SQLiteException::class.java) {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY) { }.use {
+                DatabaseUtils.queryNumEntries(it, "sqlite_master")
+            }
+        }
     }
 
     @Test
