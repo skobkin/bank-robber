@@ -67,7 +67,8 @@ class NotificationListTest : ProcessingUiTestBase() {
         tap("Try again")
 
         await(hasText("There are no problems."))
-        assertEquals(DecisionState.UNMATCHED, state(event))
+        // It leaves the list as waiting, and is decided a moment later.
+        awaitThat { state(event) == DecisionState.UNMATCHED }
     }
 
     @Test
