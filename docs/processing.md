@@ -113,8 +113,9 @@ later. The job carries no data, is not periodic and asks for no permission.
 How soon Android runs a job is up to Android and the phone's battery management. If the screen says
 **Background retry is unavailable**, work goes on only while the app runs.
 
-A notification that fails for a passing reason is tried again after 5 and 30 seconds, then with the job
-or with later notifications. After five failures it is listed under **Problems**. A job that keeps
+After a passing failure the app tries again after 5 and 30 seconds, then with the job or with later
+notifications. A notification whose result could not be stored five times is listed under **Problems**;
+while the storage or the key cannot be used at all, nothing is counted. A job that keeps
 failing without progress stops asking to be run again until you open the app.
 
 ## Damaged settings, lost key, deleted history
@@ -136,8 +137,8 @@ failing without progress stops asking to be run again until you open the app.
 
 Everything is in `finance.db`, encrypted with the key of the financial data:
 
-- the settings, since when each institution's app is on, how far the history was read, and up to 200
-  notification keys of apps whose notifications are still on the screen, to recognize updates;
+- the settings, since when each institution's app is on, how far the history was read, and the
+  notification keys of up to 200 notifications that are still on the screen, to recognize updates;
 - for each handled notification, codes and IDs: the institutions that were on, the result, reasons and
   rules, which values came from a default, related notifications, the app and the created transaction.
   No text, amount or pattern.
