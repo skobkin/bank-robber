@@ -1,19 +1,28 @@
 package skobkin.bankrobber.ui.finance.processing
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import skobkin.bankrobber.AppContainer
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceStore
+import skobkin.bankrobber.storage.ProcessingRepository
 import skobkin.bankrobber.storage.ProcessingState
 import skobkin.bankrobber.storage.SqliteFinanceRepository
+import skobkin.bankrobber.ui.AppNavigation
+import skobkin.bankrobber.ui.BankRobberTheme
 import skobkin.bankrobber.ui.finance.rules.RuleCheckUiTest
+import skobkin.bankrobber.ui.finance.transactions.ProvideLookups
 
 /** The bank of the rule tests with processing, as the real processor of the app does it. */
 @OptIn(ExperimentalTestApi::class)
@@ -90,6 +99,27 @@ abstract class ProcessingUiTestBase : RuleCheckUiTest() {
             }
         finance.retry()
     }
+
+    /** The app as [container] is, but for what is given. */
+    protected fun watched(
+        processing: ProcessingRepository = container.processing,
+        finance: FinanceRepository = container.finance,
+    ) = with(container) {
+        AppContainer(settings, events, finance, transactions, rules, listener, issues, lookups, processing, processor)
+    }
+
+    /** Processing in a state that stays as the test sets it. */
+    protected open inner class FixedProcessing(initial: ProcessingState) :
+        ProcessingRepository by container.processing {
+        override val state = MutableStateFlow(initial)
+
+        override suspend fun open() {}
+    }
+
+    protected fun show(content: @Composable () -> Unit) =
+        rule.runOnUiThread { rule.activity.setContent { BankRobberTheme { content() } } }
+
+    protected fun showApp(app: AppContainer) = show { ProvideLookups(app.lookups) { AppNavigation(app) } }
 
     protected companion object {
         const val TITLE = "Background processing"

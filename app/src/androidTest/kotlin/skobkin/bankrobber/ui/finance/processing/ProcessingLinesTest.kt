@@ -7,6 +7,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import skobkin.bankrobber.processing.DecisionState
+import skobkin.bankrobber.storage.DecisionLookup
+import skobkin.bankrobber.storage.ProcessingRepository
+import skobkin.bankrobber.storage.ProcessingState
+import skobkin.bankrobber.storage.StorageProblem
 
 /** The rows of the institution and of the notification. */
 @OptIn(ExperimentalTestApi::class)
@@ -61,10 +65,33 @@ class ProcessingLinesTest : ProcessingUiTestBase() {
     fun aNotificationWithoutADecisionSaysNothingOfProcessing() {
         seedBank()
         record("Something else")
+        var reads = 0
+        val reading = object : ProcessingRepository by container.processing {
+            override suspend fun decision(eventId: String): DecisionLookup =
+                container.processing.decision(eventId).also { reads++ }
+        }
+        showApp(watched(reading))
 
         openNotification("Something else")
 
         await(hasText("Create transaction"))
-        awaitGone(hasText(TITLE))
+        awaitThat { reads > 0 }
+        rule.waitForIdle()
+        rule.onNode(hasText(TITLE)).assertDoesNotExist()
+    }
+
+    @Test
+    fun whileProcessingIsStoppedANotificationIsNotSaidToWaitForABankThatIsOff() {
+        seedBank()
+        val event = waiting()
+        val processing = FixedProcessing(ProcessingState.Damaged)
+        val watched = watched(processing)
+
+        show { EventProcessing(event, watched) {} }
+
+        await(hasText("Processing is stopped: the settings are damaged."))
+        rule.onNode(hasText("Waits", substring = true)).assertDoesNotExist()
+        processing.state.value = ProcessingState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
+        await(hasText("Background processing cannot be read now."))
     }
 }

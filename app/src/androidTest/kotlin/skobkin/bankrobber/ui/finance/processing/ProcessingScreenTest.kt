@@ -5,46 +5,56 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import skobkin.bankrobber.AppContainer
+import skobkin.bankrobber.finance.InstitutionId
 import skobkin.bankrobber.processing.DecisionState
 import skobkin.bankrobber.processing.ProcessingMode
 import skobkin.bankrobber.processing.ProcessingSettings
+import skobkin.bankrobber.processing.ProcessorState
 import skobkin.bankrobber.settings.AppSettings
 import skobkin.bankrobber.storage.EventsUnavailableException
+import skobkin.bankrobber.storage.FinanceRepository
 import skobkin.bankrobber.storage.FinanceStore
 import skobkin.bankrobber.storage.ProcessingRepository
 import skobkin.bankrobber.storage.ProcessingState
+import skobkin.bankrobber.storage.StorageProblem
 import skobkin.bankrobber.ui.BankRobberTheme
 import skobkin.bankrobber.ui.dashboard.DashboardScreen
 import skobkin.bankrobber.ui.dashboard.DashboardViewModel
-import java.io.File
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ProcessingScreenTest : ProcessingUiTestBase() {
-    /** How often a new dashboard with [file] as the financial data had opened processing once it said Off. */
+    /**
+     * How often a new dashboard with [file] as the financial data had opened the financial data or
+     * processing once it said Off.
+     */
     private fun opensByDashboard(file: File): Int {
         var opens = 0
-        val recording = object : ProcessingRepository by container.processing {
+        val processing = object : ProcessingRepository by container.processing {
             override suspend fun open() {
                 opens++
                 container.processing.open()
             }
         }
-        val watched = with(container) {
-            AppContainer(
-                settings, events, finance, transactions, rules, listener, issues, lookups, recording, processor,
-            )
+        val finance = object : FinanceRepository by container.finance {
+            override suspend fun open() {
+                opens++
+                container.finance.open()
+            }
         }
+        val watched = watched(processing, finance)
         // A new screen, which says Off only after it has looked for the file.
         rule.runOnUiThread {
             val model = DashboardViewModel(watched, file)
@@ -57,15 +67,23 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
 
     @Test
     fun lookingAtTheDashboardWithoutFinancialDataDoesNotOpenIt() {
-        val missing = File(app.noBackupFilesDir, "no-finance.db")
-
-        assertEquals(0, opensByDashboard(missing))
-        assertFalse(missing.exists())
+        assertEquals(0, opensByDashboard(File(app.noBackupFilesDir, "no-finance.db")))
     }
 
     @Test
     fun theDashboardOpensTheFinancialDataThatIsThere() {
         assertTrue(opensByDashboard(FinanceStore.databaseFile(app)) > 0)
+    }
+
+    private fun showScreen(
+        processing: ProcessingRepository,
+        processor: StateFlow<ProcessorState> = container.processor.state,
+    ) {
+        rule.runOnUiThread {
+            val model = ProcessingViewModel(container.finance, processing, container.settings, processor)
+            val links = ProcessingLinks({}, {}, {}, {}, {})
+            rule.activity.setContent { BankRobberTheme { ProcessingScreen(model, {}, links) } }
+        }
     }
 
     @Test
@@ -114,11 +132,7 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
                 container.processing.change { next }
             }
         }
-        rule.runOnUiThread {
-            val model = ProcessingViewModel(container.finance, refusing, container.settings, container.processor.state)
-            val links = ProcessingLinks({}, {}, {}, {}, {})
-            rule.activity.setContent { BankRobberTheme { ProcessingScreen(model, {}, links) } }
-        }
+        showScreen(refusing)
 
         choose("Default", "Off")
         await(hasContentDescription("Default: Off") and isSelected())
@@ -177,10 +191,10 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
         await(hasText(TITLE) and hasText("Paused"))
         openProcessing()
         await(hasText("1 notification is waiting."))
-        await(hasText("They wait because processing is paused.", substring = true))
+        await(hasText("It waits because processing is paused. Turn Pause all off, then press", substring = true))
 
         tap("Waiting: 1")
-        await(hasText("Waits because processing is paused.", substring = true))
+        await(hasText("Waits because processing is paused. Turn Pause all off, then press", substring = true))
         tap("Leave for manual use")
 
         await(hasText("Nothing is waiting."))
@@ -202,5 +216,101 @@ class ProcessingScreenTest : ProcessingUiTestBase() {
         awaitCount(DecisionState.UNMATCHED, 1)
         await(hasText("Nothing is waiting."))
         await(hasText("Not recognized: 1"))
+    }
+
+    @Test
+    fun aSwitchThatIsNotCompletedSaysWhichWayItGoes() {
+        seedBank()
+        val processing = FixedProcessing(
+            ProcessingState.Ready(ProcessingSettings(default = ProcessingMode.PREPARE), switching = true),
+        )
+        showScreen(processing)
+        await(hasText("Starting"))
+
+        processing.state.value = ProcessingState.Ready(switching = true)
+
+        await(hasText("Off, checking the last notifications"))
+    }
+
+    @Test
+    fun whatWaitsWhileOffSaysBothSteps() {
+        seedBank()
+        showScreen(FixedProcessing(ProcessingState.Ready(counts = mapOf(DecisionState.WAITING to 1))))
+
+        await(hasText("1 notification is waiting."))
+        await(hasText("It waits because processing is off. Turn it on, then press Process pending now."))
+        await(hasText("Only notifications recorded from now on are prepared, and nothing is approved without you."))
+    }
+
+    @Test
+    fun aMissingBackgroundRetryIsNamed() {
+        seedBank()
+        showScreen(container.processing, MutableStateFlow(ProcessorState(retryUnavailable = true)))
+
+        await(hasText("Background retry is unavailable.", substring = true))
+    }
+
+    @Test
+    fun aRetryThatDoesNotHelpSaysSo() {
+        seedBank()
+        val unavailable = ProcessingState.Unavailable(StorageProblem.DATABASE_UNAVAILABLE)
+        showScreen(FixedProcessing(unavailable))
+        await(hasText("Background processing cannot be read. Nothing was deleted.", substring = true))
+
+        tap("Retry")
+
+        await(hasText("The problem with the financial data is still there."))
+    }
+
+    @Test
+    fun anInstitutionWithoutAnAppAndAnArchivedOneWithAnOverrideAreNamed() {
+        val bare = InstitutionId.random()
+        val old = InstitutionId.random()
+        seed {
+            val added = it.addInstitution(bare, "Bare Bank", null).addInstitution(old, "Old Bank", null)
+                .linkPackage(old, "com.example.old")
+            val archived = added.institutions.getValue(old).copy(archived = true)
+            added.copy(institutions = added.institutions + (old to archived))
+        }
+        val settings = ProcessingSettings(institutions = mapOf(old to ProcessingMode.PREPARE))
+        showScreen(FixedProcessing(ProcessingState.Ready(settings)))
+
+        node(hasText("No app is linked, so nothing is prepared."))
+        node(hasText("Old Bank"))
+        node(hasText("Now: Off, because the institution is archived."))
+    }
+
+    @Test
+    fun aQuestionAboutAResetGoesAwayWithTheDamage() {
+        seedBank()
+        val processing = FixedProcessing(ProcessingState.Damaged)
+        showScreen(processing)
+        tap("Reset to Off")
+        await(isDialog())
+
+        processing.state.value = ProcessingState.Ready()
+        awaitGone(isDialog())
+        processing.state.value = ProcessingState.Damaged
+
+        await(hasText("Processing is stopped"))
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun aQuestionAboutWhatWasMissedGoesAwayWithIt() {
+        seedBank()
+        val processing = FixedProcessing(ProcessingState.Ready(missed = true))
+        showScreen(processing)
+        tap("Ignore")
+        await(isDialog())
+
+        processing.state.value = ProcessingState.Ready()
+        awaitGone(isDialog())
+        processing.state.value = ProcessingState.Ready(missed = true)
+
+        await(hasText("Some notifications may not have been processed"))
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
     }
 }
