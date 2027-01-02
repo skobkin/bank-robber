@@ -188,9 +188,9 @@ it. Turning processing off removes nothing. The [export](export.md) is unchanged
   could not be read.
 - If the stored list of notifications saved by hand is damaged, what cannot be read of it is given up, and
   an update of such a notification can become an extra transaction in **Needs review**.
-- If a notification that you saved or linked by hand while processing was off or paused is deleted, or
-  cannot be read any more, before processing has looked at it, its update is not recognized and can
-  become an extra transaction in **Needs review**, beside the one saved by hand.
+- If a notification that you saved or linked by hand is deleted, or cannot be read any more, before
+  processing has looked at it, its update is not recognized and can become an extra transaction in
+  **Needs review**, beside the one saved by hand. This is most likely while processing is off or paused.
 - Updates are recognized only by key and timestamp. The same purchase announced under another key, or
   with new timestamps, or by two apps, gives two transactions. Only transfers are compared with what is
   recorded already.
@@ -211,7 +211,8 @@ the writes, `ui/finance/processing/` the screens.
    Which institutions were on is fixed here.
 2. **Evaluate** (`Processor`): the same evaluator as the check screen, without any lock.
 3. **Commit** (`DecisionCommit`): under the finance lock, the first that applies. The row is unreadable
-   or decided already; a link exists; no institution is free to go; the inputs changed, so evaluate
+   or decided already; a change of the catalog still waits for its switch, so walk again first; a link
+   exists; no institution is free to go; the inputs changed, so evaluate
    again; skipped, excluded, error or not recognized; the matched institution was off, uncertain or is
    not free; possible update; needs a check; possible counterpart; else the transaction, its link and
    the row's end are written in one commit. Directly before writing it asks whether the event still

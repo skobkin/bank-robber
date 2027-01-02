@@ -231,6 +231,7 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
         open.finance.update(away)
         open.finance.update(back)
         sql("ALTER TABLE hidden RENAME TO processing")
+        assertEquals(1, marks())
         if (repairFails) {
             sql("CREATE TRIGGER full BEFORE DELETE ON unmade_switch BEGIN SELECT RAISE(ROLLBACK, 'full'); END")
             // The job is asked for again only after a round that failed.
