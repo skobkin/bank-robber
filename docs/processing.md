@@ -188,6 +188,9 @@ it. Turning processing off removes nothing. The [export](export.md) is unchanged
   could not be read.
 - If the stored list of notifications saved by hand is damaged, what cannot be read of it is given up, and
   an update of such a notification can become an extra transaction in **Needs review**.
+- If a notification that you saved or linked by hand while processing was off or paused is deleted, or
+  cannot be read any more, before processing has looked at it, its update is not recognized and can
+  become an extra transaction in **Needs review**, beside the one saved by hand.
 - Updates are recognized only by key and timestamp. The same purchase announced under another key, or
   with new timestamps, or by two apps, gives two transactions. Only transfers are compared with what is
   recorded already.
