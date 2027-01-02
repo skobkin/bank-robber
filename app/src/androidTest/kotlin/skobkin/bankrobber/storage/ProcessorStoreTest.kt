@@ -1,5 +1,6 @@
 package skobkin.bankrobber.storage
 
+import android.database.DatabaseUtils
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -14,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import skobkin.bankrobber.finance.FinanceCatalog
 import skobkin.bankrobber.finance.rules.SyntheticReplay
 import skobkin.bankrobber.finance.rules.evaluate
 import skobkin.bankrobber.finance.rules.gold
@@ -27,6 +29,7 @@ import skobkin.bankrobber.processing.ProcessingSettings
 import skobkin.bankrobber.processing.Processor
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The processor on real stores, held where an owner or a switch can come in between. */
 @RunWith(AndroidJUnit4::class)
@@ -41,13 +44,15 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
         runs.delete()
     }
 
-    private object NoJobs : JobPlatform {
+    private class Jobs : JobPlatform {
+        @Volatile var onSchedule: () -> Unit = {}
         override fun pending() = false
-        override fun schedule() = true
+        override fun schedule() = true.also { onSchedule() }
     }
 
     private inner class Driven(val open: Open, evaluator: Evaluator = ::evaluate) {
-        val gate = JobGate(NoJobs, runs)
+        val jobs = Jobs()
+        val gate = JobGate(jobs, runs)
         val processor = Processor(
             open.processing,
             open.events,
@@ -201,6 +206,91 @@ internal class ProcessorStoreTest : ProcessingTestBase() {
         assertTrue(open.all().isEmpty())
         assertTrue(links().isEmpty())
     }
+
+    /**
+     * The catalog is changed and changed back while an evaluation is held and the record cannot be read, so
+     * that catalog and spans look as before when the evaluation is committed.
+     */
+    private fun changedBackUnseenUnderAnEvaluation(
+        away: (FinanceCatalog) -> FinanceCatalog,
+        back: (FinanceCatalog) -> FinanceCatalog,
+        repairFails: Boolean = false,
+    ) = test {
+        fresh()
+        val open = started()
+        val held = Held()
+        val evaluations = AtomicInteger()
+        val driven = Driven(open, { event, rules, catalog, complete, lookups, checkpoint ->
+            evaluations.incrementAndGet()
+            held(event, rules, catalog, complete, lookups, checkpoint)
+        })
+        val first = open.record(22)
+        driven.processor.signal()
+        held.reached.await()
+        sql("ALTER TABLE processing RENAME TO hidden")
+        open.finance.update(away)
+        open.finance.update(back)
+        sql("ALTER TABLE hidden RENAME TO processing")
+        if (repairFails) {
+            sql("CREATE TRIGGER full BEFORE DELETE ON unmade_switch BEGIN SELECT RAISE(ROLLBACK, 'full'); END")
+            // The job is asked for again only after a round that failed.
+            val failed = CompletableDeferred<Unit>()
+            driven.jobs.onSchedule = { failed.complete(Unit) }
+            held.release()
+            failed.await()
+            assertTrue(open.all().isEmpty())
+            assertTrue(links().isEmpty())
+            assertEquals(1, marks())
+            assertEquals(1, evaluations.get())
+            sql("DROP TRIGGER full")
+            driven.processor.signal()
+        } else {
+            held.release()
+        }
+        driven.drain()
+
+        assertTrue(open.all().isEmpty())
+        assertTrue(links().isEmpty())
+        assertEquals(DecisionState.WAITING, state(first))
+        assertEquals(false, open.ready.switching)
+        assertEquals(0, marks())
+        assertEquals(1, evaluations.get())
+
+        val independent = open.record(clone(first, 60_000))
+        driven.processor.signal()
+        driven.drain()
+        assertEquals(listOf(independent.id), links())
+        assertEquals(DecisionState.WAITING, state(first))
+
+        open.processing.processPending()
+        driven.processor.switched()
+        driven.drain()
+        assertEquals(2, open.all().size)
+        assertEquals(1, open.of(first).size)
+    }
+
+    private fun marks() = database {
+        DatabaseUtils.queryNumEntries(it, "unmade_switch").toInt()
+    }
+
+    @Test
+    fun anEvaluationHeldOverAnUnseenArchiveAndRestoreCreatesNothing() = changedBackUnseenUnderAnEvaluation(
+        { it.setInstitutionArchived(SyntheticReplay.wallet, true) },
+        { it.setInstitutionArchived(SyntheticReplay.wallet, false) },
+    )
+
+    @Test
+    fun anEvaluationHeldOverAnUnseenUnlinkAndRelinkCreatesNothing() = changedBackUnseenUnderAnEvaluation(
+        { it.unlinkPackage(SyntheticReplay.wallet, SyntheticReplay.WALLET_APP) },
+        { it.linkPackage(SyntheticReplay.wallet, SyntheticReplay.WALLET_APP) },
+    )
+
+    @Test
+    fun aHeldEvaluationCreatesNothingWhileTheRepairOfTheSwitchFails() = changedBackUnseenUnderAnEvaluation(
+        { it.setInstitutionArchived(SyntheticReplay.wallet, true) },
+        { it.setInstitutionArchived(SyntheticReplay.wallet, false) },
+        repairFails = true,
+    )
 
     /** S19 */
     @Test

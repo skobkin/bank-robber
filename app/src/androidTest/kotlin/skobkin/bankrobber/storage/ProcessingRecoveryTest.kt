@@ -1949,6 +1949,26 @@ internal class ProcessingRecoveryTest : ProcessingTestBase() {
     }
 
     @Test
+    fun aCommitWhileASwitchNotMadeIsOutstandingWaitsAndWritesNothing() = test {
+        val open = started()
+        val event = open.record(22)
+        open.walk()
+        val before = open.decision(event)
+        sql("ALTER TABLE processing RENAME TO hidden")
+        open.finance.update { it.setInstitutionArchived(SyntheticReplay.wallet, true) }
+        open.finance.update { it.setInstitutionArchived(SyntheticReplay.wallet, false) }
+        sql("ALTER TABLE hidden RENAME TO processing")
+        val written = commits
+
+        assertEquals(Committed.Waits, open.commit(event.id))
+        assertEquals(written, commits)
+        assertEquals(before, open.decision(event))
+        assertEquals(DecisionState.WAITING, state(event))
+        assertTrue(open.all().isEmpty())
+        assertTrue(links().isEmpty())
+    }
+
+    @Test
     fun whatWasSavedByHandAndCannotBeReadAnyMoreBlocksNothing() = test {
         for (deleted in listOf(true, false)) {
             fresh()
