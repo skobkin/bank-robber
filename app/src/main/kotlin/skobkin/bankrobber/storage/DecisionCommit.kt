@@ -144,6 +144,8 @@ internal class DecisionCommit(
             if (stored is StoredProcessing.Damaged) store.publishProcessing(db, stored)
             return Committed.Waits
         }
+        // The spans do not yet show a change of the catalog that was made without its switch.
+        if (store.unmadeSwitch) return Committed.Waits
         val plan = check(db, eventId, row.decision, stored.record, evaluation, inputs)
         // 3: asked directly before the write. What follows from the other checks is dropped with the event.
         when (events.exists(eventId)) {
